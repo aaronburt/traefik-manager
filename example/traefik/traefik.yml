@@ -1,0 +1,29 @@
+entryPoints:
+  web:
+    address: ":80"
+    http: {redirections: {entryPoint: {to: websecure}}}
+  websecure:
+    address: ":443"
+  # The API, for the manager only. This port is not published.
+  traefik:
+    address: ":8080"
+
+api:
+  insecure: true # answers on the port above without a password
+  dashboard: false
+
+providers:
+  file:
+    directory: /etc/traefik/dynamic
+
+# INFO is needed to see why a certificate renewal failed.
+log:
+  level: INFO
+  filePath: /var/log/traefik/traefik.log
+
+certificatesResolvers:
+  letsencrypt:
+    acme:
+      email: you@example.com
+      storage: /acme/acme.json
+      httpChallenge: {entryPoint: web}

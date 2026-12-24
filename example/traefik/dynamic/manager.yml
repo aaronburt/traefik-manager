@@ -1,0 +1,13 @@
+http:
+  routers:
+    control-panel:
+      rule: "Host(`traefik.example.com`)" # the same address as PUBLIC_URL
+      entryPoints: [websecure]
+      service: control-panel
+      tls: {certResolver: letsencrypt}
+
+  services:
+    control-panel:
+      loadBalancer:
+        servers:
+          - url: "http://manager:9000"

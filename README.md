@@ -1,0 +1,149 @@
+# Traefik manager
+
+The server behind a control panel for Traefik v3. It edits Traefik's dynamic
+YAML files, checks every change with Traefik's own code, and reads Traefik's
+API to show what is running. It supports Traefik 3.x only.
+
+There is no web page yet: this is the JSON API that the panel will use.
+
+## Set it up
+
+`example/` holds a complete Docker Compose setup.
+
+1. Put your domain in `example/traefik/dynamic/manager.yml` and your email in
+   `example/traefik/traefik.yml`.
+2. Make the dynamic folder belong to the user the manager runs as, 1000 by
+   default: `sudo chown -R 1000:1000 example/traefik/dynamic`. Set
+   `MANAGER_UID` and `MANAGER_GID` to use another one.
+3. Run `PUBLIC_URL=https://traefik.example.com docker compose up -d --build`
+   in `example/`.
+4. `docker compose logs manager` shows a one-time link that creates the first
+   admin. It needs the web page. Until then, call `/api/setup/start` and
+   `/api/setup/finish` with the token after `#setup-`.
+
+Traefik mounts its configuration read-only. Mount the dynamic **folder**, not
+single files: Traefik does not notice when a mounted file is replaced.
+
+## Settings
+
+| Variable | Default | |
+| --- | --- | --- |
+| `PUBLIC_URL` | required | The address people open |
+| `DYNAMIC_DIR` | `/dynamic` | The dynamic folder, as the manager sees it |
+| `TRAEFIK_DYNAMIC_DIR` | `/etc/traefik/dynamic` | The same folder, as Traefik sees it |
+| `DEFAULT_FILE` | `manager.yml` | Where new entries go |
+| `DATA_DIR` | `/data` | People, sessions, settings and pending changes |
+| `TRAEFIK_API_URL` | `http://traefik:8080` | May hold a username and password |
+| `TRAEFIK_STATIC_FILE` | none | `traefik.yml`, to list certificate resolvers |
+| `TRAEFIK_LOG_FILE` | none | To show why a certificate failed. Needs log level `INFO` |
+| `RESTARTER_SOCKET` | none | Turns on restarting |
+| `TRUSTED_PROXIES` | none | Networks whose `X-Forwarded-For` is believed |
+| `LISTEN` | `:9000` | |
+
+## How a change is made
+
+1. **Saving** checks the change and keeps it. The files are not touched. It is
+   refused if Traefik would reject it, if it names something that does not
+   exist, or if it needs a newer Traefik than the one running.
+2. **Applying** writes only the lines that differ, so comments and layout
+   stay. It is refused if someone edited the same entry by hand meanwhile.
+3. The manager waits until Traefik's API shows the change.
+4. A change that reaches the manager's own route is **undone after 60
+   seconds** unless it is confirmed. The last apply can be undone at any time,
+   as long as nobody has edited those files since.
+
+Read-only in the manager: entry points, Docker label routes, TOML files, files
+with Go templates (`{{`), and entries that share values through YAML anchors.
+
+## Restarting Traefik
+
+No change made here needs a restart. It is there for when Traefik itself
+misbehaves. It is refused while a file is broken, because a restarted Traefik
+would load no file routes at all.
+
+Access to the Docker socket is control of the whole machine, so the manager
+does not have it. A second container, `restarter`, does. It has no network,
+and the only thing it can do is restart the container named in
+`TRAEFIK_CONTAINER`.
+
+## Signing in
+
+Password and a TOTP code. Single sign-on (OpenID Connect) is off until an admin
+turns it on, and only lets in people who were already added, by verified email.
+
+| Role | Can |
+| --- | --- |
+| `viewer` | Look. Credentials in the configuration are hidden |
+| `editor` | Change, apply and undo |
+| `admin` | Also manage people and settings, and restart Traefik |
+
+Locked out:
+
+```sh
+docker compose stop manager
+docker compose run --rm manager reset-access you@example.com
+docker compose start manager
+```
+
+The data folder holds TOTP secrets and the single sign-on secret. Protect its
+backups.
+
+## API
+
+Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
+`{section}` is `http/routers`, `http/services`, `http/middlewares`,
+`http/serversTransports`, the same four under `tcp`, `udp/routers`,
+`udp/services`, `tls/options` or `tls/stores`.
+
+| Call | |
+| --- | --- |
+| `GET /api/sign-in` | Is single sign-on on, does the first admin exist |
+| `POST /api/sign-in` | `{user, password}`, answers `{token}` |
+| `POST /api/sign-in/code` | `{token, code}` |
+| `POST /api/sign-out` | |
+| `GET /auth/start` | Single sign-on |
+| `POST /api/setup/start` | `{token}`, answers a TOTP secret and QR code |
+| `POST /api/setup/finish` | `{token, password, code}`, plus `{name, email}` for the first admin |
+| `GET /api/me` | |
+| `GET /api/overview` | Version, entry points, certificate resolvers |
+| `GET /api/notifications` | What needs fixing |
+| `GET /api/config/{section}` | Entries with live status |
+| `GET`, `POST`, `PUT`, `DELETE /api/config/{section}/{name}` | `POST` adds, `PUT` replaces |
+| `GET /api/certificates` | Uploaded and automatic |
+| `POST /api/certificates` | Form with `certificate`, `key` and optional `replace` (an id) |
+| `POST /api/test-address` | `{url}`, answers the routes that match, winner first |
+| `GET /api/changes` | Before and after each pending change |
+| `DELETE /api/changes/{section}/{name}` | Discard one. Certificates use `tls/certificates` |
+| `POST /api/apply` | |
+| `POST /api/applied/{id}/confirm`, `/undo` | |
+| `POST`, `GET /api/restart` | Start a restart, then ask how it went |
+| `GET`, `POST /api/people`, `PATCH`, `DELETE /api/people/{id}` | |
+| `POST /api/people/{id}/reset` | A new setup link |
+| `GET /api/settings`, `PUT /api/settings/idle`, `/sso` | |
+
+`POST` and `PUT` on an entry take one of:
+
+- `{"yaml": "..."}`, the whole entry.
+- `{"definition": {...}}` in Traefik's own shape. Routes can send
+  `"addresses": [{"host", "match": "all|prefix|exact|regex", "path"}]` instead
+  of a rule. `"extra"` holds more YAML to merge in.
+
+Requests that a page makes on a timer should send `X-Background: 1`, so that
+they don't keep an idle session alive.
+
+## Working on it
+
+```sh
+go test ./...
+go test -tags live ./test -traefik v3.8   # needs Docker, and ports 18000, 18080 and 18443
+```
+
+`third_party/ext` stands in for an empty module that Traefik never published.
+
+When a new Traefik 3.x comes out, update the module and its `replace` lines in
+`go.mod`, `LibraryMinor`, and `internal/traefik/since.json`, which lists the
+release that added each setting:
+
+```sh
+go run ./tools/since DIR_3.0 DIR_3.1 ... # one unpacked Traefik module per release, writes since.json
+```

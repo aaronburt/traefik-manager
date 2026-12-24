@@ -1,0 +1,858 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"os"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"go.yaml.in/yaml/v4"
+
+	"github.com/aaronburt/traefik-manager/internal/config"
+	"github.com/aaronburt/traefik-manager/internal/restart"
+	"github.com/aaronburt/traefik-manager/internal/store"
+	"github.com/aaronburt/traefik-manager/internal/traefik"
+	"github.com/aaronburt/traefik-manager/internal/yamledit"
+)
+
+func logSSO(why string, err error) { slog.Warn("single sign-on failed", "why", why, "error", err) }
+
+const hidden = "(hidden)"
+
+// redact hides credentials from people who can't edit.
+func redact(role string, v map[string]any) map[string]any {
+	if v == nil || rank[role] >= rank[store.Editor] {
+		return v
+	}
+	return hide(v, "").(map[string]any)
+}
+
+func hide(v any, key string) any {
+	switch strings.ToLower(key) {
+	case "users", "password", "customrequestheaders", "customresponseheaders", "keyfile", "plugin", "snippet", "key":
+		return hidden
+	}
+	switch x := v.(type) {
+	case map[string]any:
+		out := map[string]any{}
+		for k, c := range x {
+			out[k] = hide(c, k)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, c := range x {
+			out[i] = hide(c, "")
+		}
+		return out
+	}
+	return v
+}
+
+type status struct {
+	Level   string   `json:"level"` // ok, warn, bad or wait
+	Text    string   `json:"text"`
+	Details []string `json:"details,omitempty"`
+}
+
+type item struct {
+	Kind     string            `json:"kind"`
+	Name     string            `json:"name"`
+	Source   string            `json:"source"` // file, docker and so on
+	File     string            `json:"file,omitempty"`
+	ReadOnly string            `json:"readOnly,omitempty"`
+	Change   string            `json:"change,omitempty"` // added or edited, not applied yet
+	Def      map[string]any    `json:"definition"`
+	YAML     string            `json:"yaml"`
+	Rule     []traefik.Address `json:"addresses,omitempty"` // routes only; missing when the rule is hand-written
+	UsedBy   []string          `json:"usedBy"`
+	Status   status            `json:"status"`
+	Servers  map[string]string `json:"serverStatus,omitempty"`
+}
+
+func kindOf(r *http.Request) string { return r.PathValue("proto") + "/" + r.PathValue("kind") }
+
+// items lists entries as they will be after applying, with their live status.
+func (s *Server) items(r *http.Request, p store.Person, kind string) ([]item, error) {
+	files, draft, drafts, err := s.Config.Sets()
+	if err != nil {
+		return nil, err
+	}
+	live := s.Config.Live(r.Context())
+	out := []item{}
+	proto, what, _ := strings.Cut(kind, "/")
+	finish := func(it item) {
+		it.Def = redact(p.Role, it.Def)
+		it.YAML = config.YAML(it.Def)
+		if it.UsedBy == nil {
+			it.UsedBy = []string{}
+		}
+		if rule, ok := it.Def["rule"].(string); ok && what == "routers" {
+			it.Rule = traefik.ParseRule(proto, rule)
+		}
+		out = append(out, it)
+	}
+	for _, e := range draft.Entries(kind) {
+		it := item{Kind: kind, Name: e.Name, Source: "file", File: e.File, ReadOnly: e.ReadOnly, Def: e.Value, UsedBy: draft.UsedBy(kind, e.Name)}
+		if d, ok := drafts[e.Key()]; ok {
+			it.Change = "edited"
+			if d.Base == nil {
+				it.Change = "added"
+			}
+		}
+		_, exists := files.Get(kind, e.Name)
+		var copies []traefik.Item
+		if live != nil {
+			copies = live.Live(kind, e.Name)
+		}
+		it.Status, it.Servers = health(live, kind, copies, exists)
+		finish(it)
+	}
+	if live != nil {
+		for _, x := range live.Items[kind] {
+			if x.Provider == "file" || x.Provider == "internal" {
+				continue
+			}
+			def := map[string]any{}
+			for k, v := range x.Raw {
+				if !slices.Contains([]string{"name", "provider", "status", "error", "using", "usedBy", "serverStatus", "type", "priorityStr", "metadata"}, k) {
+					def[k] = v
+				}
+			}
+			it := item{Kind: kind, Name: x.Name, Source: x.Provider, ReadOnly: "Set outside the files, by " + x.Provider + ".", Def: def, UsedBy: strList(x.Raw["usedBy"])}
+			it.Status, it.Servers = health(live, kind, []traefik.Item{x}, true)
+			finish(it)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+func strList(v any) []string {
+	l, _ := v.([]any)
+	out := []string{}
+	for _, x := range l {
+		out = append(out, fmt.Sprint(x))
+	}
+	return out
+}
+
+func health(live *traefik.State, kind string, copies []traefik.Item, exists bool) (status, map[string]string) {
+	switch {
+	case !exists:
+		return status{Level: "wait", Text: "Not applied yet"}, nil
+	case !slices.Contains(traefik.ItemKinds, kind):
+		return status{Level: "ok", Text: "In use"}, nil
+	case live == nil:
+		return status{Level: "wait", Text: "Traefik can't be reached"}, nil
+	case len(copies) == 0:
+		return status{Level: "bad", Text: "Traefik has not loaded this"}, nil
+	}
+	st, servers := status{Level: "ok", Text: "Working"}, map[string]string{}
+	for _, c := range copies {
+		for u, v := range c.ServerStatus {
+			servers[u] = v
+		}
+		for _, e := range c.Errors {
+			if !slices.Contains(st.Details, e) {
+				st.Details = append(st.Details, e)
+			}
+		}
+		if c.Status == "disabled" {
+			st.Level, st.Text = "bad", "Not working"
+		} else if c.Status == "warning" && st.Level == "ok" {
+			st.Level, st.Text = "warn", "Working, with a warning"
+		}
+	}
+	if strings.HasSuffix(kind, "/routers") {
+		for _, svc := range live.Items[strings.TrimSuffix(kind, "routers")+"services"] {
+			if svc.Name != serviceName(copies[0]) {
+				continue
+			}
+			for u, v := range svc.ServerStatus {
+				servers[u] = v
+			}
+		}
+	}
+	down := 0
+	for _, v := range servers {
+		if v != "UP" {
+			down++
+		}
+	}
+	if down > 0 && st.Level == "ok" {
+		st.Level, st.Text = "warn", "Server down"
+		if down == len(servers) {
+			st = status{Level: "bad", Text: "All servers down"}
+		}
+	}
+	return st, servers
+}
+
+func serviceName(r traefik.Item) string {
+	n, _ := r.Raw["service"].(string)
+	if n != "" && !strings.Contains(n, "@") {
+		n += "@" + r.Provider
+	}
+	return n
+}
+
+func (s *Server) list(w http.ResponseWriter, r *http.Request, p store.Person) {
+	if !slices.Contains(config.Kinds, kindOf(r)) {
+		problem(w, http.StatusNotFound, "There is no %s section.", kindOf(r))
+		return
+	}
+	l, err := s.items(r, p, kindOf(r))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, 200, l)
+}
+
+func (s *Server) get(w http.ResponseWriter, r *http.Request, p store.Person) {
+	l, err := s.items(r, p, kindOf(r))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	for _, it := range l {
+		if it.Name == r.PathValue("name") {
+			reply(w, 200, it)
+			return
+		}
+	}
+	problem(w, http.StatusNotFound, "%s does not exist.", r.PathValue("name"))
+}
+
+// input is an entry as the editing screens send it. YAML, when given, is the
+// whole entry. Otherwise it is Definition, with Addresses turned into its rule
+// and Extra (the "Advanced YAML" box) merged in.
+type input struct {
+	Definition map[string]any    `json:"definition"`
+	Addresses  []traefik.Address `json:"addresses"`
+	Extra      string            `json:"extra"`
+	YAML       string            `json:"yaml"`
+}
+
+func parseYAML(s string) (map[string]any, error) {
+	root, err := yamledit.Parse([]byte(s))
+	if err != nil {
+		return nil, fmt.Errorf("the YAML can't be read: %s", strings.TrimPrefix(err.Error(), "yaml: "))
+	}
+	if root == nil {
+		return map[string]any{}, nil
+	}
+	if root.Kind != yaml.MappingNode {
+		return nil, errors.New("write settings as name: value pairs")
+	}
+	v, err := yamledit.Value(root)
+	if err != nil {
+		return nil, err
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil, errors.New("write settings as name: value pairs")
+	}
+	return m, nil
+}
+
+func (in input) value(kind string) (map[string]any, error) {
+	proto, what, _ := strings.Cut(kind, "/")
+	if in.YAML != "" {
+		if in.Definition != nil || in.Addresses != nil || in.Extra != "" {
+			return nil, errors.New("send either yaml or a definition, not both")
+		}
+		return parseYAML(in.YAML)
+	}
+	v := in.Definition
+	if v == nil {
+		v = map[string]any{}
+	}
+	if in.Addresses != nil {
+		if what != "routers" || proto == "udp" {
+			return nil, errors.New("only routes have addresses")
+		}
+		if len(in.Addresses) == 0 {
+			return nil, errors.New("enter a domain")
+		}
+		for _, a := range in.Addresses {
+			switch {
+			case strings.TrimSpace(a.Host) == "" || strings.ContainsAny(a.Host, "` /"):
+				return nil, fmt.Errorf("%q is not a valid domain", a.Host)
+			case !slices.Contains([]string{"", "all", "prefix", "exact", "regex"}, a.Match):
+				return nil, fmt.Errorf("%q is not a way to match a path", a.Match)
+			case strings.Contains(a.Path, "`"):
+				return nil, errors.New("remove the backtick from the path")
+			case (a.Match == "prefix" || a.Match == "exact") && !strings.HasPrefix(a.Path, "/"):
+				return nil, errors.New("start the path with a slash, such as /shop")
+			case a.Match == "regex" && a.Path == "":
+				return nil, errors.New("enter a pattern")
+			}
+		}
+		v["rule"] = traefik.BuildRule(proto, in.Addresses)
+	}
+	if strings.TrimSpace(in.Extra) != "" {
+		x, err := parseYAML(in.Extra)
+		if err != nil {
+			return nil, err
+		}
+		into := v
+		if what == "services" { // the box holds loadBalancer settings
+			lb, ok := v["loadBalancer"].(map[string]any)
+			if !ok {
+				return nil, errors.New("extra settings need a loadBalancer")
+			}
+			into = lb
+		}
+		for k, e := range x {
+			for have := range into {
+				if strings.EqualFold(have, k) {
+					return nil, fmt.Errorf("%q is set by the fields above. Remove it here", k)
+				}
+			}
+			into[k] = e
+		}
+	}
+	return v, nil
+}
+
+func sentence(err error) string {
+	s := err.Error()
+	return strings.ToUpper(s[:1]) + s[1:] + "."
+}
+
+func (s *Server) save(create bool) handler {
+	return func(w http.ResponseWriter, r *http.Request, p store.Person) {
+		var in input
+		if !read(w, r, &in) {
+			return
+		}
+		kind := kindOf(r)
+		if kind == config.Certificates {
+			problem(w, http.StatusUnprocessableEntity, "Upload certificates instead.")
+			return
+		}
+		v, err := in.value(kind)
+		if err != nil {
+			problem(w, http.StatusUnprocessableEntity, "%s", sentence(err))
+			return
+		}
+		if err := s.Config.Save(r.Context(), p.Name, kind, r.PathValue("name"), v, create); err != nil {
+			fail(w, err)
+			return
+		}
+		s.get(w, r, p)
+	}
+}
+
+func (s *Server) remove(w http.ResponseWriter, r *http.Request, p store.Person) {
+	if err := s.Config.Save(r.Context(), p.Name, kindOf(r), r.PathValue("name"), nil, false); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) changes(w http.ResponseWriter, _ *http.Request, p store.Person) {
+	cs, err := s.Config.Changes()
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	out := map[string]any{"changes": cs}
+	for i := range cs {
+		cs[i].Before, cs[i].After = redact(p.Role, cs[i].Before), redact(p.Role, cs[i].After)
+	}
+	if a := s.Store.Get().Applied; a != nil {
+		last := map[string]any{"id": a.ID, "by": a.By, "at": a.At}
+		if !a.Deadline.IsZero() {
+			last["confirmBy"] = a.Deadline
+		}
+		out["lastApplied"] = last
+	}
+	reply(w, 200, out)
+}
+
+func (s *Server) discard(w http.ResponseWriter, r *http.Request, _ store.Person) {
+	if err := s.Config.Discard(kindOf(r), r.PathValue("name")); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) apply(w http.ResponseWriter, r *http.Request, p store.Person) {
+	ctx, cancel := detached(r, time.Minute)
+	defer cancel()
+	res, err := s.Config.Apply(ctx, p.Name, s.PublicURL)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, 200, res)
+}
+
+func (s *Server) confirm(w http.ResponseWriter, r *http.Request, _ store.Person) {
+	if err := s.Config.Confirm(r.PathValue("id")); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) undo(w http.ResponseWriter, r *http.Request, _ store.Person) {
+	if err := s.Config.Undo(r.PathValue("id")); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) testAddress(w http.ResponseWriter, r *http.Request, _ store.Person) {
+	var in struct {
+		URL string
+		// An edit that isn't saved yet, to test it as well.
+		Name  string
+		Route *input
+	}
+	if !read(w, r, &in) {
+		return
+	}
+	if !strings.Contains(in.URL, "://") {
+		in.URL = "https://" + in.URL
+	}
+	u, err := url.Parse(in.URL)
+	if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
+		problem(w, http.StatusUnprocessableEntity, "That is not a valid web address.")
+		return
+	}
+	_, draft, _, err := s.Config.Sets()
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	cs := draft.Candidates(s.Config.Live(r.Context()))
+	if in.Route != nil {
+		v, err := in.Route.value("http/routers")
+		if err != nil {
+			problem(w, http.StatusUnprocessableEntity, "%s", sentence(err))
+			return
+		}
+		cs = slices.DeleteFunc(cs, func(c traefik.Candidate) bool { return c.Name == in.Name })
+		c := traefik.Candidate{Name: in.Name, Rule: fmt.Sprint(v["rule"])}
+		_, _ = fmt.Sscan(fmt.Sprint(v["priority"]), &c.Priority)
+		_, c.TLS = v["tls"]
+		if err := traefik.CheckRule("http", c.Rule, ""); err != nil {
+			problem(w, http.StatusUnprocessableEntity, "%s", sentence(err))
+			return
+		}
+		cs = append(cs, c)
+	}
+	hits := traefik.Match(u, cs)
+	if hits == nil {
+		hits = []traefik.Candidate{}
+	}
+	reply(w, 200, map[string]any{"matches": hits})
+}
+
+func (s *Server) upload(w http.ResponseWriter, r *http.Request, p store.Person) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
+		problem(w, http.StatusBadRequest, "Choose a certificate file and a key file, under 1 MB together.")
+		return
+	}
+	part := func(n string) []byte {
+		f, _, err := r.FormFile(n)
+		if err != nil {
+			return nil
+		}
+		defer f.Close()
+		b, _ := io.ReadAll(f)
+		return b
+	}
+	cert, key := part("certificate"), part("key")
+	if cert == nil || key == nil {
+		problem(w, http.StatusUnprocessableEntity, "Choose a certificate file and a key file.")
+		return
+	}
+	id, info, err := s.Config.Upload(r.Context(), p.Name, cert, key, r.FormValue("replace"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, http.StatusCreated, map[string]any{"id": id, "domains": info.Domains, "notAfter": info.NotAfter})
+}
+
+type cert struct {
+	ID       string    `json:"id,omitempty"` // uploaded certificates only
+	Source   string    `json:"source"`       // file, or the resolver's name
+	Domains  []string  `json:"domains"`
+	Issuer   string    `json:"issuer"`
+	From     time.Time `json:"notBefore,omitzero"`
+	Until    time.Time `json:"notAfter,omitzero"`
+	Change   string    `json:"change,omitempty"`
+	ReadOnly string    `json:"readOnly,omitempty"`
+	UsedBy   []string  `json:"usedBy"`
+	Error    string    `json:"error,omitempty"`
+}
+
+func covers(cert, host string) bool {
+	if strings.EqualFold(cert, host) {
+		return true
+	}
+	c, ok := strings.CutPrefix(cert, "*.")
+	_, h, dot := strings.Cut(host, ".")
+	return ok && dot && strings.EqualFold(c, h)
+}
+
+func (s *Server) certs(r *http.Request) ([]cert, error) {
+	_, draft, drafts, err := s.Config.Sets()
+	if err != nil {
+		return nil, err
+	}
+	live := s.Config.Live(r.Context())
+	out := []cert{}
+	for _, e := range draft.Entries(config.Certificates) {
+		c := cert{ID: e.Name, Source: "file", ReadOnly: e.ReadOnly}
+		info, err := s.Config.CertInfo(e.Value)
+		if err != nil {
+			c.Error = sentence(err)
+		}
+		c.Domains, c.From, c.Until, c.Issuer = info.Domains, info.NotBefore, info.NotAfter, info.Issuer
+		if _, ok := drafts[e.Key()]; ok {
+			c.Change = "added"
+		}
+		out = append(out, c)
+	}
+	type use struct {
+		name, resolver string
+		hosts          []string
+	}
+	var uses []use
+	add := func(name, proto string, v map[string]any) {
+		t, ok := v["tls"].(map[string]any)
+		if !ok {
+			return
+		}
+		res, _ := t["certResolver"].(string)
+		uses = append(uses, use{name, res, traefik.Domains(proto, fmt.Sprint(v["rule"]))})
+	}
+	for _, proto := range []string{"http", "tcp"} {
+		for _, e := range draft.Entries(proto + "/routers") {
+			add(e.Name, proto, e.Value)
+		}
+		if live != nil {
+			for _, it := range live.Items[proto+"/routers"] {
+				if it.Provider != "file" {
+					add(it.Name, proto, it.Raw)
+				}
+			}
+		}
+	}
+	if live != nil {
+		for _, l := range live.Certificates {
+			d := l.SANs
+			if len(d) == 0 {
+				d = []string{l.CommonName}
+			}
+			if slices.ContainsFunc(out, func(c cert) bool { return slices.Equal(c.Domains, d) && c.Until.Equal(l.NotAfter) }) {
+				continue
+			}
+			issuer := l.IssuerCN
+			if l.IssuerOrg != "" {
+				issuer = l.IssuerOrg
+			}
+			c := cert{Source: "unknown", Domains: d, From: l.NotBefore, Until: l.NotAfter, Issuer: issuer}
+			for _, u := range uses {
+				if u.resolver != "" && slices.ContainsFunc(u.hosts, func(h string) bool { return slices.ContainsFunc(d, func(x string) bool { return covers(x, h) }) }) {
+					c.Source = u.resolver
+				}
+			}
+			out = append(out, c)
+		}
+	}
+	// Domains that should have an automatic certificate and don't.
+	if live != nil && live.HasCerts {
+		for _, u := range uses {
+			for _, h := range u.hosts {
+				if u.resolver != "" && !slices.ContainsFunc(out, func(c cert) bool {
+					return slices.ContainsFunc(c.Domains, func(d string) bool { return covers(d, h) })
+				}) {
+					out = append(out, cert{Source: u.resolver, Domains: []string{h}})
+				}
+			}
+		}
+	}
+	var domains []string
+	for i := range out {
+		if out[i].Domains == nil {
+			out[i].Domains = []string{}
+		}
+		out[i].UsedBy = []string{}
+		for _, u := range uses {
+			if slices.ContainsFunc(u.hosts, func(h string) bool {
+				return slices.ContainsFunc(out[i].Domains, func(d string) bool { return covers(d, h) })
+			}) {
+				out[i].UsedBy = append(out[i].UsedBy, u.name)
+			}
+		}
+		domains = append(domains, out[i].Domains...)
+	}
+	// Traefik keeps its reasons in its log only.
+	if s.LogFile != "" {
+		why := traefik.RenewalErrors(s.LogFile, domains)
+		for i, c := range out {
+			// A third of its life left is when Traefik should have renewed it.
+			if c.Source == "file" || !c.Until.IsZero() && s.Now().Before(c.Until.Add(-c.Until.Sub(c.From)/3)) {
+				continue
+			}
+			for _, d := range c.Domains {
+				if why[d] != "" {
+					out[i].Error = why[d]
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+func (s *Server) certificates(w http.ResponseWriter, r *http.Request, _ store.Person) {
+	c, err := s.certs(r)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, 200, c)
+}
+
+type resolver struct {
+	Name      string `json:"name"`
+	Challenge string `json:"challenge"` // dns, http, tls, or empty when unknown
+}
+
+// resolvers reads the names from Traefik's main config file, and adds any that
+// routes already use.
+func (s *Server) resolvers(live *traefik.State, draft config.Set) []resolver {
+	out := []resolver{}
+	var static struct {
+		CertificatesResolvers map[string]struct {
+			ACME map[string]any `yaml:"acme"`
+		} `yaml:"certificatesResolvers"`
+	}
+	if s.StaticFile != "" {
+		b, err := os.ReadFile(s.StaticFile)
+		if err == nil {
+			err = yaml.Unmarshal(b, &static)
+		}
+		if err != nil {
+			slog.Warn("could not read Traefik's main config file", "error", err)
+		}
+	}
+	for n, c := range static.CertificatesResolvers {
+		x := resolver{Name: n}
+		for _, k := range []string{"dns", "http", "tls"} {
+			if _, ok := c.ACME[k+"Challenge"]; ok {
+				x.Challenge = k
+			}
+		}
+		out = append(out, x)
+	}
+	add := func(v map[string]any) {
+		t, _ := v["tls"].(map[string]any)
+		n, _ := t["certResolver"].(string)
+		if n != "" && !slices.ContainsFunc(out, func(r resolver) bool { return r.Name == n }) {
+			out = append(out, resolver{Name: n})
+		}
+	}
+	for _, k := range []string{"http/routers", "tcp/routers"} {
+		for _, e := range draft.Entries(k) {
+			add(e.Value)
+		}
+		if live != nil {
+			for _, it := range live.Items[k] {
+				add(it.Raw)
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+func (s *Server) overview(w http.ResponseWriter, r *http.Request, _ store.Person) {
+	_, draft, drafts, err := s.Config.Sets()
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	live := s.Config.Live(r.Context())
+	out := map[string]any{"connected": live != nil, "version": "", "entryPoints": []traefik.EntryPoint{}, "pending": len(drafts), "resolvers": s.resolvers(live, draft)}
+	if live != nil {
+		out["version"] = live.Version
+		if live.EntryPoints != nil {
+			out["entryPoints"] = live.EntryPoints
+		}
+	}
+	reply(w, 200, out)
+}
+
+type note struct {
+	Level string `json:"level"`
+	Title string `json:"title"`
+	Text  string `json:"text"`
+	Kind  string `json:"kind"` // what to open to fix it
+	Name  string `json:"name,omitempty"`
+}
+
+func (s *Server) notifications(w http.ResponseWriter, r *http.Request, p store.Person) {
+	out := []note{}
+	files, _, _, err := s.Config.Sets()
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	live, lerr := s.Config.Traefik.State(r.Context(), 2*time.Second)
+	if lerr != nil {
+		slog.Warn("could not read Traefik's API", "error", lerr)
+		out = append(out, note{Level: "bad", Title: "Traefik can't be reached", Text: "The manager could not read Traefik's API, so statuses are missing.", Kind: "overview"})
+	}
+	minor := -1
+	if live != nil {
+		minor = live.Minor
+		if minor > traefik.LibraryMinor {
+			out = append(out, note{Level: "warn", Title: "Traefik is newer than this manager", Text: fmt.Sprintf("The manager checks files with Traefik 3.%d, so it may refuse newer settings.", traefik.LibraryMinor), Kind: "overview"})
+		}
+	}
+	for _, x := range files.FileProblems(minor) {
+		out = append(out, note{"bad", x.File + " is broken", x.Message + ". Traefik ignores every change until this is fixed, and would lose all file routes if it restarted.", "file", x.File})
+	}
+	if live != nil {
+		for _, kind := range []string{"http/routers", "tcp/routers", "udp/routers", "http/services", "tcp/services"} {
+			l, err := s.items(r, p, kind)
+			if err != nil {
+				fail(w, err)
+				return
+			}
+			for _, it := range l {
+				if it.Status.Level != "bad" && it.Status.Level != "warn" {
+					continue
+				}
+				if strings.HasSuffix(kind, "/services") {
+					var down []string
+					for u, v := range it.Servers {
+						if v != "UP" {
+							down = append(down, u)
+						}
+					}
+					if len(down) > 0 {
+						sort.Strings(down)
+						out = append(out, note{it.Status.Level, fmt.Sprintf("%d of %d %s servers down", len(down), len(it.Servers), it.Name), strings.Join(down, ", ") + " is failing its health check.", kind, it.Name})
+					}
+				} else if len(it.Status.Details) > 0 || it.Status.Text == "Traefik has not loaded this" {
+					text := strings.Join(it.Status.Details, " ")
+					if text == "" {
+						text = it.Status.Text + "."
+					}
+					out = append(out, note{it.Status.Level, it.Name + " is not working properly", text, kind, it.Name})
+				}
+			}
+		}
+	}
+	cs, err := s.certs(r)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	for _, c := range cs {
+		if c.Until.IsZero() {
+			if c.Error != "" {
+				out = append(out, note{"bad", "No certificate for " + strings.Join(c.Domains, ", "), c.Error, config.Certificates, c.ID})
+			}
+			continue
+		}
+		left := c.Until.Sub(s.Now())
+		if left > 14*24*time.Hour && c.Error == "" {
+			continue
+		}
+		when := fmt.Sprintf("expires in %d days", int(left.Hours()/24))
+		lvl := "warn"
+		if left <= 0 {
+			lvl, when = "bad", "has expired"
+		}
+		out = append(out, note{lvl, fmt.Sprintf("The certificate for %s %s", strings.Join(c.Domains, ", "), when), c.Error, config.Certificates, c.ID})
+	}
+	reply(w, 200, out)
+}
+
+type restartState struct {
+	State string `json:"state"` // empty, restarting, running or failed
+	Error string `json:"error,omitempty"`
+}
+
+func (s *Server) setRestart(state, why string) {
+	s.mu.Lock()
+	s.again = restartState{state, why}
+	s.mu.Unlock()
+}
+
+// restart answers before it starts, because the answer usually travels through
+// the Traefik that is about to stop. The page then asks restartStatus.
+func (s *Server) restart(w http.ResponseWriter, r *http.Request, p store.Person) {
+	if s.RestartSocket == "" {
+		problem(w, http.StatusNotImplemented, "Restarting is not set up. The README explains how.")
+		return
+	}
+	ps, err := s.Config.ReadyToRestart(r.Context())
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if len(ps) > 0 {
+		reply(w, http.StatusConflict, &config.Error{Message: "Traefik was not restarted, because it would lose its routes. Fix these files first.", Problems: ps})
+		return
+	}
+	s.mu.Lock()
+	busy := s.again.State == "restarting"
+	if !busy {
+		s.again = restartState{State: "restarting"}
+	}
+	s.mu.Unlock()
+	if !busy {
+		slog.Info("restarting Traefik", "by", p.Name)
+		go s.doRestart()
+	}
+	reply(w, http.StatusAccepted, restartState{State: "restarting"})
+}
+
+func (s *Server) doRestart() {
+	time.Sleep(500 * time.Millisecond) // let the answer reach the browser
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	if err := restart.Traefik(ctx, s.RestartSocket); err != nil {
+		slog.Error("restart failed", "error", err)
+		s.setRestart("failed", sentence(err))
+		return
+	}
+	for ctx.Err() == nil {
+		if _, err := s.Config.Traefik.State(ctx, 0); err == nil {
+			s.setRestart("running", "")
+			return
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	s.setRestart("failed", "Traefik was restarted, but its API has not come back. Check its log.")
+}
+
+func (s *Server) restartStatus(w http.ResponseWriter, _ *http.Request, _ store.Person) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	reply(w, 200, s.again)
+}

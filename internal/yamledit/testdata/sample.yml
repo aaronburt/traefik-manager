@@ -1,0 +1,47 @@
+# Harbour production routing
+# owner: ops team, ask before editing
+
+http:
+  routers:
+    shop:   # main storefront
+      rule: "Host(`harbour.example`) || Host(`www.harbour.example`)"
+      entryPoints: [websecure]
+      middlewares:
+        - security-headers
+        - compress      # keep last
+
+      service: shop-web   # the old one
+      tls: {certResolver: letsencrypt}
+
+    # API, v2 only
+    shop-api:
+      rule: 'Host(`api.harbour.example`) && PathPrefix(`/v2`)'
+      entryPoints:
+      - websecure
+      service: shop-api
+      tls: &tls
+        certResolver: letsencrypt-dns
+        options: modern
+    legacy:
+      rule: >-
+        Host(`old.harbour.example`) &&
+        PathPrefix(`/v1`)
+      service: shop-api
+      tls: *tls
+
+  services:
+    shop-api:
+      loadBalancer:
+        servers:
+          - url: "http://10.0.4.21:8080"
+          - url: "http://10.0.4.22:8080"   # flaky
+        healthCheck: {path: /healthz, interval: 10s}
+
+  middlewares:
+    office-only:
+      ipAllowList:
+        sourceRange:
+          - "10.0.0.0/8"      # LAN
+          - "203.0.113.40/32" # VPN
+#    disabled-mw:
+#      compress: {}

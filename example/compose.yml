@@ -1,0 +1,68 @@
+# Traefik reads its configuration and can't write it. The manager writes the
+# dynamic folder only. The restarter can restart Traefik and nothing else.
+services:
+  traefik:
+    image: traefik:v3.8
+    container_name: traefik
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./traefik/dynamic:/etc/traefik/dynamic:ro
+      - acme:/acme
+      - logs:/var/log/traefik
+    networks: [web, control]
+
+  manager:
+    build: ..
+    image: traefik-manager
+    restart: unless-stopped
+    # The owner of ./traefik/dynamic on this machine.
+    user: "${MANAGER_UID:-1000}:${MANAGER_GID:-1000}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      PUBLIC_URL: "${PUBLIC_URL:?set it to the address people open, such as https://traefik.example.com}"
+      TRAEFIK_API_URL: http://traefik:8080
+      TRAEFIK_STATIC_FILE: /traefik/traefik.yml
+      TRAEFIK_LOG_FILE: /traefik/logs/traefik.log
+      RESTARTER_SOCKET: /run/restarter/restarter.sock
+      TRUSTED_PROXIES: 172.30.80.0/24
+    volumes:
+      - ./traefik/dynamic:/dynamic
+      - ./traefik/traefik.yml:/traefik/traefik.yml:ro
+      - logs:/traefik/logs:ro
+      - data:/data
+      - restarter:/run/restarter:ro
+    networks: [control]
+
+  # Optional. Leave it out, with RESTARTER_SOCKET above, to do without restarts.
+  restarter:
+    image: traefik-manager
+    command: [restarter]
+    restart: unless-stopped
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+    healthcheck: {disable: true}
+    environment:
+      TRAEFIK_CONTAINER: traefik
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - restarter:/run/restarter
+    depends_on: [manager]
+
+volumes:
+  acme:
+  logs:
+  data:
+  restarter:
+
+networks:
+  web:
+  # Traefik's API answers on this network, so put nothing else on it.
+  control:
+    ipam: {config: [{subnet: 172.30.80.0/24}]}
