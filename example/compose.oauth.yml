@@ -1,0 +1,22 @@
+# Adds the single sign-on plugin, which is left out unless you ask for it. In
+# this folder, put this line in .env:
+#   COMPOSE_FILE=compose.yml:compose.oauth.yml
+# On Windows, use ; instead of : between the two names. Then run
+# docker compose up -d, and turn it on under Settings, Plugins.
+services:
+  manager:
+    environment:
+      PLUGINS: oauth=http://oauth:9100
+    networks: [plugins]
+
+  oauth:
+    image: ghcr.io/aaronburt/traefik-manager-oauth:0.1
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [plugins]
+
+networks:
+  # The manager and its plugins. Plugins can't reach Traefik's API from here.
+  plugins:

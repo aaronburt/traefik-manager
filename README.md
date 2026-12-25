@@ -31,8 +31,8 @@ the [latest release](https://github.com/aaronburt/traefik-manager/releases/lates
 2. Make the dynamic folder belong to the user the manager runs as, 1000 by
    default: `sudo chown -R 1000:1000 example/traefik/dynamic`. Set
    `MANAGER_UID` and `MANAGER_GID` to use another one.
-3. Run `PUBLIC_URL=https://traefik.example.com docker compose up -d`
-   in `example/`.
+3. Put `PUBLIC_URL=https://traefik.example.com` in a file named `.env` in
+   `example/`, then run `docker compose up -d` there.
 4. `docker compose logs manager` shows a one-time link that creates the first
    admin. Open it in a browser.
 
@@ -145,10 +145,21 @@ a network that only the manager shares with them.
 
 ### OAuth sign-in
 
-The one plugin so far, `ghcr.io/aaronburt/traefik-manager-oauth`, already in
-`example/`. It signs people in with an OpenID Connect provider. It only lets in
+The one plugin so far, `ghcr.io/aaronburt/traefik-manager-oauth`. No setup runs
+it unless you add it. It signs people in with an OpenID Connect provider. It only lets in
 people who were already added, by verified email. Give your provider the
 redirect address that its settings page shows.
+
+To add it to `example/`, put this in `.env` there, run `docker compose up -d`,
+then turn it on under Settings, Plugins. On Windows, use `;` instead of `:`
+between the two names.
+
+```sh
+COMPOSE_FILE=compose.yml:compose.oauth.yml
+```
+
+For `try/`, start it with
+`docker compose -f compose.yml -f compose.oauth.yml up -d --build --wait`.
 
 ### Writing one
 
