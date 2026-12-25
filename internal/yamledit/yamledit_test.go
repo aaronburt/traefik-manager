@@ -91,7 +91,6 @@ func TestOnlyTheEditedLinesChange(t *testing.T) {
 			if c.want != "" && got != c.want {
 				t.Fatalf("got:\n%s\nwant:\n%s", got, c.want)
 			}
-			// The same edit on a Windows file keeps its line endings.
 			win, err := change(t, strings.ReplaceAll(src, "\n", "\r\n"), c.edit)
 			if err != nil || strings.ReplaceAll(win, "\r\n", "\n") != got || strings.Count(win, "\n") != strings.Count(win, "\r\n") {
 				t.Fatalf("CRLF: %v", err)
@@ -133,7 +132,6 @@ func TestLiteralBlockEndingInHash(t *testing.T) {
 	}
 }
 
-// Any single-key edit anywhere must keep the meaning of everything else.
 func FuzzApply(f *testing.F) {
 	b, _ := os.ReadFile("testdata/sample.yml")
 	f.Add(string(b), "service", "x: # y")
@@ -157,7 +155,6 @@ func FuzzApply(f *testing.F) {
 }
 
 func TestSameNumber(t *testing.T) {
-	// 31536000 comes back from JSON as a float.
 	if !Same(map[string]any{"stsSeconds": 31536000}, map[string]any{"stsSeconds": 31536000.0}) || Same(1, 1.5) {
 		t.Fatal("numbers compared wrongly")
 	}

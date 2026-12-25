@@ -1,10 +1,5 @@
 //go:build live
 
-// Package test runs the manager against a real Traefik in Docker:
-//
-//	go test -tags live ./test -traefik v3.8
-//
-// It needs Docker and the free ports 18000, 18443 and 18080.
 package test
 
 import (
@@ -43,8 +38,7 @@ import (
 )
 
 var (
-	tag = flag.String("traefik", "v3.8", "Traefik image tag")
-	// Old Traefik releases can't talk to a new Docker.
+	tag    = flag.String("traefik", "v3.8", "Traefik image tag")
 	labels = flag.Bool("labels", true, "check that routes from Docker labels are reported")
 )
 
@@ -139,7 +133,6 @@ func (c *client) do(method, path string, body, out any) int {
 	return res.StatusCode
 }
 
-// want fails the test unless the call answers with code.
 func (c *client) want(code int, method, path string, body, out any) {
 	c.t.Helper()
 	var raw string
@@ -155,7 +148,6 @@ func (c *client) want(code int, method, path string, body, out any) {
 	}
 }
 
-// visit asks Traefik for a page and returns what the backend said.
 func visit(host, path string) string {
 	req, _ := http.NewRequest("GET", "http://127.0.0.1:18000"+path, nil)
 	req.Host = host
@@ -213,7 +205,6 @@ func form(cert, key []byte, replace string) *bytes.Buffer {
 
 type m = map[string]any
 
-// signUp follows a setup link and leaves the client signed in.
 func signUp(c *client, link string, extra m) string {
 	token := link[strings.Index(link, "#setup-")+7:]
 	var s struct{ Secret, QR string }
@@ -279,7 +270,6 @@ func TestLive(t *testing.T) {
 	c := newClient(api.URL)
 	c.want(401, "GET", "/api/overview", nil, nil)
 
-	// The first admin, then a normal sign-in.
 	secret := signUp(c, srv.FirstSetup(), m{"name": "Sam", "email": "sam@x.example"})
 	c.want(200, "GET", "/api/me", nil, nil)
 	c.want(204, "POST", "/api/sign-out", nil, nil)
@@ -291,7 +281,6 @@ func TestLive(t *testing.T) {
 	c.want(401, "POST", "/api/sign-in/code", m{"token": half.Token, "code": auth.Code(secret, time.Now().Add(-time.Hour))}, nil)
 	c.want(200, "POST", "/api/sign-in/code", m{"token": half.Token, "code": auth.Code(secret, time.Now().Add(30*time.Second))}, nil)
 
-	// What Traefik says.
 	var o struct {
 		Connected   bool
 		Version     string
@@ -312,7 +301,6 @@ func TestLive(t *testing.T) {
 		c.want(404, "GET", "/api/config/http/routers/hello@docker", nil, nil)
 	}
 
-	// Refusals: a misspelled setting, a bad rule, a missing service, a name in use.
 	r := "/api/config/http/routers/"
 	lb := func(u string) m { return m{"loadBalancer": m{"servers": []m{{"url": u}}}} }
 	good := m{"service": "shop", "entryPoints": []string{"web"}, "rule": "Host(`new.test`)"}
@@ -347,7 +335,6 @@ func TestLive(t *testing.T) {
 		t.Fatal("a refused change reached the file")
 	}
 
-	// A change waits until it is applied, then only its own line differs.
 	c.want(200, "PUT", r+"shop", m{"definition": m{"service": "shop", "entryPoints": []string{"web"}}, "addresses": []m{{"host": "store.test", "match": "prefix", "path": "/a"}}}, nil)
 	c.want(200, "POST", "/api/config/http/services/two", m{"definition": lb(two.URL)}, nil)
 	c.want(200, "POST", r+"two", m{"definition": m{"service": "two", "entryPoints": []string{"web"}}, "addresses": []m{{"host": "two.test", "match": "all"}}, "extra": "priority: 77\n"}, nil)
@@ -378,14 +365,12 @@ func TestLive(t *testing.T) {
 		return visit("shop.test", "/") == "one/" && strings.Contains(visit("two.test", "/"), "404")
 	})
 
-	// An edit made by hand meanwhile is never overwritten.
 	c.want(200, "PUT", "/api/config/http/services/shop", m{"definition": lb(two.URL)}, nil)
 	_ = os.WriteFile(hand, []byte(strings.Replace(original, one.URL, one.URL+"/", 1)), 0o644)
 	c.want(409, "POST", "/api/apply", nil, nil)
 	_ = os.WriteFile(hand, []byte(original), 0o644)
 	c.want(204, "DELETE", "/api/changes/http/services/shop", nil, nil)
 
-	// A change to the manager's own route is undone unless it is confirmed.
 	p := newClient(api.URL)
 	p.c.Jar = c.c.Jar
 	panel := m{"definition": m{"service": "panel", "entryPoints": []string{"web"}, "rule": "Host(`moved.test`)"}}
@@ -404,7 +389,6 @@ func TestLive(t *testing.T) {
 	}
 	c.want(204, "POST", "/api/applied/"+res.ID+"/undo", nil, nil)
 
-	// An uploaded certificate is served, and so is its replacement.
 	served := func() string {
 		x, err := tls.DialWithDialer(&net.Dialer{Timeout: time.Second}, "tcp", "127.0.0.1:18443", &tls.Config{ServerName: "tls.test", InsecureSkipVerify: true})
 		if err != nil {
@@ -447,7 +431,6 @@ func TestLive(t *testing.T) {
 		t.Errorf("certificates: %+v", certs)
 	}
 
-	// A viewer can look, without credentials, and change nothing.
 	var added struct{ ID, SetupLink string }
 	c.want(201, "POST", "/api/people", m{"name": "Vi", "email": "vi@x.example", "role": "viewer"}, &added)
 	v := newClient(api.URL)
@@ -469,7 +452,6 @@ func TestLive(t *testing.T) {
 		t.Fatal("another site could apply changes:", x.StatusCode)
 	}
 
-	// Restarting is refused while a file is broken, since routes would be lost.
 	started := docker(t, "inspect", "-f", "{{.State.StartedAt}}", name)
 	broken := filepath.Join(dyn, "broken.yml")
 	_ = os.WriteFile(broken, []byte("http:\n  routers:\n    x: {rul: a}\n"), 0o644)
@@ -496,7 +478,6 @@ func TestLive(t *testing.T) {
 	}
 	eventually(t, "routes are back", func() bool { return visit("shop.test", "/") == "one/" })
 
-	// Deleting everything leaves files that Traefik still loads.
 	for _, x := range []string{"routers/shop", "routers/panel", "middlewares/login", "services/shop", "services/panel"} {
 		c.want(204, "DELETE", "/api/config/http/"+x, nil, nil)
 	}

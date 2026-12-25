@@ -13,7 +13,6 @@ func TestPassword(t *testing.T) {
 }
 
 func TestTOTP(t *testing.T) {
-	// RFC 6238, appendix B, cut to six digits.
 	const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
 	for at, want := range map[int64]string{59: "287082", 1111111109: "081804", 20000000000: "353130"} {
 		if got := Code(secret, time.Unix(at, 0)); got != want {

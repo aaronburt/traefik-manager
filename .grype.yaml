@@ -1,5 +1,3 @@
-# govulncheck looks at the Go modules in CI. It knows which of their functions
-# are called, so a flaw in a part of Traefik that isn't used here doesn't count.
 ignore:
   - package:
       type: go-module

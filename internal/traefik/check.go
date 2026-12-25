@@ -1,6 +1,3 @@
-// Package traefik holds everything the manager knows about Traefik v3. File
-// decoding and rule matching use Traefik's own code, so the manager accepts
-// exactly what Traefik accepts.
 package traefik
 
 import (
@@ -20,12 +17,8 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// LibraryMinor is the 3.x release whose code is compiled in.
 const LibraryMinor = 8
 
-// since.json lists the settings added after 3.0, with the 3.x release that
-// added each one. tools/since regenerates it.
-//
 //go:embed since.json
 var sinceJSON []byte
 
@@ -42,8 +35,6 @@ var (
 	standalone = regexp.MustCompile(`^(\S+) cannot be a standalone element`)
 )
 
-// Check reads a dynamic configuration file the way Traefik does. A nil error
-// means Traefik loads it.
 func Check(name, content string) error {
 	err := file.DecodeContent(content, strings.ToLower(filepath.Ext(name)), &dynamic.Configuration{})
 	if err == nil {
@@ -58,8 +49,6 @@ func Check(name, content string) error {
 	return err
 }
 
-// NewerSettings lists settings in the tree that Traefik 3.<minor> does not
-// know yet. They would stop it from loading the whole file.
 func NewerSettings(root *yaml.Node, minor int) []string {
 	var out []string
 	walk(root, reflect.TypeFor[dynamic.Configuration](), minor, &out)
@@ -125,7 +114,6 @@ var parser = func() httpmuxer.SyntaxParser {
 	return p
 }()
 
-// CheckRule reports whether Traefik can parse a router rule.
 func CheckRule(proto, rule, syntax string) error {
 	if strings.TrimSpace(rule) == "" {
 		return fmt.Errorf("enter a rule")

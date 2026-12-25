@@ -1,5 +1,3 @@
-// Package oauthplugin signs people in with an OpenID Connect provider. It
-// answers the calls in package plugin and keeps nothing.
 package oauthplugin
 
 import (
@@ -44,7 +42,6 @@ func reply(w http.ResponseWriter, code int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// handle reads the request's JSON and gives the provider calls a time limit.
 func handle[T any](f func(context.Context, http.ResponseWriter, T)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var in T
@@ -58,7 +55,6 @@ func handle[T any](f func(context.Context, http.ResponseWriter, T)) http.Handler
 	}
 }
 
-// Handler answers the manager. now is the clock that tokens are checked against.
 func Handler(now func() time.Time) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })

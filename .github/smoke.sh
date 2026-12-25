@@ -1,6 +1,4 @@
 #!/bin/sh
-# Starts the images traefik-manager and traefik-manager-oauth as example/ does,
-# and waits until both say they are healthy.
 set -eu
 dir=$(mktemp -d)
 chmod 777 "$dir"

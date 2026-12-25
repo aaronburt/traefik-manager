@@ -5,9 +5,7 @@ on:
   push:
     branches: [main]
   schedule:
-    # Mondays, to hear about vulnerabilities found since the last change.
     - cron: "17 5 * * 1"
-  # A release runs all of this first.
   workflow_call:
 
 permissions:
@@ -36,7 +34,6 @@ jobs:
           docker build -t traefik-manager-oauth --target oauth .
       - name: Start them
         run: .github/smoke.sh
-      # Go modules are left to the vulnerabilities job. See .grype.yaml.
       - name: Scan the manager image
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
@@ -60,5 +57,4 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Fails only for a vulnerability in code that the programs really call.
       - run: docker build --target vulnerabilities .

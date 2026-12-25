@@ -1,4 +1,3 @@
-// Package config reads and changes Traefik's dynamic configuration files.
 package config
 
 import (
@@ -21,11 +20,8 @@ import (
 	"github.com/aaronburt/traefik-manager/internal/yamledit"
 )
 
-// Certificates is the kind for uploaded certificates. Traefik keeps them in a
-// list without names, so each one is known by a hash of its file path.
 const Certificates = "tls/certificates"
 
-// Kinds are the parts of a dynamic configuration that the manager edits.
 var Kinds = []string{
 	"http/routers", "http/services", "http/middlewares", "http/serversTransports",
 	"tcp/routers", "tcp/services", "tcp/middlewares", "tcp/serversTransports",
@@ -33,34 +29,28 @@ var Kinds = []string{
 	"tls/options", "tls/stores", Certificates,
 }
 
-// Entry is one router, service, middleware and so on, as written in a file.
 type Entry struct {
 	Kind     string         `json:"kind"`
 	Name     string         `json:"name"`
 	File     string         `json:"file"`
 	Value    map[string]any `json:"definition"`
-	ReadOnly string         `json:"readOnly,omitempty"` // why it can't be edited
+	ReadOnly string         `json:"readOnly,omitempty"`
 }
 
-// Key identifies an entry.
 func (e Entry) Key() string { return e.Kind + "/" + e.Name }
 
-// File is one configuration file.
 type File struct {
 	Name     string
 	Content  []byte
 	Root     *yaml.Node
 	ReadOnly string
-	Err      error // why Traefik can't load it
-	Opaque   bool  // its entries can't be listed
+	Err      error
+	Opaque   bool
 	entries  []Entry
 }
 
-// Set is every configuration file, by name.
 type Set map[string]*File
 
-// Problem is something Traefik would reject or ignore. Key is empty when it
-// concerns a whole file.
 type Problem struct {
 	Key     string `json:"key,omitempty"`
 	File    string `json:"file,omitempty"`
@@ -70,8 +60,6 @@ type Problem struct {
 func parse(name string, content []byte) *File {
 	f := &File{Name: name, Content: content}
 	if strings.Contains(string(content), "{{") {
-		// Traefik runs these as Go templates; what they produce depends on
-		// the machine that Traefik runs on.
 		f.ReadOnly, f.Opaque = "This file uses Go templates, so it can only be edited by hand.", true
 		return f
 	}
@@ -132,13 +120,11 @@ func fold(m map[string]any, key string) any {
 	return nil
 }
 
-// CertID names an uploaded certificate after its file path.
 func CertID(v map[string]any) string {
 	s := sha256.Sum256([]byte(fmt.Sprint(fold(v, "certFile"))))
 	return hex.EncodeToString(s[:6])
 }
 
-// Load reads every file that Traefik would load from dir.
 func Load(dir string) (Set, error) {
 	set := Set{}
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
@@ -177,7 +163,6 @@ func (s Set) names() []string {
 	return n
 }
 
-// Entries lists every entry of a kind, or all of them when kind is empty.
 func (s Set) Entries(kind string) []Entry {
 	var out []Entry
 	for _, n := range s.names() {
@@ -191,7 +176,6 @@ func (s Set) Entries(kind string) []Entry {
 	return out
 }
 
-// Get finds an entry.
 func (s Set) Get(kind, name string) (Entry, bool) {
 	for _, e := range s.Entries(kind) {
 		if e.Name == name {
@@ -201,7 +185,6 @@ func (s Set) Get(kind, name string) (Entry, bool) {
 	return Entry{}, false
 }
 
-// With returns the set as it would be with the drafts written to it.
 func (s Set) With(drafts map[string]store.Draft) (Set, error) {
 	byFile := map[string][]store.Draft{}
 	for _, d := range drafts {
@@ -237,8 +220,6 @@ func (s Set) With(drafts map[string]store.Draft) (Set, error) {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
 		if strings.Contains(string(b), "{{") {
-			// Traefik would run it as a Go template, which can read the
-			// environment of its container.
 			return nil, errors.New("remove the {{, because Traefik would run it as a template")
 		}
 		out[name] = parse(name, b)
@@ -246,7 +227,6 @@ func (s Set) With(drafts map[string]store.Draft) (Set, error) {
 	return out, nil
 }
 
-// put writes one draft into a tree, adding or removing its section as needed.
 func put(root *yaml.Node, d store.Draft) error {
 	top, sub, _ := strings.Cut(d.Kind, "/")
 	sec, err := section(root, top, yaml.MappingNode, d.Value != nil)
@@ -286,7 +266,6 @@ func put(root *yaml.Node, d store.Draft) error {
 	} else if i := yamledit.Find(list, d.Name, false); i >= 0 {
 		yamledit.Remove(list, i)
 	}
-	// Traefik refuses a file with an empty section.
 	if len(list.Content) == 0 {
 		yamledit.Remove(sec, yamledit.Find(sec, sub, true))
 	}
@@ -316,7 +295,6 @@ func section(m *yaml.Node, key string, kind yaml.Kind, create bool) (*yaml.Node,
 	return n, nil
 }
 
-// The order people write settings in, for entries that the manager creates.
 var order = []string{"rule", "entryPoints", "middlewares", "service", "priority", "tls", "certResolver", "options", "domains", "main", "sans",
 	"certFile", "keyFile", "loadBalancer", "strategy", "servers", "url", "address", "healthCheck", "path", "interval", "timeout", "sticky", "name", "weight"}
 
@@ -364,7 +342,7 @@ func ordered(v any) (*yaml.Node, error) {
 			l.Style = yaml.FlowStyle
 		}
 		return l, nil
-	case float64: // whole numbers from JSON, without an exponent
+	case float64:
 		if x == float64(int64(x)) {
 			return yamledit.Node(int64(x))
 		}
@@ -372,7 +350,6 @@ func ordered(v any) (*yaml.Node, error) {
 	return yamledit.Node(v)
 }
 
-// YAML renders a definition on its own.
 func YAML(v map[string]any) string {
 	n, err := ordered(v)
 	if err != nil {

@@ -10,7 +10,6 @@ import (
 	"github.com/aaronburt/traefik-manager/internal/yamledit"
 )
 
-// Ref is a mention of one entry by another.
 type Ref struct {
 	Kind, Name string
 }
@@ -47,7 +46,6 @@ func maps(m map[string]any, key string) []map[string]any {
 	return out
 }
 
-// Refs lists what an entry depends on.
 func (e Entry) Refs() []Ref {
 	proto, what, _ := strings.Cut(e.Kind, "/")
 	var out []Ref
@@ -91,7 +89,6 @@ func (e Entry) Refs() []Ref {
 	return out
 }
 
-// UsedBy lists the entries that mention this one.
 func (s Set) UsedBy(kind, name string) []string {
 	var out []string
 	for _, e := range s.Entries("") {
@@ -108,8 +105,6 @@ func noun(kind string) string {
 	return map[string]string{"routers": "Route", "services": "Service", "middlewares": "Middleware", "options": "TLS rules", "serversTransports": "Servers transport"}[kind[strings.Index(kind, "/")+1:]]
 }
 
-// FileProblems lists files that Traefik can't load. While there is one, a
-// running Traefik ignores every change, and a restarted one has no routes.
 func (s Set) FileProblems(minor int) []Problem {
 	var out []Problem
 	for _, n := range s.names() {
@@ -127,8 +122,6 @@ func (s Set) FileProblems(minor int) []Problem {
 	return out
 }
 
-// Problems lists everything wrong with the entries themselves. live may be nil
-// when Traefik can't be reached; anything only it can confirm is then let through.
 func (s Set) Problems(live *traefik.State) []Problem {
 	var out []Problem
 	opaque := false

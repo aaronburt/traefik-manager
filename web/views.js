@@ -1,7 +1,5 @@
-// The HTML of every screen. Nothing here changes data: app.js does that.
 import { TYPES, MATCH, STRATEGIES, get, bare, yaml, rule, showAddr, routeForm, routeYaml, serviceForm, serversOf, middlewareForm, middlewareDef, serviceDef, typeOf, lines, facts, tlsName, tlsForm, diff } from './model.js';
 
-/* D is the server's latest answer to /api/state. The rest is what this page keeps. */
 export const S = {
   D: null, view: '', from: '', forms: {}, f: { q: '', st: '', sort: 'name', dir: 1 },
   gate: null, people: null, settings: null, plugins: null, plugin: null, link: null, restart: null, sure: '',
@@ -14,14 +12,11 @@ export const many = (n, w, p) => `${n} ${n === 1 ? w : p || w + 's'}`;
 export const isAdmin = () => S.D.me.role === 'admin';
 const cap = s => s[0].toUpperCase() + s.slice(1);
 
-/* ---------- looking things up ---------- */
 const PROTOS = ['http', 'tcp', 'udp'];
 export const all = (what, set = S.D.draft) => PROTOS.flatMap(p => set[`${p}/${what}`] || []);
 export const find = (proto, what, name, set = S.D.draft) => (set[`${proto}/${what}`] || []).find(i => i.name === bare(name));
-/* A name inside a Docker entry means another Docker entry, unless it says otherwise. */
 const full = (it, n) => bare(String(n ?? ''));
 const protoOf = it => it.kind.split('/')[0];
-/* A name such as api@internal points at something that is not in the files. */
 const builtIn = n => /@(?!file$)[^@]+$/.test(n);
 const elsewhere = n => n.endsWith('@internal') ? 'Part of Traefik' : 'Not in the config files';
 const svcOf = it => full(it, get(it.definition, 'service'));
@@ -43,7 +38,6 @@ export const blankRoute = () => {
   return { isNew: true, name: '', proto: 'http', addr: [{ host: '', match: 'all', path: '' }], custom: null, ep: ep ? [ep.name] : [], svc: '', mw: [], tls: r ? 'r:' + r.name : ep && (ep.tls || ep.port === 443) ? 'file' : 'off', tlsRest: {}, opt: 'default', prio: '', extra: '', err: {} };
 };
 
-/* ---------- small pieces ---------- */
 const st = ([c, t]) => `<span class="st ${c}">${ic(c)}${e(t)}</span>`;
 const stOf = it => [it.status.level, it.status.text];
 export const fld = (i, label, html, hint, err) => `<div class="f"><label for="${i}">${label}</label>${hint ? `<span class="hint" id="${i}-h">${hint}</span>` : ''}${html}${err ? `<span class="err" id="${i}-e">${ic('bad')}${e(err)}</span>` : ''}</div>`;
@@ -77,7 +71,6 @@ const buttons = (save, del) => `<div class="save"><button class="go" type="submi
 const day = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const daysTo = t => Math.floor((new Date(t) - Date.now()) / 864e5);
 
-/* ---------- before and after ---------- */
 const diffHtml = (a, b) => `<div class="diff">${diff(a, b).map(([s, l]) => `<div class="${{ '+': 'a', '-': 'd', ' ': '' }[s]}">${s === '+' ? '<span class="vh">Added: </span>' : s === '-' ? '<span class="vh">Removed: </span>' : ''}<span aria-hidden="true">${s} </span>${e(l)}</div>`).join('')}</div>`;
 const factsOf = (c, side) => {
   const v = c[side];
@@ -102,7 +95,6 @@ const compare = c => {
 };
 const KINDS = { routers: 'Route', services: 'Service', middlewares: 'Middleware', serversTransports: 'Server transport', options: 'TLS rules', stores: 'TLS store', certificates: 'Certificate' };
 
-/* ---------- lists ---------- */
 export const V = {};
 export const routeKey = it => `${protoOf(it)}/${it.name}`;
 const shown = it => it.addresses?.length ? showAddr(it.addresses[0], protoOf(it)) + (it.addresses.length > 1 ? ` and ${it.addresses.length - 1} more` : '') : String(get(it.definition, 'rule') ?? (protoOf(it) === 'udp' ? 'All UDP traffic' : ''));
@@ -197,7 +189,6 @@ V.changes = () => {
   }).join('')}<div class="save">${p.length && edit ? `<button class="go" data-a="apply">Apply ${many(p.length, 'change')}</button>` : ''}<button data-a="leave">${p.length ? 'Keep for later' : 'Back'}</button>${!p.length && last && edit ? `<button data-a="undo" data-id="${e(last.id)}">Undo last apply</button><span class="soft">${e(last.by)}, ${new Date(last.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>` : ''}</div></div>`;
 };
 
-/* ---------- editing screens ---------- */
 const certsFor = d => d.tls === 'off' ? [] : [...new Set(d.addr.flatMap(a => { const m = S.D.certificates.filter(c => c.notAfter && c.domains.some(x => covers(x, a.host))); return m.slice(0, 1); }))];
 export const routeFlow = d => {
   const c = d.custom == null ? certsFor(d) : [], svc = find(d.proto, 'services', d.svc), known = svc || builtIn(d.svc), udp = d.proto === 'udp';
@@ -279,7 +270,6 @@ const editing = (what, form) => (proto, name) => {
   const it = find(proto, what, name);
   return !it ? null : it.readOnly || !isAdmin() ? { it, readOnly: true } : { ...form(it), id: it.name, it };
 };
-/* Each editing screen: its address, the list it belongs to, starting values, title and form. */
 export const SCREENS = [
   { re: /^new-route$/, list: 'routes', kind: 'routers', admin: 1, make: blankRoute, title: () => 'Add route', body: routeBody },
   { re: /^route\/(\w+)\/(.+)$/, list: 'routes', kind: 'routers', make: editing('routers', routeForm), title: d => d.id, body: routeBody },
@@ -304,10 +294,8 @@ export const screen = c => {
   const h = crumbs(trail, t) + head(d.id && d.id === t ? 'Edit ' + bare(t) : t) + (own ? noteBox('warn', '<p><b>This route serves this page.</b> If you lose access, the change is undone after 60 seconds.</p>') : '') + errors(d) + c.body(d);
   return h;
 };
-/* A read-only route as a form, with names that still point at the right entries from a file. */
 export const asRoute = it => { const d = routeForm(it); return { ...d, svc: svcOf(it), mw: mwOf(it), id: it.name }; };
 
-/* ---------- settings ---------- */
 const inSettings = (cur, body) => `<div class="head"><div><h1 tabindex="-1">Settings</h1></div></div><nav class="sub" aria-label="Settings">${[['preferences', 'Display', 'eye'], ...(isAdmin() ? [['access', 'People and sign-in', 'ppl'], ['plugins', 'Plugins', 'plug'], ['restart', 'Restart Traefik', 'wait']] : [])].map(([h, t, n]) => `<a href="#${h}"${h === cur ? ' aria-current="page"' : ''}>${ic(n)}<span>${t}</span></a>`).join('')}</nav>${body}`;
 V.preferences = () => inSettings('preferences', `<div class="prefs"><fieldset><legend><h2>Zoom</h2></legend><div class="zoom">${['80', '90', '100', '115', '130'].map(v => `<label><input type="radio" name="zoom" id="zoom-${v}" value="${v}"${S.prefs.zoom === v ? ' checked' : ''}><span>${v}%${v === '90' ? ' <small>Default</small>' : ''}</span></label>`).join('')}</div></fieldset><fieldset><legend><h2>Comfort</h2></legend><label class="chk"><input type="checkbox" id="contrast"${S.prefs.contrast ? ' checked' : ''}><b>Stronger contrast</b></label><label class="chk"><input type="checkbox" id="motion"${S.prefs.motion ? ' checked' : ''}><b>Less motion</b></label></fieldset><p class="soft">${e(S.D.version)} · <a href="${e(S.D.source)}" target="_blank" rel="noopener">Source code</a> · AGPL-3.0</p></div>`);
 const ago = t => {
@@ -330,7 +318,6 @@ V.access = () => {
       `<button data-a="reset" data-id="${e(p.id)}" aria-label="New setup link for ${e(p.name)}">New link</button>${me ? '' : ` <button data-a="delperson" data-id="${e(p.id)}" aria-label="${S.sure === p.id ? 'Confirm: remove' : 'Remove'} ${e(p.name)}">${S.sure === p.id ? 'Confirm' : 'Remove'}</button>`}`]; })) +
     `<section class="gap stackv narrow"><h2>Sign-in rules</h2>${fld('idle', 'Sign out after no activity for', `<select id="idle">${opt(Object.fromEntries([...new Set([15, 30, 240, C.idleMinutes])].sort((a, b) => a - b).map(n => [n, minutes(n)])), C.idleMinutes)}</select>`)}</section>`);
 };
-/* Plugins are named in the compose file. The page turns them on and sets them up. */
 export const pluginId = v => v?.match(/^plugin\/([a-z0-9-]+)$/)?.[1];
 const plugState = p => p.reachable ? p.on ? ['ok', 'On'] : ['off', 'Off'] : ['bad', 'Not reachable'];
 V.plugins = () => {
@@ -357,7 +344,6 @@ V.restart = () => {
   return inSettings('restart', `<div class="form"><div id="rstate" role="status">${r.state === 'restarting' ? st(['wait', 'Restarting']) : r.state === 'running' ? st(['ok', 'Traefik is running again']) : r.state === 'failed' ? st(['bad', "Traefik didn't come back"]) : ''}</div>${r.error ? problems(r.error, r.problems) : ''}${S.D.canRestart ? `<p>Your sites stop answering for a few seconds.</p><div class="save"><button class="go" data-a="restart"${r.state === 'restarting' ? ' disabled' : ''}>Restart Traefik</button></div>` : '<p>Restarting is not set up. The README explains how.</p>'}</div>`);
 };
 
-/* ---------- frame ---------- */
 export const NAV = [['overview', 'Overview', 'home'], ['routes', 'Routes', 'route'], ['services', 'Services', 'serv'], ['middlewares', 'Middlewares', 'mw'], ['certificates', 'Certificates', 'cert']];
 const mark = '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="7" fill="var(--key)"/><path d="M18 30V7M18 10h8l3 3-3 3h-8M18 18h-8l-3 3 3 3h8" fill="none" stroke="var(--keyink)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg>';
 const initials = n => n.split(/\s+/).map(w => [...w][0] || '').slice(0, 2).join('').toUpperCase();

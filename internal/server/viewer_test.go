@@ -16,7 +16,6 @@ import (
 	"github.com/aaronburt/traefik-manager/internal/traefik"
 )
 
-// Every value with SECRET in it is somewhere a credential can be.
 const secrets = `http:
   routers:
     plain: {rule: "Host(` + "`plain.example`) && PathPrefix(`/shop`)" + `", service: web, middlewares: [login], entryPoints: [websecure], tls: {certResolver: le, domains: [{main: SECRET1.example}]}}
@@ -52,7 +51,6 @@ tls:
 
 func TestViewersGetNoSecrets(t *testing.T) {
 	s, h, _ := setup(t)
-	// Traefik's own answers quote settings too.
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		answer := map[string]string{
 			"/api/version":       `{"Version":"3.8.0"}`,
@@ -102,7 +100,7 @@ func TestViewersGetNoSecrets(t *testing.T) {
 		if res.StatusCode != 200 {
 			t.Fatal(path, res.StatusCode)
 		}
-		if path == "/api/events" { // it stays open; the first message has everything
+		if path == "/api/events" {
 			first, _ := bufio.NewReader(res.Body).ReadString('\n')
 			return first
 		}
@@ -120,7 +118,6 @@ func TestViewersGetNoSecrets(t *testing.T) {
 			t.Errorf("a viewer sees a secret in %s: ...%s", x[1], got[max(0, i-60):min(len(got), i+20)])
 		}
 	}
-	// The test is only worth something if admins do get them.
 	all := ask("1", "GET", "/api/state", "")
 	for _, x := range []string{"SECRET2`", "SECRET4", "SECRET7", "SECRET14", "SECRET15", "SECRET25", "SECRET30", "SECRET50"} {
 		if !strings.Contains(all, x) {
@@ -128,7 +125,6 @@ func TestViewersGetNoSecrets(t *testing.T) {
 		}
 	}
 
-	// What viewers are there to see is still there.
 	var st struct {
 		Live          map[string][]item
 		Notifications []note

@@ -15,8 +15,6 @@ import (
 	"github.com/traefik/traefik/v3/pkg/middlewares/requestdecorator"
 )
 
-// Address is one domain and path that a route answers. Match is all, prefix,
-// exact or regex.
 type Address struct {
 	Host  string `json:"host"`
 	Match string `json:"match"`
@@ -25,7 +23,6 @@ type Address struct {
 
 var matchers = map[string]string{"prefix": "PathPrefix", "exact": "Path", "regex": "PathRegexp"}
 
-// BuildRule writes the rule for a list of addresses.
 func BuildRule(proto string, as []Address) string {
 	parts := make([]string, len(as))
 	for i, a := range as {
@@ -53,8 +50,6 @@ var (
 	wildcard = regexp.MustCompile(`^\^\[\^\.\]\+\\\.(.+)\$$`)
 )
 
-// ParseRule splits a rule into addresses. It returns nil when the rule does
-// anything the address fields can't show, so the rule stays as text.
 func ParseRule(proto, rule string) []Address {
 	var out []Address
 	for _, p := range splitOr(strings.Join(strings.Fields(rule), " ")) {
@@ -87,7 +82,6 @@ func ParseRule(proto, rule string) []Address {
 	return out
 }
 
-// splitOr splits on || outside backticks and brackets.
 func splitOr(s string) []string {
 	var out []string
 	depth, quoted, from := 0, false, 0
@@ -109,7 +103,6 @@ func splitOr(s string) []string {
 	return append(out, s[from:])
 }
 
-// Domains lists the domains that a rule names.
 func Domains(proto, rule string) []string {
 	var d []string
 	if proto == "tcp" {
@@ -125,7 +118,6 @@ func Domains(proto, rule string) []string {
 	return slices.Compact(d)
 }
 
-// Candidate is a route that takes part in a test.
 type Candidate struct {
 	Name     string `json:"name"`
 	Rule     string `json:"rule"`
@@ -135,8 +127,6 @@ type Candidate struct {
 	Ports    []int  `json:"-"`
 }
 
-// Match returns the routes that answer a URL, winner first. Only the routes
-// on the right port and side of TLS take part, as in Traefik.
 func Match(u *url.URL, cs []Candidate) []Candidate {
 	var hits []Candidate
 	for _, c := range cs {

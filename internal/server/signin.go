@@ -28,8 +28,6 @@ func (s *Server) signInOptions(w http.ResponseWriter, _ *http.Request) {
 
 const wrong = "That username or password is not right."
 
-// Failures allowed in 15 minutes: per account from one address, per address,
-// and per account from anywhere.
 const perPair, perIP, perAccount = 5, 30, 50
 
 func (s *Server) blocked(w http.ResponseWriter, account, ip string) bool {
@@ -147,8 +145,6 @@ func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// FirstSetup returns the link for creating the first admin, or "" when
-// somebody already has an account.
 func (s *Server) FirstSetup() string {
 	if len(s.Store.Get().People) > 0 {
 		return ""
@@ -160,14 +156,10 @@ func (s *Server) FirstSetup() string {
 	return SetupLink(s.PublicURL.String(), t)
 }
 
-// SetupLink is the page where a person sets a password and TOTP. The token
-// sits after the #, so it never reaches a server log.
 func SetupLink(base, token string) string {
 	return strings.TrimSuffix(base, "/") + "/#setup-" + token
 }
 
-// find returns the person a setup token belongs to. A blank person means the
-// first admin.
 func (s *Server) find(d *store.Data, token string) (int, bool) {
 	key := auth.Digest(token)
 	s.mu.Lock()
@@ -284,7 +276,6 @@ func newPerson(d *store.Data, name, email, role string) (store.Person, string) {
 		return store.Person{}, "Choose a role."
 	}
 	for _, p := range d.People {
-		// Both work for signing in, so neither can match someone else's.
 		for _, x := range []string{p.Name, p.Email} {
 			if strings.EqualFold(x, name) || strings.EqualFold(x, email) {
 				return store.Person{}, "Someone already has that name or email."

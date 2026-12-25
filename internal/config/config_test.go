@@ -12,7 +12,6 @@ import (
 	"github.com/aaronburt/traefik-manager/internal/traefik"
 )
 
-// newManager has no Traefik to talk to, as when it is down.
 func newManager(t *testing.T, files map[string]string) *Manager {
 	dir := t.TempDir()
 	for n, c := range files {
@@ -61,7 +60,6 @@ func TestSaveRefuses(t *testing.T) {
 	if n := len(m.Store.Get().Drafts); n != 0 {
 		t.Errorf("%d drafts were kept", n)
 	}
-	// Saving what the file already says leaves nothing to apply.
 	for _, rule := range []string{"Host(`z`)", "Host(`a`)"} {
 		if err := m.Save(t.Context(), "me", "http/routers", "a", router(rule), false); err != nil {
 			t.Fatal(err)

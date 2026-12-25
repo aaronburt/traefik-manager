@@ -89,7 +89,7 @@ func TestSessionEnds(t *testing.T) {
 		r.Body.Close()
 		return r.StatusCode
 	}
-	for range 3 { // activity keeps it alive past the idle limit
+	for range 3 {
 		now = now.Add(20 * time.Minute)
 		if me() != 200 {
 			t.Fatal("ended early")
@@ -104,7 +104,7 @@ func TestSessionEnds(t *testing.T) {
 func TestVisitorAddress(t *testing.T) {
 	s := &Server{Trusted: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}}
 	for _, c := range [][3]string{
-		{"10.0.0.2:1", "1.1.1.1, 2.2.2.2", "2.2.2.2"}, // the first one was made up by the visitor
+		{"10.0.0.2:1", "1.1.1.1, 2.2.2.2", "2.2.2.2"},
 		{"10.0.0.2:1", "2.2.2.2, 10.0.0.9", "2.2.2.2"},
 		{"3.3.3.3:1", "1.1.1.1", "3.3.3.3"},
 		{"10.0.0.2:1", "", "10.0.0.2"},
@@ -253,7 +253,6 @@ func TestPageAndState(t *testing.T) {
 		b, _ := io.ReadAll(r.Body)
 		return r, string(b)
 	}
-	// Every file the page loads is served, under a policy that allows it.
 	for path, want := range map[string]string{"/": "text/html", "/app.js": "javascript", "/views.js": "javascript", "/model.js": "javascript", "/app.css": "text/css", "/overpass.woff2": "font/woff2"} {
 		r, b := get(path)
 		if r.StatusCode != 200 || b == "" || !strings.Contains(r.Header.Get("Content-Type"), want) || !strings.Contains(r.Header.Get("Content-Security-Policy"), "script-src 'self'") {
@@ -403,7 +402,6 @@ func TestOnlyAdminsChangeThings(t *testing.T) {
 	if got := call("GET", "/api/state"); got != 200 {
 		t.Error("a viewer can't look:", got)
 	}
-	// The old role can't be given out any more.
 	if _, why := newPerson(s.Store.Get(), "Ed", "ed@x.example", "editor"); why == "" {
 		t.Error("the editor role still exists")
 	}
@@ -442,7 +440,6 @@ func TestResetSignsOut(t *testing.T) {
 	if got := call(elsewhere, "GET", "/api/me"); got != 200 {
 		t.Error("someone else was signed out:", got)
 	}
-	// Resetting yourself keeps this session, which has to show the link.
 	if got := call(admin, "POST", "/api/people/1/reset"); got != 200 {
 		t.Fatal(got)
 	}

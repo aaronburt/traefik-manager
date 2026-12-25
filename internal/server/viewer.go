@@ -10,10 +10,6 @@ import (
 	"github.com/aaronburt/traefik-manager/internal/traefik"
 )
 
-// Settings can hold credentials almost anywhere: a header, an address, a rule.
-// So viewers get an outline that is built up from what they need, and nothing
-// is copied into it by default. A setting that Traefik adds later stays out.
-
 const (
 	hidden   = "(hidden)"
 	askAdmin = "An admin can see the reason."
@@ -34,8 +30,6 @@ func pick(v any, key string) any {
 	return nil
 }
 
-// copyPlain copies the named settings when they hold text, numbers, yes or no,
-// or a list of those.
 func copyPlain(out map[string]any, from any, keys ...string) {
 	plain := func(v any) bool {
 		switch v.(type) {
@@ -60,17 +54,14 @@ func copyPlain(out map[string]any, from any, keys ...string) {
 	}
 }
 
-// place cuts a server's address down to where it is, without a user, a
-// password, a path or a query.
 func place(s string) string {
-	if !strings.Contains(s, "://") { // host:port, for TCP and UDP
+	if !strings.Contains(s, "://") {
 		if strings.ContainsAny(s, "@/?#") {
 			return hidden
 		}
 		return s
 	}
 	u, err := url.Parse(s)
-	// An @ after the host means that a password had a slash in it.
 	if err != nil || u.Host == "" || strings.Contains(u.Path+u.RawQuery+u.Fragment, "@") {
 		return hidden
 	}
@@ -90,7 +81,6 @@ func places(servers map[string]string) map[string]string {
 	return out
 }
 
-// outline is a definition as viewers see it.
 func outline(kind string, v map[string]any) map[string]any {
 	if v == nil {
 		return nil
@@ -137,7 +127,7 @@ func outline(kind string, v map[string]any) map[string]any {
 			copyPlain(f, x, "service", "fallback")
 			out["failover"] = f
 		}
-	case "middlewares": // only which type it is
+	case "middlewares":
 		for k := range v {
 			out[k] = map[string]any{}
 		}
@@ -174,8 +164,6 @@ func outlineServers(proto string, lb map[string]any) map[string]any {
 	return out
 }
 
-// outlineRule keeps a rule that is only domains and paths. Others can ask for
-// a secret header or query, so only their domains are named.
 func outlineRule(proto, rule string) string {
 	if traefik.ParseRule(proto, rule) != nil {
 		return rule
@@ -186,7 +174,6 @@ func outlineRule(proto, rule string) string {
 	return hidden
 }
 
-// shown is a definition and its YAML as p sees them.
 func shown(p store.Person, kind string, v map[string]any) (map[string]any, string) {
 	if full(p) {
 		return v, config.YAML(v)
