@@ -281,3 +281,4 @@ button:disabled{color:var(--soft);border-style:dashed;cursor:progress}.go:disabl
 .edit form>.adv{margin-bottom:1.6rem}
 .all li,.ba li{white-space:pre-wrap}.vis>.mono{font:inherit}.vis>.mono .ba li{font-family:var(--mono);font-size:.92em}
 #link .f{width:100%}#link .stackv{flex:1}
+.hits{display:grid}.hits div{display:flex;justify-content:space-between;gap:1rem;padding:.35rem 0;border-bottom:1px solid var(--line)}.hits dt{color:var(--soft)}.num{font-variant-numeric:tabular-nums;font-weight:600}

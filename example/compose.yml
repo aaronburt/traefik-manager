@@ -32,7 +32,7 @@ services:
       TRUSTED_PROXIES: 172.30.80.0/24
     volumes:
       - ./traefik/dynamic:/dynamic
-      - ./traefik/traefik.yml:/traefik/traefik.yml:ro
+      - ./traefik/traefik.yml:/traefik/traefik.yml
       - logs:/traefik/logs:ro
       - data:/data
       - restarter:/run/restarter:ro

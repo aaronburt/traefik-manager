@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/aaronburt/traefik-manager/internal/auth"
 	"github.com/aaronburt/traefik-manager/internal/config"
+	"github.com/aaronburt/traefik-manager/internal/counts"
 	"github.com/aaronburt/traefik-manager/internal/plugin"
 	"github.com/aaronburt/traefik-manager/internal/restart"
 	"github.com/aaronburt/traefik-manager/internal/server"
@@ -110,6 +112,12 @@ func serve() error {
 		Config: m, Store: st, PublicURL: public, Trusted: trusted, Plugins: plugins,
 		StaticFile: os.Getenv("TRAEFIK_STATIC_FILE"), LogFile: os.Getenv("TRAEFIK_LOG_FILE"), RestartSocket: os.Getenv("RESTARTER_SOCKET"),
 	}
+	metrics := env("TRAEFIK_METRICS_URL", strings.TrimSuffix(m.Traefik.Base, "/")+"/metrics")
+	data := env("DATA_DIR", "/data")
+	if s.Counts, err = counts.Open(filepath.Join(data, "counts.json"), metrics, &http.Client{Timeout: 5 * time.Second}); err != nil {
+		return err
+	}
+	s.Backup = filepath.Join(data, "traefik.yml.before")
 	h := &http.Server{Addr: env("LISTEN", ":9000"), Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
 	h.RegisterOnShutdown(s.Stop)
 	if l := s.FirstSetup(); l != "" {
@@ -118,6 +126,11 @@ func serve() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	counted := make(chan struct{})
+	go func() {
+		defer close(counted)
+		s.Count(ctx)
+	}()
 	done := make(chan error, 1)
 	go func() { done <- h.ListenAndServe() }()
 	slog.Info("listening", "version", version.Version, "address", h.Addr, "traefik", redactedURL(m.Traefik.Base))
@@ -127,6 +140,7 @@ func serve() error {
 	case <-ctx.Done():
 		c, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
+		<-counted
 		return h.Shutdown(c)
 	}
 }
