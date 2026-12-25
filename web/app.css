@@ -281,3 +281,6 @@ button:disabled{color:var(--soft);border-style:dashed;cursor:progress}.go:disabl
 .edit form>.adv{margin-bottom:1.6rem}
 .all li,.ba li{white-space:pre-wrap}.vis>.mono{font:inherit}.vis>.mono .ba li{font-family:var(--mono);font-size:.92em}
 #link .f{width:100%}#link .stackv{flex:1}
+.hits{display:grid}.hits div{display:flex;justify-content:space-between;gap:1rem;padding:.35rem 0;border-bottom:1px solid var(--line)}.hits dt{color:var(--soft)}.num{font-variant-numeric:tabular-nums;font-weight:600}
+tbody tr.r-warn,tbody tr.r-warn:hover{background:color-mix(in srgb,var(--warn) 17%,var(--bg));box-shadow:inset 3px 0 var(--warn)}tbody tr.r-bad,tbody tr.r-bad:hover{background:color-mix(in srgb,var(--bad) 17%,var(--bg));box-shadow:inset 3px 0 var(--bad)}
+.under{display:flex;font-size:.9rem;font-weight:600}

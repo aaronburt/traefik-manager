@@ -348,6 +348,10 @@ With `traefik.yml`, this lists your resolvers, even ones no route uses yet:
       - ./traefik/traefik.yml:/traefik/traefik.yml:ro
 ```
 
+An admin can also turn on [request counts](../README.md#request-counts) from the
+Routes page. For that, drop the `:ro` on this `traefik.yml` mount and make the
+file belong to the manager's user.
+
 To show why a certificate failed, Traefik has to write its log to a file at
 level `INFO`. Its log then no longer shows in `docker compose logs traefik`.
 

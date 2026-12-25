@@ -1,5 +1,5 @@
 import { TYPES, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, showAddr } from './model.js';
-import { S, V, NAV, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, routeRows, routeFlow, tryUrl, tryResult, routeKey, epsOf, svcKey, hasMw, redirects, asRoute, asYaml, tlsRules, gutter, isAdmin } from './views.js';
+import { S, V, NAV, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, routeRows, shortText, routeFlow, tryUrl, tryResult, routeKey, epsOf, svcKey, hasMw, redirects, asRoute, asYaml, tlsRules, gutter, isAdmin } from './views.js';
 
 const $ = s => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -118,10 +118,10 @@ const update = () => {
   if (running && S.D.version !== running) return location.reload();
   running = S.D.version;
   frame();
-  if (screenOf(S.view) || pluginId(S.view) || ['access', 'plugins', 'updates', 'restart', 'preferences'].includes(S.view)) return;
+  if (screenOf(S.view) || pluginId(S.view) || ['access', 'plugins', 'updates', 'restart', 'request-counts', 'preferences'].includes(S.view)) return;
   const a = document.activeElement, inside = $('#main')?.contains(a) && a !== $('#main');
   const same = !inside ? '' : a.id ? '#' + CSS.escape(a.id) : a.getAttribute('href') ? `#main a[href="${CSS.escape(a.getAttribute('href'))}"]` : a.dataset.a ? `#main [data-a="${a.dataset.a}"]${a.dataset.id ? `[data-id="${CSS.escape(a.dataset.id)}"]` : ''}` : '#main h1';
-  if (S.view === 'routes') { $('#rows').innerHTML = routeRows(); if (inside && !document.contains(a)) $(same)?.focus({ preventScroll: true }); return; }
+  if (S.view === 'routes' && !!$('#fper') === (S.D.counts.state === 'on')) { if ($('#short')) $('#short').textContent = shortText(); $('#rows').innerHTML = routeRows(); if (inside && !document.contains(a)) $(same)?.focus({ preventScroll: true }); return; }
   const open = [...document.querySelectorAll('#main details')].map(d => d.open), y = scrollY;
   render();
   document.querySelectorAll('#main details').forEach((d, i) => { d.open = !!open[i]; });
@@ -182,7 +182,7 @@ const render = focus => {
   const sc = screenOf(S.view);
   const plug = pluginId(S.view);
   $('#main').innerHTML = sc ? screen(sc) : plug ? pluginPage(plug) : V[S.view]();
-  const list = sc ? sc.list : plug ? 'plugins' : S.view, sec = ['access', 'plugins', 'updates', 'restart'].includes(list) ? 'preferences' : list;
+  const list = sc ? sc.list : plug ? 'plugins' : S.view, sec = list === 'request-counts' ? 'routes' : ['access', 'plugins', 'updates', 'restart'].includes(list) ? 'preferences' : list;
   document.querySelectorAll('[data-nav]').forEach(a => a.dataset.nav === sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   document.querySelectorAll('[data-w]').forEach(x => { x.style.width = x.dataset.w + '%'; });
   frame();
@@ -230,7 +230,8 @@ const nav = first => {
     if (pluginId(old)) S.plugin = S.pform = null;
     if (old === 'access' && h !== 'access') S.link = null;
     if (old === 'updates') S.updates = null;
-    if (old === 'restart' && S.restart?.state !== 'restarting') S.restart = null;
+    if ((old === 'restart' || old === 'request-counts') && S.restart?.state !== 'restarting') S.restart = null;
+    if (old === 'request-counts') S.setup = null;
     if (S.forms[old]) {
       if (S.forms[old].dirty) { const n = S.forms[old].id; toast(`Your unsaved edits${n ? ' to ' + bare(n) : ''} are kept.`, 'Go back', () => { location.hash = old; }); } else delete S.forms[old];
     }
@@ -244,10 +245,17 @@ const nav = first => {
   if (pluginId(h) && isAdmin()) loadPlugin(pluginId(h));
   if (h === 'updates' && isAdmin() && S.D.canUpdate) watchUpdates();
   if (h === 'restart' && isAdmin() && S.D.canRestart) watchRestart();
+  if (h === 'request-counts' && isAdmin()) loadSetup();
 };
 const loadPeople = async focus => {
   try { [S.people, S.settings] = await Promise.all([api('GET', '/api/people'), api('GET', '/api/settings')]); if (S.view === 'access') render(focus || '#main h1'); }
   catch (x) { if (S.D) toast(x.message); }
+};
+
+const loadSetup = async () => {
+  try { S.setup = await api('GET', '/api/counts/setup'); }
+  catch (x) { S.setup = { error: x.message }; }
+  if (S.view === 'request-counts') { render('#main h1'); watchRestart(); }
 };
 
 const loadPlugins = async () => {
@@ -407,7 +415,7 @@ const undo = button => run(button, async () => { await api('POST', `/api/applied
 const watchRestart = async () => {
   try { const r = await api('GET', '/api/restart', null, true); if (r.state || S.restart?.state) S.restart = r; }
   catch (x) { if (x.status === 401 || x.status === 403 || S.restart?.state !== 'restarting') return; }
-  if (S.view !== 'restart') return;
+  if (S.view !== 'restart' && S.view !== 'request-counts') return;
   const on = S.restart?.state === 'restarting';
   if (S.restart?.state && $('#rstate').dataset.now !== S.restart.state) { render('#main h1'); $('#rstate').dataset.now = S.restart.state; }
   if (on) setTimeout(watchRestart, 1000);
@@ -469,6 +477,7 @@ const ACT = {
   },
   asyaml: () => edit(d => { d.yaml = asYaml(d); d.err = {}; }, '#yaml'),
   del: remove, undo,
+  countson: t => run(t, async () => { S.restart = await api('POST', '/api/counts/setup', { sum: S.setup.sum }); render('#main h1'); setTimeout(watchRestart, 1000); }, x => { toast(x.message); S.setup = null; render('#main h1'); loadSetup(); }),
   keep: t => run(t, async () => { await api('POST', `/api/applied/${t.dataset.id}/confirm`); await load(); update(); $('#main').focus(); toast('Changes kept.'); }),
   drop: t => run(t, async () => { await api('DELETE', `/api/changes/${t.dataset.kind}/${enc(t.dataset.id)}`); await load(); S.applyError = null; render('#main h1'); say('Change discarded'); }),
   apply: t => run(t, async () => {
@@ -590,6 +599,7 @@ document.addEventListener('input', ev => {
 });
 document.addEventListener('change', ev => {
   const t = ev.target;
+  if (t.id === 'fper') { S.f.per = t.value; $('#rows').innerHTML = routeRows(); $('#short').textContent = shortText(); say($('#short').textContent || 'Counts updated'); }
   if (t.id === 'fst') { S.f.st = t.value; $('#rows').innerHTML = routeRows(); say(many(document.querySelectorAll('#rows tbody tr').length, 'route') + ' shown'); }
   if (t.name === 'zoom') { S.prefs.zoom = t.value; applyPrefs(); }
   if (t.id === 'contrast' || t.id === 'motion') { S.prefs[t.id] = t.checked ? (t.id === 'contrast' ? 'more' : 'less') : ''; applyPrefs(); }

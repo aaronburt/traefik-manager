@@ -135,6 +135,24 @@ and the only thing it can do is restart the container named in
 `TRAEFIK_CONTAINER`, and with `UPDATES` on, replace it and
 `MANAGER_CONTAINER` with newer images of the same tags.
 
+## Request counts
+
+The Routes page can show how often each web route was hit in the last 1 hour, 24
+hours, 72 hours, 7 days and 30 days. An admin turns this on there. The manager
+shows the lines it will add to `traefik.yml`, writes them, and restarts Traefik.
+If Traefik doesn't come back, the old file is put back and Traefik is restarted
+again.
+
+It needs restarting set up, and `traefik.yml` mounted so the manager can write
+it: without `:ro`, and owned by the manager's user. If the file already has a
+`metrics` section, add `addRoutersLabels: true` under `metrics.prometheus`
+yourself. The manager reads the counts from `/metrics` at `TRAEFIK_API_URL`;
+set `TRAEFIK_METRICS_URL` if yours are elsewhere. No visitor addresses are
+stored.
+
+Counting starts when it is turned on. Requests in the few seconds before Traefik
+restarts can be missed.
+
 ## Signing in
 
 Password and a TOTP code. Single sign-on comes from a plugin.
@@ -195,7 +213,8 @@ you must set.
 | `DEFAULT_FILE` | `manager.yml` | Where new entries go |
 | `DATA_DIR` | `/data` | People, sessions, settings and pending changes |
 | `TRAEFIK_API_URL` | `http://traefik:8080` | May hold a username and password |
-| `TRAEFIK_STATIC_FILE` | none | `traefik.yml`, to list certificate resolvers |
+| `TRAEFIK_STATIC_FILE` | none | `traefik.yml`, to list certificate resolvers and turn on request counts |
+| `TRAEFIK_METRICS_URL` | `/metrics` at the API address | Where the request counts are read from |
 | `TRAEFIK_LOG_FILE` | none | To show why a certificate failed. Needs log level `INFO` |
 | `RESTARTER_SOCKET` | none | Turns on restarting |
 | `PLUGINS` | none | Such as `oauth=http://oauth:9100`. See Plugins |
