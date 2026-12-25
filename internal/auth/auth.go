@@ -94,7 +94,7 @@ func NewTOTP() string {
 
 // TOTPLink is what the QR code holds.
 func TOTPLink(secret, account string) string {
-	const issuer = "Traefik control panel"
+	const issuer = "Traefik Manager"
 	return "otpauth://totp/" + url.PathEscape(issuer+":"+account) + "?secret=" + secret + "&issuer=" + url.PathEscape(issuer)
 }
 

@@ -11,7 +11,9 @@ services:
       - ./traefik/dynamic:/etc/traefik/dynamic:ro
       - acme:/acme
       - logs:/var/log/traefik
-    networks: [web, control]
+    networks:
+      web:
+      control: {ipv4_address: 172.30.80.2}
 
   manager:
     build: ..
@@ -29,13 +31,25 @@ services:
       TRAEFIK_LOG_FILE: /traefik/logs/traefik.log
       RESTARTER_SOCKET: /run/restarter/restarter.sock
       TRUSTED_PROXIES: 172.30.80.0/24
+      PLUGINS: oauth=http://oauth:9100
     volumes:
       - ./traefik/dynamic:/dynamic
       - ./traefik/traefik.yml:/traefik/traefik.yml:ro
       - logs:/traefik/logs:ro
       - data:/data
       - restarter:/run/restarter:ro
-    networks: [control]
+    networks: [control, plugins]
+
+  # Optional. Single sign-on, which stays off until an admin turns it on. Leave
+  # it out, with PLUGINS above, to do without.
+  oauth:
+    build: {context: .., target: oauth}
+    image: traefik-manager-oauth
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [plugins]
 
   # Optional. Leave it out, with RESTARTER_SOCKET above, to do without restarts.
   restarter:
@@ -63,6 +77,9 @@ volumes:
 
 networks:
   web:
-  # Traefik's API answers on this network, so put nothing else on it.
+  # Traefik's API answers on this network only, so put nothing else on it.
+  # Docker hands out the upper half, which leaves .2 free for Traefik.
   control:
-    ipam: {config: [{subnet: 172.30.80.0/24}]}
+    ipam: {config: [{subnet: 172.30.80.0/24, ip_range: 172.30.80.128/25}]}
+  # The manager and its plugins. Plugins can't reach Traefik's API from here.
+  plugins:

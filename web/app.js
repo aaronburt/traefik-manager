@@ -1,6 +1,6 @@
 // Talks to the server, keeps unsaved edits, and reacts to what people do.
-import { TYPES, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, tlsDef, lines, showAddr } from './model.js';
-import { S, V, NAV, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, routeRows, routeFlow, tryUrl, tryResult, routeKey, epsOf, svcKey, hasMw, redirects, asRoute, asYaml, tlsRules, gutter, canEdit, isAdmin } from './views.js';
+import { TYPES, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, showAddr } from './model.js';
+import { S, V, NAV, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, routeRows, routeFlow, tryUrl, tryResult, routeKey, epsOf, svcKey, hasMw, redirects, asRoute, asYaml, tlsRules, gutter, canEdit, isAdmin } from './views.js';
 
 const $ = s => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -25,27 +25,108 @@ const api = async (method, path, body, background) => {
 };
 const at = (kind, name) => `/api/config/${kind}/${enc(name)}`;
 
-let seen = '', timer = 0, offline = false, lost = false;
-const load = async background => {
-  let D;
-  try { D = await api('GET', '/api/state', null, background); }
-  catch (x) { if (S.D && x.status !== 401) { offline = true; keepBar(); } throw x; }
-  const text = JSON.stringify(D), fresh = text !== seen || offline;
-  seen = text; offline = false; S.D = D;
-  return fresh;
+/* The page is filled once. After that the server sends only what changed. */
+let stream = null, syncs = 0, timer = 0, offline = false, lost = false;
+const unreachable = () => new Failed(0, "The panel can't be reached. Check your connection and try again.");
+
+const byName = (a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+const merge = (D, m) => {
+  const out = { ...D, ...m.set };
+  for (const [part, kinds] of Object.entries(m.items || {})) {
+    out[part] = { ...out[part] };
+    for (const [kind, c] of Object.entries(kinds)) {
+      const l = new Map(out[part][kind].map(i => [i.name, i]));
+      (c.remove || []).forEach(n => l.delete(n));
+      (c.set || []).forEach(i => l.set(i.name, i));
+      out[part][kind] = c.all || [...l.values()].sort(byName);
+    }
+  }
+  return out;
 };
+
+const connect = () => {
+  const cut = new AbortController(), s = { id: '', synced: -1, waits: [], over: null };
+  let quiet = 0;
+  /* end(x) drops the stream, and says why to whoever is waiting. */
+  s.end = x => {
+    if (s.over) return;
+    s.over = x || unreachable(); clearTimeout(quiet); cut.abort();
+    if (stream === s) stream = null;
+    s.waits.splice(0).forEach(w => w.no(s.over));
+  };
+  s.wait = n => new Promise((ok, no) => n <= s.synced ? ok() : s.over ? no(s.over) : s.waits.push({ n, ok, no }));
+  const dropped = x => {
+    if (s.over) return;
+    const was = s.synced >= 0;
+    s.end(x);
+    if (!was || !S.D) return; // whoever is waiting hears about it
+    if (s.over.status === 401) return toGate({ error: 'You were signed out. Sign in again.' });
+    offline = true; keepBar(); poll(3000);
+  };
+  const hear = m => {
+    if (m.gone) return dropped(new Failed(401, 'Sign in first.'));
+    if (m.error) return dropped(new Failed(500, m.error));
+    const shown = !S.gate && $('#app'), news = m.set || m.items;
+    if (m.state) { s.id = m.id; S.D = m.state; s.synced = 0; }
+    else { if (news) S.D = merge(S.D, m); if (m.sync) s.synced = m.sync; }
+    if ((m.state || news) && shown) update();
+    s.waits = s.waits.filter(w => w.n > s.synced || w.ok());
+  };
+  /* The server speaks every 2 seconds, so silence means the line is dead. */
+  const beat = () => { clearTimeout(quiet); quiet = setTimeout(() => dropped(unreachable()), 10000); };
+  (async () => {
+    beat();
+    const r = await fetch('/api/events', { headers: { 'X-Background': '1' }, signal: cut.signal });
+    if (!r.ok) return dropped(r.status === 401 ? new Failed(401, 'Sign in first.') : unreachable());
+    const read = r.body.pipeThrough(new TextDecoderStream()).getReader();
+    for (let text = '';;) {
+      const { value, done } = await read.read();
+      if (done || s.over) break;
+      beat(); text += value;
+      for (let end; (end = text.indexOf('\n\n')) >= 0; text = text.slice(end + 2)) if (text.startsWith('data: ')) hear(JSON.parse(text.slice(6, end)));
+    }
+    dropped(unreachable());
+  })().catch(() => dropped(unreachable()));
+  return s;
+};
+
+/* Brings S.D up to date now, connecting first if need be. */
+const load = async () => {
+  let s = stream;
+  try {
+    if (!s) await (s = stream = connect()).wait(0);
+    else {
+      await s.wait(0);
+      const n = ++syncs;
+      await api('POST', `/api/events/${s.id}/sync`, { n }, true);
+      await s.wait(n);
+    }
+  } catch (x) {
+    s.end(x);
+    if (x.status === 404) return load(); // the server restarted: connect again
+    if (S.D && x.status !== 401) { offline = true; keepBar(); }
+    throw x;
+  }
+  if (offline) {
+    offline = false;
+    if (!S.gate && $('#app')) update();
+    if (lost) { lost = false; if (!S.D.lastApplied) toast('The panel is back. The change was undone.'); }
+  }
+};
+/* Reconnects after a break. While a change waits to be kept, it also makes a
+   new request, to find out whether the panel can still be reached. */
 const poll = wait => {
   clearTimeout(timer);
   timer = setTimeout(async () => {
     if (!S.D) return;
-    if (!document.hidden) try { if (await load(true) && S.D) { update(); if (lost) { lost = false; if (!S.D.lastApplied) toast('The panel is back. The change was undone.'); } } } catch { /* shown by load */ }
+    if (!document.hidden && (!stream || offline || S.D.lastApplied?.confirmBy)) try { await load(); } catch { /* shown by load */ }
     if (S.D) poll();
-  }, wait ?? (offline || S.D?.lastApplied?.confirmBy ? 3000 : 15000));
+  }, wait ?? 3000);
 };
 /* Fresh data arrived while someone may be typing: leave forms alone. */
 const update = () => {
   frame();
-  if (screenOf(S.view) || ['access', 'restart', 'preferences'].includes(S.view)) return;
+  if (screenOf(S.view) || pluginId(S.view) || ['access', 'plugins', 'restart', 'preferences'].includes(S.view)) return;
   const a = document.activeElement, inside = $('#main')?.contains(a) && a !== $('#main');
   const same = !inside ? '' : a.id ? '#' + CSS.escape(a.id) : a.getAttribute('href') ? `#main a[href="${CSS.escape(a.getAttribute('href'))}"]` : a.dataset.a ? `#main [data-a="${a.dataset.a}"]${a.dataset.id ? `[data-id="${CSS.escape(a.dataset.id)}"]` : ''}` : '#main h1';
   if (S.view === 'routes') { $('#rows').innerHTML = routeRows(); if (inside && !document.contains(a)) $(same)?.focus({ preventScroll: true }); return; }
@@ -106,23 +187,22 @@ const frame = () => {
   $('#bell').setAttribute('aria-label', `Notifications, ${n}`);
   $('#menu').setAttribute('aria-label', n ? `Menu, ${many(n, 'notification')}` : 'Menu'); $('#menu').classList.toggle('dot', !!n);
   if (html !== noteHtml || !list.innerHTML) { const had = list.contains(document.activeElement); noteHtml = html; list.innerHTML = html; if (had) $('#notesx').focus(); }
-  const o = S.D.overview;
-  $('#ver').textContent = o.connected ? `Traefik ${o.version.replace(/^v/, '')}` : 'Traefik not connected';
   keepBar();
 };
 const render = focus => {
-  if (S.gate) { $('#root').innerHTML = gate(); document.title = 'Sign in | Traefik control panel'; $(focus || 'h1')?.focus(); return; }
+  if (S.gate) { $('#root').innerHTML = gate(); document.title = 'Sign in | Traefik Manager'; $(focus || 'h1')?.focus(); return; }
   if (!$('#app')) { $('#root').innerHTML = shell(); noteHtml = ''; }
   const sc = screenOf(S.view);
-  $('#main').innerHTML = sc ? screen(sc) : V[S.view]();
-  const list = sc ? sc.list : S.view, sec = ['access', 'restart'].includes(list) ? 'preferences' : list;
+  const plug = pluginId(S.view);
+  $('#main').innerHTML = sc ? screen(sc) : plug ? pluginPage(plug) : V[S.view]();
+  const list = sc ? sc.list : plug ? 'plugins' : S.view, sec = ['access', 'plugins', 'restart'].includes(list) ? 'preferences' : list;
   document.querySelectorAll('[data-nav]').forEach(a => a.dataset.nav === sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   document.querySelectorAll('[data-w]').forEach(x => { x.style.width = x.dataset.w + '%'; });
   frame();
   if ($('#try')) testAddress();
   if (S.view === 'overview') requestAnimationFrame(drawMap);
   if (focus) ($(focus) || $('#main h1'))?.focus();
-  document.title = ($('#main h1')?.textContent || '') + ' | Traefik control panel';
+  document.title = ($('#main h1')?.textContent || '') + ' | Traefik Manager';
 };
 const refresh = () => {
   const d = form(); if (!$('#flow') || !d) return;
@@ -156,12 +236,12 @@ const nav = first => {
   if (h === 'main') return;
   if (h.startsWith('setup-')) return startSetup(h.slice(6));
   if (S.gate) return;
-  if (!V[h] && !screenOf(h)) h = 'overview';
+  if (!V[h] && !screenOf(h) && !pluginId(h)) h = 'overview';
   const old = S.view;
   if (h === 'changes' && old !== 'changes') S.from = screenOf(old)?.list || old || 'overview';
   if (old && old !== h) {
     S.applyError = null; S.sure = '';
-    if (old === 'access') S.sso = null;
+    if (pluginId(old)) S.plugin = S.pform = null;
     if (old === 'access' && h !== 'access') S.link = null;
     if (old === 'restart' && S.restart?.state !== 'restarting') S.restart = null;
     if (S.forms[old]) {
@@ -173,6 +253,8 @@ const nav = first => {
   S.view = h; menu(false);
   if (first) render(); else { render('#main h1'); scrollTo(0, 0); }
   if (h === 'access' && isAdmin()) loadPeople();
+  if (h === 'plugins' && isAdmin()) loadPlugins();
+  if (pluginId(h) && isAdmin()) loadPlugin(pluginId(h));
   if (h === 'restart' && isAdmin() && S.D.canRestart) watchRestart();
 };
 const loadPeople = async focus => {
@@ -180,14 +262,23 @@ const loadPeople = async focus => {
   catch (x) { if (S.D) toast(x.message); }
 };
 
+const loadPlugins = async () => {
+  try { S.plugins = await api('GET', '/api/plugins'); if (S.view === 'plugins') render('#main h1'); }
+  catch (x) { if (S.D) toast(x.message); }
+};
+const loadPlugin = async id => {
+  try { S.plugin = await api('GET', '/api/plugins/' + enc(id)); S.pform = null; if (pluginId(S.view) === id) render('#main h1'); }
+  catch (x) { if (S.D) { toast(x.message); go('plugins'); } }
+};
+
 /* ---------- signing in ---------- */
 const toGate = async (g = {}) => {
   clearTimeout(timer);
-  Object.assign(S, { D: null, view: '', forms: {}, people: null, settings: null, sso: null, link: null, restart: null, gate: { step: 'password', ...g } });
-  seen = ''; offline = false; noteHtml = ''; $('#toasts').innerHTML = ''; if ($('#pal').open) $('#pal').close();
+  Object.assign(S, { D: null, view: '', forms: {}, people: null, settings: null, plugins: null, plugin: null, pform: null, link: null, restart: null, gate: { step: 'password', ...g } });
+  stream?.end(); offline = false; noteHtml = ''; $('#toasts').innerHTML = ''; if ($('#pal').open) $('#pal').close();
   const mine = S.gate;
   render();
-  try { const o = await api('GET', '/api/sign-in'); if (S.gate !== mine) return; Object.assign(mine, o); if ((o.sso || o.needsFirstAdmin) && mine.step === 'password' && !$('#user')?.value) render(); }
+  try { const o = await api('GET', '/api/sign-in'); if (S.gate !== mine) return; Object.assign(mine, o); if ((o.plugins.length || o.needsFirstAdmin) && mine.step === 'password' && !$('#user')?.value) render(); }
   catch (x) { if (S.gate === mine) $('#gerr') && ($('#gerr').innerHTML = gerr(x.message)); }
 };
 const startSetup = async token => {
@@ -227,7 +318,7 @@ const WRONG = {
         cleanAddress(a, !tcp);
         if (!a.host) E['h' + i] = 'Enter a domain.';
         else if (!(tcp && a.host === '*') && (!HOST.test(a.host) || tcp && a.host.startsWith('*'))) E['h' + i] = `"${a.host}" is not a valid domain. Use a form like app.example.com.`;
-        else for (const r of S.D.draft[d.proto + '/routers']) if (r.name !== d.id && r.source === 'file' && r.addresses && !d.prio && !r.definition.priority && r.addresses.some(b => showAddr(b) === showAddr(a)) && (!d.ep.length || !r.definition.entryPoints || r.definition.entryPoints.some(p => d.ep.includes(p)))) E['h' + i] = `${r.name} already uses this address. Change it, or set a priority.`;
+        else for (const r of S.D.draft[d.proto + '/routers']) if (r.name !== d.id && r.addresses && !d.prio && !r.definition.priority && r.addresses.some(b => showAddr(b) === showAddr(a)) && (!d.ep.length || !r.definition.entryPoints || r.definition.entryPoints.some(p => d.ep.includes(p)))) E['h' + i] = `${r.name} already uses this address. Change it, or set a priority.`;
         if (!tcp && a.match !== 'all') { a.path = a.path.trim(); if (a.match !== 'regex' && !a.path.startsWith('/')) E['p' + i] = 'Start the path with a slash, such as /shop.'; else if (!a.path) E['p' + i] = 'Enter a pattern.'; else if (a.path.includes('`')) E['p' + i] = 'Remove the backtick from the path.'; }
       });
     }
@@ -341,7 +432,7 @@ const ACT = {
   menu: () => { const o = !$('#nav').classList.contains('open'); menu(o); if (o) $('#nav a').focus(); },
   toastgo: () => { const f = undoFn; $('#toasts').innerHTML = ''; f?.(); }, toastx: () => { $('#toasts').innerHTML = ''; $('#main')?.focus(); },
   sort: t => { const f = S.f, k = t.dataset.k; f.dir = f.sort === k ? -f.dir : 1; f.sort = k; $('#rows').innerHTML = routeRows(); $('#sort-' + k).focus(); },
-  clear: () => { Object.assign(S.f, { q: '', st: '', src: '' }); render('#q'); },
+  clear: () => { Object.assign(S.f, { q: '', st: '' }); render('#q'); },
   jump: t => { const x = $('#' + t.dataset.id); const box = x?.closest('details'); if (box) box.open = true; x?.focus(); x?.scrollIntoView({ block: 'center' }); },
   addaddr: () => edit(d => d.addr.push({ host: '', match: 'all', path: '' }), '#h' + form().addr.length),
   deladdr: t => { edit(d => { d.addr.splice(+t.dataset.i, 1); d.err = {}; }, '#h0'); say('Address removed'); },
@@ -350,14 +441,24 @@ const ACT = {
   mv: t => { if (t.getAttribute('aria-disabled') === 'true') return; const i = +t.dataset.i, n = +t.dataset.d, j = i + n; edit(d => { [d.mw[i], d.mw[j]] = [d.mw[j], d.mw[i]]; }, `#${n < 0 ? 'up' : 'dn'}${j}`); say(`${form().mw[j]} is now ${j + 1} of ${form().mw.length}`); },
   delmw: t => { const m = form().mw[+t.dataset.i]; edit(d => d.mw.splice(+t.dataset.i, 1), '#addmw'); say(m + ' removed'); },
   addmw: () => { const m = $('#addmw').value; edit(d => d.mw.push(m), '#addmw'); say(`${m} added as number ${form().mw.length}`); },
-  copyroute: () => {
-    const [proto, name] = screenOf(S.view).args, it = find(proto, 'routers', name), d = asRoute(it), free = (n, i = 2) => { const t = i > 2 ? `${n}-${i - 1}` : n; return find(proto, 'routers', t) ? free(n, i + 1) : t; }, n = bare(name).replace(/@.*/, '').replace(/[^\w.-]/g, '-');
-    S.forms['new-route'] = { ...d, id: undefined, isNew: true, name: free(n + '-copy'), prio: proto === 'udp' ? '' : String((+d.prio || rule(d).length) + 100), dirty: true };
-    go('new-route');
-  },
   copy: t => copy($('#' + t.dataset.from), 'YAML copied.'), copylink: () => copy($('#linkv'), 'Link copied.'),
   addurl: () => edit(d => d.servers.push({ url: '', rest: {} }), '#u' + form().servers.length),
   delurl: t => edit(d => { d.servers.splice(+t.dataset.i, 1); d.err = {}; }, '#u0'),
+  /* Swaps the middleware form for its YAML and back. */
+  codemode: t => {
+    const d = form();
+    run(t, async () => {
+      if (d.type !== 'yaml') { await hashUsers(d); Object.assign(d, { was: d.type, yaml: middlewareCode(d), type: 'yaml' }); }
+      else if (!d.yaml?.trim()) Object.assign(d, { type: d.was || 'headers', v: {}, extra: '', yaml: undefined });
+      else {
+        const { definition } = await api('POST', '/api/yaml', { yaml: d.yaml });
+        const f = middlewareForm({ kind: d.proto + '/middlewares', name: d.id, definition });
+        if (f.type === 'yaml') { d.err = { yaml: "The form can't show this, so it stays in code." }; return render('#yaml'); }
+        Object.assign(d, { type: f.type, v: f.v, scheme: f.scheme, extra: f.extra, yaml: undefined });
+      }
+      d.err = {}; d.dirty = true; render('[data-a=codemode]');
+    }, x => { d.err = { yaml: x.message }; render('#yaml'); });
+  },
   asyaml: () => edit(d => { d.yaml = asYaml(d); d.err = {}; }, '#yaml'),
   del: remove, undo,
   keep: t => run(t, async () => { await api('POST', `/api/applied/${t.dataset.id}/confirm`); await load(); update(); $('#main').focus(); toast('Changes kept.'); }),
@@ -373,7 +474,7 @@ const ACT = {
     if (x.status && !offline) { S.applyError = x; await load().catch(() => {}); if (S.D) render('#errs'); return; }
     offline = lost = true; keepBar(); poll(1000); toast("The connection dropped while applying. If the panel doesn't come back, the change is undone after 60 seconds.");
   }),
-  out: () => run(null, async () => { await api('POST', '/api/sign-out'); history.replaceState(null, '', '#overview'); toGate(); }),
+  out: () => run(null, async () => { stream?.end(); await api('POST', '/api/sign-out'); history.replaceState(null, '', '#overview'); toGate(); }),
   gate: () => toGate(),
   peek: t => { const p = $('#pass'), s = p.type === 'password'; p.type = s ? 'text' : 'password'; t.textContent = s ? 'Hide' : 'Show'; t.setAttribute('aria-pressed', s); },
   reset: t => run(t, async () => { const p = S.people.find(p => p.id === t.dataset.id), r = await api('POST', `/api/people/${enc(p.id)}/reset`); S.link = { name: p.name, url: r.setupLink }; render('#link'); }),
@@ -400,17 +501,18 @@ const SUBMIT = {
     if ([...password].length < 12) return gateErr('#np')({ message: 'Use a password of at least 12 characters.' });
     if (!badCode()) run(b, async () => { await api('POST', '/api/setup/finish', { token: S.gate.token, name: $('#sname')?.value, email: $('#semail')?.value, password, code: code() }); await enter(); }, gateErr('#code'));
   },
-  ssof: b => {
-    const o = S.sso, bad = o.on && (!/^https?:\/\/[^\s/]+/.test(o.issuer.trim()) ? '#oiss' : !o.clientId.trim() ? '#ocid' : '');
-    if (bad) { $('#serr').innerHTML = gerr('Enter the provider address and the client ID.'); $(bad).focus(); return; }
-    run(b, async () => { await api('PUT', '/api/settings/sso', { on: o.on, issuer: o.issuer.trim(), clientId: o.clientId.trim(), secret: o.secret }); S.sso = null; toast('Single sign-on saved.'); await loadPeople('#ssoh'); }, x => { $('#serr').innerHTML = gerr(x.message); $('#oiss').focus(); });
+  plugf: b => {
+    const id = S.plugin.plugin.id, o = S.pform, missing = o.on && S.plugin.fields.find(f => f.required && !o.settings[f.key].trim());
+    const err = (m, at) => { $('#perr').innerHTML = gerr(m); $(at)?.focus(); };
+    if (missing) return err('Fill in every field that is needed.', '#pf-' + missing.key);
+    run(b, async () => { await api('PUT', '/api/plugins/' + enc(id), o); S.plugins = null; toast('Plugin saved.'); go('plugins'); }, x => err(x.message, '#pon'));
   },
 };
 
 /* ---------- search (combobox pattern) ---------- */
 let pi = 0, pl = [];
 const palList = q => {
-  const l = [...NAV.map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ...(isAdmin() ? [['People and sign-in', 'Server setting', 'access'], ['Restart Traefik', 'Server setting', 'restart']] : []),
+  const l = [...NAV.map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ...(isAdmin() ? [['People and sign-in', 'Page', 'access'], ['Plugins', 'Page', 'plugins'], ['Restart Traefik', 'Page', 'restart']] : []),
     ...all('routers').map(r => [r.name + ' ' + (r.addresses?.[0]?.host || ''), 'Route', id('route', r)]), ...all('services').map(r => [r.name, 'Service', id('service', r)]), ...all('middlewares').map(r => [r.name, 'Middleware', id('middleware', r)]), ...(canEdit() ? [['Add route', 'Action', 'new-route']] : [])];
   pl = l.filter(x => x.join(' ').toLowerCase().includes(q.toLowerCase())).slice(0, 8); pi = 0; palDraw();
 };
@@ -461,7 +563,7 @@ document.addEventListener('input', ev => {
   if (t.id === 'pq') return palList(t.value);
   if (t.id === 'q') { S.f.q = t.value; $('#rows').innerHTML = routeRows(); return; }
   if (t.id === 'try') { const d = form(); if (d) d.tryv = t.value; return testAddress(); }
-  if (t.closest('#ssof')) { const o = S.sso; if (t.id === 'oon') o.on = t.checked; else o[{ oiss: 'issuer', ocid: 'clientId', osec: 'secret' }[t.id]] = t.value; return; }
+  if (t.closest('#plugf')) { if (t.id === 'pon') S.pform.on = t.checked; else S.pform.settings[t.dataset.pf] = t.value; return; }
   const d = form();
   if (!f || !d || !t.closest('#form')) return;
   if (t.closest('.code')) t.previousElementSibling.textContent = gutter(t.value);
@@ -472,7 +574,7 @@ document.addEventListener('input', ev => {
 });
 document.addEventListener('change', ev => {
   const t = ev.target;
-  if (t.id === 'fst' || t.id === 'fsrc') { S.f[t.id === 'fst' ? 'st' : 'src'] = t.value; $('#rows').innerHTML = routeRows(); say(many(document.querySelectorAll('#rows tbody tr').length, 'route') + ' shown'); }
+  if (t.id === 'fst') { S.f.st = t.value; $('#rows').innerHTML = routeRows(); say(many(document.querySelectorAll('#rows tbody tr').length, 'route') + ' shown'); }
   if (t.name === 'zoom') { S.prefs.zoom = t.value; applyPrefs(); }
   if (t.id === 'contrast' || t.id === 'motion') { S.prefs[t.id] = t.checked ? (t.id === 'contrast' ? 'more' : 'less') : ''; applyPrefs(); }
   if (t.dataset.role) run(t, async () => { await api('PATCH', '/api/people/' + enc(t.dataset.role), { role: t.value }); S.people.find(p => p.id === t.dataset.role).role = t.value; toast('Role changed.'); }, x => { toast(x.message); render('#' + CSS.escape(t.id)); });
@@ -480,7 +582,8 @@ document.addEventListener('change', ev => {
 });
 document.addEventListener('mouseover', ev => trace(ev.target));
 document.addEventListener('focusin', ev => trace(ev.target));
-document.addEventListener('visibilitychange', () => { if (!document.hidden && S.D) poll(0); });
+/* A hidden tab needs no news. It asks again when it is looked at. */
+document.addEventListener('visibilitychange', () => { if (document.hidden) stream?.end(); else if (S.D) poll(0); });
 addEventListener('hashchange', () => nav());
 addEventListener('beforeunload', ev => { if (Object.values(S.forms).some(d => d.dirty)) ev.preventDefault(); });
 new ResizeObserver(() => S.D && drawMap()).observe($('#root'));

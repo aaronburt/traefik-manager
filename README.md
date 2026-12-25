@@ -1,8 +1,10 @@
-# Traefik manager
+# Traefik Manager
 
 A control panel for Traefik v3. It edits Traefik's dynamic YAML files, checks
 every change with Traefik's own code, and reads Traefik's API to show what is
 running. It supports Traefik 3.x only.
+
+It runs only in Docker, on 64-bit x86 (amd64). ARM64 is planned.
 
 One program serves the web page (`web/`, plain HTML, CSS and JavaScript with no
 build step) and the JSON API behind it.
@@ -32,6 +34,10 @@ and `docker compose down` in `try/`.
 4. `docker compose logs manager` shows a one-time link that creates the first
    admin. Open it in a browser.
 
+Traefik's API has no password, and it returns password hashes from your
+middlewares. The example makes it listen only on a private network that just
+Traefik and the manager join. Keep it that way if you write your own setup.
+
 Traefik mounts its configuration read-only. Mount the dynamic **folder**, not
 single files: Traefik does not notice when a mounted file is replaced.
 
@@ -48,6 +54,7 @@ single files: Traefik does not notice when a mounted file is replaced.
 | `TRAEFIK_STATIC_FILE` | none | `traefik.yml`, to list certificate resolvers |
 | `TRAEFIK_LOG_FILE` | none | To show why a certificate failed. Needs log level `INFO` |
 | `RESTARTER_SOCKET` | none | Turns on restarting |
+| `PLUGINS` | none | Such as `oauth=http://oauth:9100`. See Plugins |
 | `TRUSTED_PROXIES` | none | Networks whose `X-Forwarded-For` is believed |
 | `LISTEN` | `:9000` | |
 
@@ -63,8 +70,15 @@ single files: Traefik does not notice when a mounted file is replaced.
    seconds** unless it is confirmed. The last apply can be undone at any time,
    as long as nobody has edited those files since.
 
-Read-only in the manager: entry points, Docker label routes, TOML files, files
+Read-only in the manager: entry points, TOML files, files
 with Go templates (`{{`), and entries that share values through YAML anchors.
+
+## Routes from elsewhere
+
+The manager shows what is in the config files only. If Traefik also takes routes
+from Docker labels or another provider, it keeps serving them, and
+Notifications names them. Turn that provider off in `traefik.yml`, or move the
+routes into the files.
 
 ## Restarting Traefik
 
@@ -79,8 +93,7 @@ and the only thing it can do is restart the container named in
 
 ## Signing in
 
-Password and a TOTP code. Single sign-on (OpenID Connect) is off until an admin
-turns it on, and only lets in people who were already added, by verified email.
+Password and a TOTP code. Single sign-on comes from a plugin.
 
 | Role | Can |
 | --- | --- |
@@ -96,8 +109,40 @@ docker compose run --rm manager reset-access you@example.com
 docker compose start manager
 ```
 
-The data folder holds TOTP secrets and the single sign-on secret. Protect its
+The data folder holds TOTP secrets and plugin settings, with their secrets. Protect its
 backups.
+
+## Plugins
+
+A plugin is a separate container. Name it in `PLUGINS`, then turn it on under
+Settings, Plugins. There is no way to add one from the page, because a sign-in
+plugin can sign in as anyone who has an account. Run only plugins you trust, on
+a network that only the manager shares with them.
+
+### OAuth sign-in
+
+The one plugin so far, built with `docker build --target oauth .` and already in
+`example/`. It signs people in with an OpenID Connect provider. It only lets in
+people who were already added, by verified email. Give your provider the
+redirect address that its settings page shows.
+
+### Writing one
+
+A plugin is an HTTP server that keeps nothing: the manager stores its settings
+and sends them with each request. The types are in
+[`internal/plugin`](internal/plugin/plugin.go).
+
+| Call | Receives | Answers |
+| --- | --- | --- |
+| `GET /plugin` | | `{protocol: 1, name, type: "sign-in", version, button, fields}` |
+| `POST /check` | `{settings}` | `204`, or `422 {error}` |
+| `POST /sign-in/start` | `{settings, redirectUrl, state}` | `{url, data}` |
+| `POST /sign-in/finish` | `{settings, redirectUrl, query, data}` | `{email}` or `{failure: "provider" \| "email"}` |
+
+Each entry in `fields` is `{key, label, kind, required}`, where `kind` is
+`text`, `url` or `secret`. A saved secret is never shown again, and is dropped
+if a `url` field changes. Only answer with an email address that you know
+belongs to the person.
 
 ## API
 
@@ -108,15 +153,17 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 
 | Call | |
 | --- | --- |
-| `GET /api/sign-in` | Is single sign-on on, does the first admin exist |
+| `GET /api/sign-in` | Which plugins are on, does the first admin exist |
 | `POST /api/sign-in` | `{user, password}`, answers `{token}` |
 | `POST /api/sign-in/code` | `{token, code}` |
 | `POST /api/sign-out` | |
-| `GET /auth/start` | Single sign-on |
+| `GET /auth/start/{plugin}` | Sign in with a plugin |
 | `POST /api/setup/start` | `{token}`, answers a TOTP secret and QR code |
 | `POST /api/setup/finish` | `{token, password, code}`, plus `{name, email}` for the first admin |
 | `GET /api/me` | |
 | `GET /api/state` | Everything the web page shows, in one answer |
+| `GET /api/events` | The same, as server-sent events: everything once, then only what changed |
+| `POST /api/events/{id}/sync` | `{n}`, sends that stream its changes now, marked `sync: n` |
 | `GET /api/overview` | Version, entry points, certificate resolvers |
 | `GET /api/notifications` | What needs fixing |
 | `GET /api/config/{section}` | Entries with live status |
@@ -124,6 +171,7 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `GET /api/certificates` | Uploaded and automatic |
 | `POST /api/certificates` | Form with `certificate`, `key` and optional `replace` (an id) |
 | `POST /api/hash` | `{password}`, answers the hash that the basicAuth middleware stores |
+| `POST /api/yaml` | `{yaml}`, answers `{definition}` |
 | `POST /api/test-address` | `{url}`, answers the routes that match, winner first |
 | `GET /api/changes` | Before and after each pending change |
 | `DELETE /api/changes/{section}/{name}` | Discard one. Certificates use `tls/certificates` |
@@ -132,7 +180,8 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `POST`, `GET /api/restart` | Start a restart, then ask how it went |
 | `GET`, `POST /api/people`, `PATCH`, `DELETE /api/people/{id}` | |
 | `POST /api/people/{id}/reset` | A new setup link |
-| `GET /api/settings`, `PUT /api/settings/idle`, `/sso` | |
+| `GET /api/settings`, `PUT /api/settings/idle` | |
+| `GET /api/plugins`, `GET`, `PUT /api/plugins/{id}` | `PUT` takes `{on, settings}` |
 
 `POST` and `PUT` on an entry take one of:
 
@@ -144,11 +193,21 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 Requests that a page makes on a timer should send `X-Background: 1`, so that
 they don't keep an idle session alive.
 
+The page is filled from `/api/events` and stays connected while it is in view.
+A proxy in front of the manager has to pass the stream through as it arrives, so
+don't put a buffering middleware on the panel's route.
+
 ## Working on it
 
 ```sh
-go test ./...
-go test -tags live ./test -traefik v3.8   # needs Docker, and ports 18000, 18080 and 18443
+docker build --target test .
+```
+
+With Go installed, on Linux, this also tries it against a real Traefik. It uses
+ports 18000, 18080 and 18443:
+
+```sh
+go test -tags live ./test -traefik v3.8
 ```
 
 `third_party/ext` stands in for an empty module that Traefik never published.

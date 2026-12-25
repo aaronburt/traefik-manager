@@ -19,6 +19,7 @@ import (
 
 	"github.com/aaronburt/traefik-manager/internal/auth"
 	"github.com/aaronburt/traefik-manager/internal/config"
+	"github.com/aaronburt/traefik-manager/internal/plugin"
 	"github.com/aaronburt/traefik-manager/internal/store"
 	"github.com/aaronburt/traefik-manager/web"
 )
@@ -27,11 +28,12 @@ import (
 type Server struct {
 	Config        *config.Manager
 	Store         *store.Store
-	PublicURL     *url.URL       // where people open the manager
-	Trusted       []netip.Prefix // proxies whose X-Forwarded-For is believed
-	StaticFile    string         // Traefik's main config file, for resolver names
-	LogFile       string         // Traefik's log, for renewal errors
-	RestartSocket string         // the restart helper; empty when it isn't set up
+	PublicURL     *url.URL        // where people open the manager
+	Trusted       []netip.Prefix  // proxies whose X-Forwarded-For is believed
+	Plugins       []plugin.Plugin // named in the configuration, never added from the page
+	StaticFile    string          // Traefik's main config file, for resolver names
+	LogFile       string          // Traefik's log, for renewal errors
+	RestartSocket string          // the restart helper; empty when it isn't set up
 	Now           func() time.Time
 
 	limit *auth.Limiter
@@ -41,6 +43,10 @@ type Server struct {
 	sso   map[string]ssoState
 	totp  map[string]string // new TOTP secrets, by setup token digest
 	again restartState
+
+	streams  map[string]*stream
+	done     chan struct{}
+	stopping sync.Once
 }
 
 type half struct {
@@ -96,6 +102,7 @@ var rank = map[string]int{store.Viewer: 1, store.Editor: 2, store.Admin: 3}
 func (s *Server) Handler() http.Handler {
 	s.limit = auth.NewLimiter()
 	s.halfs, s.sso, s.totp = map[string]*half{}, map[string]ssoState{}, map[string]string{}
+	s.streams, s.done = map[string]*stream{}, make(chan struct{})
 	if s.Now == nil {
 		s.Now = time.Now
 	}
@@ -123,11 +130,13 @@ func (s *Server) Handler() http.Handler {
 	open("POST /api/sign-out", s.signOut)
 	open("POST /api/setup/start", s.setupStart)
 	open("POST /api/setup/finish", s.setupFinish)
-	open("GET /auth/start", s.ssoStart)
-	open("GET /auth/callback", s.ssoCallback)
+	open("GET /auth/start/{id}", s.ssoStart)
+	open("GET /auth/callback/{id}", s.ssoCallback)
 
 	as(store.Viewer, "GET /api/me", s.me)
 	as(store.Viewer, "GET /api/state", s.state)
+	as(store.Viewer, "GET /api/events", s.events)
+	as(store.Viewer, "POST /api/events/{id}/sync", s.syncEvents)
 	as(store.Viewer, "GET /api/overview", s.overview)
 	as(store.Viewer, "GET /api/notifications", s.notifications)
 	as(store.Viewer, "GET /api/certificates", s.certificates)
@@ -142,6 +151,7 @@ func (s *Server) Handler() http.Handler {
 	as(store.Editor, "POST /api/certificates", s.upload)
 	as(store.Editor, "DELETE /api/changes/{proto}/{kind}/{name}", s.discard)
 	as(store.Editor, "POST /api/hash", s.hash)
+	as(store.Editor, "POST /api/yaml", s.readYAML)
 	as(store.Editor, "POST /api/apply", s.apply)
 	as(store.Editor, "POST /api/applied/{id}/confirm", s.confirm)
 	as(store.Editor, "POST /api/applied/{id}/undo", s.undo)
@@ -153,7 +163,9 @@ func (s *Server) Handler() http.Handler {
 	as(store.Admin, "DELETE /api/people/{id}", s.removePerson)
 	as(store.Admin, "GET /api/settings", s.settings)
 	as(store.Admin, "PUT /api/settings/idle", s.setIdle)
-	as(store.Admin, "PUT /api/settings/sso", s.setSSO)
+	as(store.Admin, "GET /api/plugins", s.listPlugins)
+	as(store.Admin, "GET /api/plugins/{id}", s.getPlugin)
+	as(store.Admin, "PUT /api/plugins/{id}", s.setPlugin)
 	as(store.Admin, "POST /api/restart", s.restart)
 	as(store.Admin, "GET /api/restart", s.restartStatus)
 

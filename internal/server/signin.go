@@ -17,7 +17,13 @@ import (
 
 func (s *Server) signInOptions(w http.ResponseWriter, _ *http.Request) {
 	d := s.Store.Get()
-	reply(w, 200, map[string]bool{"sso": d.SSO.On, "needsFirstAdmin": len(d.People) == 0})
+	on := []map[string]string{}
+	for _, p := range s.Plugins {
+		if c := d.Plugins[p.ID]; c.On {
+			on = append(on, map[string]string{"id": p.ID, "button": c.Button})
+		}
+	}
+	reply(w, 200, map[string]any{"plugins": on, "needsFirstAdmin": len(d.People) == 0})
 }
 
 const wrong = "That username or password is not right."

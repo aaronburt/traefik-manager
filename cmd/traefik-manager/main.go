@@ -19,6 +19,7 @@ import (
 
 	"github.com/aaronburt/traefik-manager/internal/auth"
 	"github.com/aaronburt/traefik-manager/internal/config"
+	"github.com/aaronburt/traefik-manager/internal/plugin"
 	"github.com/aaronburt/traefik-manager/internal/restart"
 	"github.com/aaronburt/traefik-manager/internal/server"
 	"github.com/aaronburt/traefik-manager/internal/store"
@@ -89,6 +90,10 @@ func serve() error {
 		}
 		trusted = append(trusted, p)
 	}
+	plugins, err := plugin.Parse(os.Getenv("PLUGINS"))
+	if err != nil {
+		return fmt.Errorf("PLUGINS: %w", err)
+	}
 	st, err := store.Open(env("DATA_DIR", "/data"))
 	if err != nil {
 		return err
@@ -102,10 +107,11 @@ func serve() error {
 	}
 	m.Resume()
 	s := &server.Server{
-		Config: m, Store: st, PublicURL: public, Trusted: trusted,
+		Config: m, Store: st, PublicURL: public, Trusted: trusted, Plugins: plugins,
 		StaticFile: os.Getenv("TRAEFIK_STATIC_FILE"), LogFile: os.Getenv("TRAEFIK_LOG_FILE"), RestartSocket: os.Getenv("RESTARTER_SOCKET"),
 	}
 	h := &http.Server{Addr: env("LISTEN", ":9000"), Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
+	h.RegisterOnShutdown(s.Stop)
 	if l := s.FirstSetup(); l != "" {
 		slog.Info("nobody can sign in yet; open this link to create the first admin", "link", l)
 	}
