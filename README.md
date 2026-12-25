@@ -4,7 +4,8 @@ A control panel for Traefik v3. It edits Traefik's dynamic YAML files, checks
 every change with Traefik's own code, and reads Traefik's API to show what is
 running. It supports Traefik 3.x only.
 
-It runs only in Docker, on 64-bit x86 (amd64). ARM64 is planned.
+It runs only in Docker, on 64-bit x86 (amd64) and ARM (arm64), such as a
+Raspberry Pi with a 64-bit system.
 
 One program serves the web page (`web/`, plain HTML, CSS and JavaScript with no
 build step) and the JSON API behind it.
@@ -22,14 +23,15 @@ and `docker compose down` in `try/`.
 
 ## Set it up
 
-`example/` holds a complete Docker Compose setup.
+`example/` holds a complete Docker Compose setup. Get it from the source code of
+the [latest release](https://github.com/aaronburt/traefik-manager/releases/latest).
 
 1. Put your domain in `example/traefik/dynamic/manager.yml` and your email in
    `example/traefik/traefik.yml`.
 2. Make the dynamic folder belong to the user the manager runs as, 1000 by
    default: `sudo chown -R 1000:1000 example/traefik/dynamic`. Set
    `MANAGER_UID` and `MANAGER_GID` to use another one.
-3. Run `PUBLIC_URL=https://traefik.example.com docker compose up -d --build`
+3. Run `PUBLIC_URL=https://traefik.example.com docker compose up -d`
    in `example/`.
 4. `docker compose logs manager` shows a one-time link that creates the first
    admin. Open it in a browser.
@@ -42,6 +44,27 @@ Traefik mounts its configuration read-only. Mount the dynamic **folder**, not
 single files: Traefik does not notice when a mounted file is replaced.
 
 Already running Traefik? [Add the manager to it](docs/existing-traefik.md).
+
+## Updating
+
+Read the [release notes](CHANGELOG.md), then run this in the folder with your
+`compose.yml`:
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+| Tag | Gets |
+| --- | --- |
+| `0.1` | Fixes only. The example uses this |
+| `0.1.0` | Nothing. It stays on that version |
+| `latest` | Every release, also ones that need changes from you |
+
+Until 1.0, a new middle number, such as 0.2, may need changes from you. The
+release notes say which. Use the same tag for the manager and its OAuth plugin:
+
+- `ghcr.io/aaronburt/traefik-manager`
+- `ghcr.io/aaronburt/traefik-manager-oauth`
 
 ## Settings
 
@@ -122,7 +145,7 @@ a network that only the manager shares with them.
 
 ### OAuth sign-in
 
-The one plugin so far, built with `docker build --target oauth .` and already in
+The one plugin so far, `ghcr.io/aaronburt/traefik-manager-oauth`, already in
 `example/`. It signs people in with an OpenID Connect provider. It only lets in
 people who were already added, by verified email. Give your provider the
 redirect address that its settings page shows.
@@ -211,6 +234,11 @@ ports 18000, 18080 and 18443:
 go test -tags live ./test -traefik v3.8
 ```
 
+CI runs the tests on both architectures, and fails on known vulnerabilities:
+[govulncheck](https://go.dev/doc/security/vuln/) for the Go code and
+[Grype](https://github.com/anchore/grype) for the images. It also runs every
+Monday. Dependabot opens a pull request each week for newer dependencies.
+
 `third_party/ext` stands in for an empty module that Traefik never published.
 
 When a new Traefik 3.x comes out, update the module and its `replace` lines in
@@ -220,3 +248,21 @@ release that added each setting:
 ```sh
 go run ./tools/since DIR_3.0 DIR_3.1 ... # one unpacked Traefik module per release, writes since.json
 ```
+
+### Releasing
+
+Add a section on top of `CHANGELOG.md`, headed by the version, such as
+`## 0.2.0`. Merging it into `main` runs CI, publishes both images, and creates
+the tag and the release with that section as its notes. If that fails, fix the
+cause and run Actions, Release, Run workflow.
+
+A version such as `0.2.0-rc.1` is published as a pre-release, and leaves
+`latest` and `0.2` alone.
+
+## Licence
+
+[AGPL-3.0](LICENSE). If you change Traefik Manager and let others use your
+version, also over a network, you have to offer them its source code. Settings
+links to it; `internal/version` holds the address. The images hold the licences
+of the libraries they use, in `/licenses`. The fonts are under the
+[Open Font License](web/OFL.txt).

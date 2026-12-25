@@ -1,0 +1,123 @@
+name: Release
+
+# Merging a new section into CHANGELOG.md releases it: the section on top names
+# the version. Nothing happens if that version is already released. To try a
+# failed release again, use Actions, Release, Run workflow.
+on:
+  push:
+    branches: [main]
+    paths: [CHANGELOG.md]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: release
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: next
+        name: Find the version to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Release from main."; exit 1; }
+          version=$(.github/notes.sh)
+          if [ -z "$version" ]; then echo "CHANGELOG.md has no version yet."; exit 0; fi
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$version" --jq '.[].ref')
+          if printf '%s\n' "$tags" | grep -qxF "refs/tags/v$version"; then echo "v$version is already released."; exit 0; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: prepare
+    if: needs.prepare.outputs.version
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: [prepare, check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      # Tags: 0.1.0, 0.1 and latest. A version such as 0.2.0-rc.1 gets only its own.
+      - id: manager
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        env:
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: &tags |
+            type=semver,pattern={{version}},value=${{ env.VERSION }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.VERSION }}
+          labels: &manager |
+            org.opencontainers.image.title=Traefik Manager
+            org.opencontainers.image.description=A control panel for Traefik v3
+          annotations: *manager
+      - name: Publish the manager
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          build-args: VERSION=${{ env.VERSION }}
+          tags: ${{ steps.manager.outputs.tags }}
+          labels: ${{ steps.manager.outputs.labels }}
+          annotations: ${{ steps.manager.outputs.annotations }}
+          provenance: mode=max
+          sbom: true
+          push: true
+
+      - id: oauth
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        env:
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
+        with:
+          images: ghcr.io/${{ github.repository }}-oauth
+          tags: *tags
+          labels: &oauth |
+            org.opencontainers.image.title=OAuth sign-in for Traefik Manager
+            org.opencontainers.image.description=The single sign-on plugin for Traefik Manager
+          annotations: *oauth
+      - name: Publish the OAuth plugin
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: oauth
+          platforms: linux/amd64,linux/arm64
+          build-args: VERSION=${{ env.VERSION }}
+          tags: ${{ steps.oauth.outputs.tags }}
+          labels: ${{ steps.oauth.outputs.labels }}
+          annotations: ${{ steps.oauth.outputs.annotations }}
+          provenance: mode=max
+          sbom: true
+          push: true
+
+      # Last, so that a release never points at images that aren't there.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          .github/notes.sh "$VERSION" > "$RUNNER_TEMP/notes.md"
+          case "$VERSION" in *-*) set -- --prerelease ;; *) set -- --latest ;; esac
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md" "$@"

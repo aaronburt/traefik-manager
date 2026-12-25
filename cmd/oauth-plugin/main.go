@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/aaronburt/traefik-manager/internal/oauthplugin"
+	"github.com/aaronburt/traefik-manager/internal/version"
 )
 
 func main() {
@@ -36,7 +37,7 @@ func main() {
 		defer cancel()
 		_ = h.Shutdown(c)
 	}()
-	slog.Info("listening", "address", address, "version", oauthplugin.Version)
+	slog.Info("listening", "address", address, "version", version.Version)
 	if err := h.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		slog.Error("stopped", "error", err)
 		os.Exit(1)
