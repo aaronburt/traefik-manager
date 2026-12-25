@@ -34,6 +34,7 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `POST /api/apply` | |
 | `POST /api/applied/{id}/confirm`, `/undo` | |
 | `POST`, `GET /api/restart` | Start a restart, then ask how it went |
+| `GET`, `POST /api/counts/setup` | See the change that turns on request counts, then apply it |
 | `GET /api/updates`, `POST /api/updates/check` | What can be updated, and look for newer images |
 | `POST /api/updates/{id}` | Update `traefik` or `manager`, after a check found something |
 | `GET`, `POST /api/people`, `PATCH`, `DELETE /api/people/{id}` | |

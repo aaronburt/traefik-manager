@@ -18,6 +18,7 @@ import (
 
 	"github.com/aaronburt/traefik-manager/internal/auth"
 	"github.com/aaronburt/traefik-manager/internal/config"
+	"github.com/aaronburt/traefik-manager/internal/counts"
 	"github.com/aaronburt/traefik-manager/internal/plugin"
 	"github.com/aaronburt/traefik-manager/internal/store"
 	"github.com/aaronburt/traefik-manager/web"
@@ -32,6 +33,8 @@ type Server struct {
 	StaticFile    string
 	LogFile       string
 	RestartSocket string
+	Counts        *counts.Recorder
+	Backup        string
 	Now           func() time.Time
 
 	limit *auth.Limiter
@@ -173,6 +176,8 @@ func (s *Server) Handler() http.Handler {
 	as(store.Admin, "PUT /api/plugins/{id}", s.setPlugin)
 	as(store.Admin, "POST /api/restart", s.restart)
 	as(store.Admin, "GET /api/restart", s.restartStatus)
+	as(store.Admin, "GET /api/counts/setup", s.countsPlan)
+	as(store.Admin, "POST /api/counts/setup", s.countsOn)
 	as(store.Admin, "GET /api/updates", s.listUpdates)
 	as(store.Admin, "POST /api/updates/check", s.checkUpdates)
 	as(store.Admin, "POST /api/updates/{id}", s.startUpdate)
