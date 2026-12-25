@@ -76,7 +76,32 @@ jobs:
           sbom: true
           push: true
 
+      - id: plugin
+        name: See whether the OAuth plugin changed
+        env:
+          PREVIOUS: ${{ steps.next.outputs.previous }}
+        run: |
+          image=$(printf 'ghcr.io/%s-oauth' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+          reuse=false
+          if [ -n "$PREVIOUS" ] &&
+            git fetch --no-tags --depth 1 origin "refs/tags/$PREVIOUS" &&
+            git diff --quiet FETCH_HEAD HEAD -- $(cat .github/oauth-inputs) &&
+            docker buildx imagetools inspect "$image:${PREVIOUS#v}" >/dev/null; then
+            reuse=true
+          fi
+          echo "reuse=$reuse" >> "$GITHUB_OUTPUT"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the previous OAuth plugin image
+        if: steps.plugin.outputs.reuse == 'true'
+        env:
+          IMAGE: ${{ steps.plugin.outputs.image }}
+          VERSION: ${{ steps.next.outputs.version }}
+          PREVIOUS: ${{ steps.next.outputs.previous }}
+        run: docker buildx imagetools create --tag "$IMAGE:$VERSION" "$IMAGE:${PREVIOUS#v}"
+
       - id: oauth
+        if: steps.plugin.outputs.reuse != 'true'
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         env:
           DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
@@ -89,6 +114,7 @@ jobs:
             org.opencontainers.image.description=The single sign-on plugin for Traefik Manager
           annotations: *oauth
       - name: Publish the OAuth plugin
+        if: steps.plugin.outputs.reuse != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
