@@ -4,12 +4,14 @@ entryPoints:
     http: {redirections: {entryPoint: {to: websecure}}}
   websecure:
     address: ":443"
-  # The API, for the manager only. This port is not published.
+  # The API, for the manager only. It has no password, so it listens only on
+  # the address that compose.yml gives Traefik on the private network. Don't
+  # shorten it to ":8080", or every app on the web network can read it.
   traefik:
-    address: ":8080"
+    address: "172.30.80.2:8080"
 
 api:
-  insecure: true # answers on the port above without a password
+  insecure: true # answers on the address above without a password
   dashboard: false
 
 providers:

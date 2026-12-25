@@ -4,7 +4,7 @@ entryPoints:
   websecure:
     address: ":8843"
   traefik:
-    address: ":8080" # the API, not published
+    address: "172.30.81.2:8080" # the API, on the private network only
 
 api:
   insecure: true

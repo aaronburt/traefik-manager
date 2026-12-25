@@ -11,7 +11,9 @@ services:
       - ./traefik/dynamic:/etc/traefik/dynamic:ro
       - acme:/acme
       - logs:/var/log/traefik
-    networks: [web, control]
+    networks:
+      web:
+      control: {ipv4_address: 172.30.80.2}
 
   manager:
     build: ..
@@ -63,6 +65,7 @@ volumes:
 
 networks:
   web:
-  # Traefik's API answers on this network, so put nothing else on it.
+  # Traefik's API answers on this network only, so put nothing else on it.
+  # Docker hands out the upper half, which leaves .2 free for Traefik.
   control:
-    ipam: {config: [{subnet: 172.30.80.0/24}]}
+    ipam: {config: [{subnet: 172.30.80.0/24, ip_range: 172.30.80.128/25}]}
