@@ -136,7 +136,8 @@ export const middlewareCode = d => {
 
 /* ---------- what a definition says, in words, for reviewing a change ---------- */
 const yes = b => b ? 'On' : 'Off';
-export const facts = (kind, v, addresses, resolver) => {
+/* Viewers get no settings of a middleware, only its type: full is false for them. */
+export const facts = (kind, v, addresses, resolver, full = true) => {
   if (!v) return {};
   const [proto, what] = kind.split('/'), it = { kind, name: '', definition: v, addresses }, rest = t => t.trim() ? { 'Other settings': t.trim().split('\n') } : {};
   if (what === 'routers') {
@@ -151,11 +152,12 @@ export const facts = (kind, v, addresses, resolver) => {
       ...rest(d.servers.map(s => Object.keys(s.rest).length ? yaml({ [s.url]: s.rest }) : '').join('') + yaml(d.checkRest) + d.extra) };
   }
   if (what === 'middlewares') {
+    if (!full) return { 'What it does': TYPES[typeOf(v)]?.[0] || Object.keys(v)[0] || '' };
     const d = middlewareForm(it);
     if (d.type !== 'yaml') return { 'What it does': TYPES[d.type][0], ...Object.fromEntries(TYPES[d.type][1].map(([f, l, t]) => [l.split(', one on')[0], t === 'bool' ? yes(d.v[f]) : t === 'list' ? lines(d.v[f]) : d.v[f]])), ...rest(d.extra) };
   }
   if (kind === 'tls/options') return { 'Oldest version allowed': tlsName(get(v, 'minVersion')), 'Unknown domains': on(get(v, 'sniStrict')) ? 'Refused' : 'Get the default certificate', ...rest(yaml(without(v, ['minVersion', 'sniStrict']))) };
-  return { Settings: yaml(v).trim().split('\n') };
+  return !full && !Object.keys(v).length ? {} : { Settings: yaml(v).trim().split('\n') };
 };
 export const tlsName = v => ({ VersionTLS10: 'TLS 1.0', VersionTLS11: 'TLS 1.1', VersionTLS13: 'TLS 1.3' })[v] || 'TLS 1.2';
 export const tlsForm = (name, v) => ({ id: name, min: get(v, 'minVersion') || 'VersionTLS12', sni: on(get(v, 'sniStrict')), extra: yaml(without(v, ['minVersion', 'sniStrict'])).trimEnd(), err: {} });
