@@ -1,5 +1,5 @@
 import { TYPES, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, showAddr } from './model.js';
-import { S, V, NAV, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, routeRows, shortText, trafficOrder, trafficShare, visitsOf, routeFlow, tryUrl, tryResult, routeKey, epsOf, svcKey, hasMw, redirects, asRoute, asYaml, tlsRules, gutter, isAdmin } from './views.js';
+import { S, V, NAV, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, routeRows, shortText, visitsOf, routeFlow, tryUrl, tryResult, asRoute, asYaml, tlsRules, gutter, isAdmin } from './views.js';
 
 const $ = s => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -152,21 +152,35 @@ const keepBar = () => {
   if (!offline && left > 0) { $('#secs').textContent = many(left, 'second'); setTimeout(keepBar, 1000); }
 };
 
-const drawMap = () => {
-  const m = $('#map'); if (!m) return;
-  const b = m.getBoundingClientRect(), rect = n => m.querySelector(`[data-n="${CSS.escape(n)}"]`)?.getBoundingClientRect();
-  const pt = (n, side) => { const x = rect(n); return x && [x[side] - b.left, x.top + x.height / 2 - b.top]; };
-  const P = (k, a, z, c) => { if (!a || !z) return ''; const h = (z[0] - a[0]) / 2; return `<path data-r="${e(k)}"${wide.has(k) ? ` data-sw="${wide.get(k).toFixed(1)}"` : ''} class="${c}" d="M${a} C${a[0] + h},${a[1]} ${z[0] - h},${z[1]} ${z}"/>`; };
-  const mid = m.querySelector('.mws').offsetParent, wide = trafficShare();
-  m.querySelector('svg').innerHTML = redirects().map(([x, y]) => { let a = rect('e-' + x), z = rect('e-' + y); if (!a || !z) return ''; if (a.top > z.top) [a, z] = [z, a]; const cx = a.left - b.left + a.width / 2; return `<path d="M${cx} ${a.bottom - b.top}V${z.top - b.top}"/>`; }).join('') +
-    trafficOrder().reverse().map(r => {
-      const k = routeKey(r), c = r.status.level, s = 's-' + svcKey(r);
-      return epsOf(r).map(p => P(k, pt('e-' + p, 'right'), pt('r-' + k, 'left'), '')).join('') +
-        (mid ? P(k, pt('r-' + k, 'right'), pt('m-' + k, 'left'), c) + (hasMw(r) ? '' : P(k, pt('m-' + k, 'left'), pt('m-' + k, 'right'), c)) + P(k, pt('m-' + k, 'right'), pt(s, 'left'), c) : P(k, pt('r-' + k, 'right'), pt(s, 'left'), c));
-    }).join('');
-  m.querySelectorAll('[data-sw]').forEach(p => { p.style.strokeWidth = p.dataset.sw + 'px'; });
+const elbow = (x1, y1, mid, y2, x2) => {
+  const d = Math.sign(y2 - y1), q = Math.min(8, Math.abs(y2 - y1) / 2);
+  return q < 1 ? `M${x1} ${y1}L${x2} ${y2}` : `M${x1} ${y1}H${mid - q}Q${mid} ${y1} ${mid} ${y1 + d * q}V${y2 - d * q}Q${mid} ${y2} ${mid + q} ${y2}H${x2}`;
 };
-const trace = t => { const m = $('#map'); if (!m) return; const k = t?.closest?.('#map [data-route]')?.dataset.route; m.classList.toggle('on', !!k); m.querySelectorAll('path').forEach(p => p.classList.toggle('hot', !!k && p.dataset.r === k)); };
+const drawMap = () => {
+  const m = $('#fm'); if (!m || !m.offsetParent) return;
+  const b = m.getBoundingClientRect(), box = x => { const r = x.getBoundingClientRect(); return { l: r.left - b.left, r: r.right - b.left, y: r.top - b.top + r.height / 2 }; };
+  const named = (root, n) => root.querySelector(`[data-n="${CSS.escape(n)}"]`);
+  let base = '', hot = '';
+  for (const g of m.querySelectorAll('.grp')) {
+    const mw = g.querySelector('.chain'), mid = mw?.offsetParent && box(mw);
+    for (const el of g.querySelectorAll('.crt .node')) {
+      const r = box(el), c = el.dataset.c, to = el.dataset.s && named(g, el.dataset.s);
+      const path = (a, z, cls = '') => `<path data-r="${e(el.dataset.route)}" class="${cls}" d="${elbow(a.r, a.y, z.l - 18, z.y, z.l)}"/>`;
+      for (const name of JSON.parse(el.dataset.ep)) { const from = named(m, 'e-' + name); if (from) base += path(box(from), r); }
+      if (!to) continue;
+      const out = mid ? path(r, mid, c) + path(mid, box(to), c) : path(r, box(to), c);
+      if (c === 'bad' || c === 'warn') hot += out; else base += out;
+    }
+  }
+  m.querySelector('svg').innerHTML = base + hot;
+};
+const trace = t => {
+  const m = $('#fm'); if (!m) return;
+  const route = t?.closest?.('#fm [data-route]'), chain = t?.closest?.('#fm .chain');
+  const keys = new Set(route ? [route.dataset.route] : chain ? [...chain.closest('.grp').querySelectorAll('[data-route]')].map(x => x.dataset.route) : []);
+  m.classList.toggle('on', keys.size > 0);
+  m.querySelectorAll('path').forEach(p => { const hit = keys.has(p.dataset.r); p.classList.toggle('hot', hit); if (hit) p.parentNode.append(p); });
+};
 
 let noteHtml = '';
 const frame = () => {
@@ -506,6 +520,7 @@ const edit = (fn, focus) => { const d = form(); fn(d); d.dirty = true; render(fo
 const ACT = {
   leave: () => go(V[S.from] ? S.from : 'overview'), cancel: back, skip: () => $('#main').focus(),
   menu: () => { const o = !$('#nav').classList.contains('open'); menu(o); if (o) $('#nav a').focus(); },
+  quiet: () => { S.quiet = !S.quiet; render('#main [data-a=quiet]'); }, mwmore: t => { const k = t.dataset.id; S.mwOpen[k] = !S.mwOpen[k]; render(`#main [data-a=mwmore][data-id="${CSS.escape(k)}"]`); },
   toastgo: () => { const f = undoFn; $('#toasts').innerHTML = ''; f?.(); }, toastx: () => { $('#toasts').innerHTML = ''; $('#main')?.focus(); },
   sort: t => { const f = S.f, k = t.dataset.k; f.dir = f.sort === k ? -f.dir : 1; f.sort = k; $('#rows').innerHTML = routeRows(); $('#sort-' + k).focus(); },
   clear: () => { Object.assign(S.f, { q: '', st: '' }); render('#q'); },
