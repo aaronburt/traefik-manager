@@ -12,12 +12,11 @@ RUN go vet ./... && go test ./...
 FROM source AS build
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /traefik-manager ./cmd/traefik-manager && mkdir /empty
 
-FROM scratch
-COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+# Distroless: CA certificates and time zones, and no shell or package manager.
+FROM gcr.io/distroless/static-debian13:nonroot
 COPY --from=build /traefik-manager /traefik-manager
 # A new named volume takes its owner from here.
 COPY --from=build --chown=1000:1000 /empty /data
-COPY --from=build --chown=1000:1000 /empty /tmp
 USER 1000:1000
 EXPOSE 9000
 HEALTHCHECK --interval=30s --timeout=5s CMD ["/traefik-manager", "healthcheck"]
