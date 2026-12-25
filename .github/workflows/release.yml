@@ -13,16 +13,12 @@ concurrency:
   queue: max
 
 jobs:
-  check:
-    uses: ./.github/workflows/ci.yml
-
-  publish:
-    needs: check
+  version:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: write
-      packages: write
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+      previous: ${{ steps.next.outputs.previous }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,43 +39,57 @@ jobs:
           minor=$(printf '%s\n' "$tags" | awk -F. -v major="$major" '$1 == major { print $2 }' | sort -n | tail -n 1)
           echo "version=$major.$(( ${minor:--1} + 1 ))" >> "$GITHUB_OUTPUT"
           echo "previous=${previous:+v$previous}" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+
+  publish:
+    needs: [version, check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: images-*
+          path: ${{ runner.temp }}/images
 
       - id: manager
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         env:
-          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: index
         with:
           images: ghcr.io/${{ github.repository }}
           flavor: latest=false
-          tags: &tags |
-            type=raw,value=${{ steps.next.outputs.version }}
-          labels: &manager |
+          tags: type=raw,value=${{ needs.version.outputs.version }}
+          annotations: |
             org.opencontainers.image.title=Traefik Manager
             org.opencontainers.image.description=A control panel for Traefik v3
-          annotations: *manager
       - name: Publish the manager
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          build-args: VERSION=${{ steps.next.outputs.version }}
-          tags: ${{ steps.manager.outputs.tags }}
-          labels: ${{ steps.manager.outputs.labels }}
-          annotations: ${{ steps.manager.outputs.annotations }}
-          provenance: mode=max
-          sbom: true
-          push: true
+        env:
+          NAME: manager
+          TAG: ${{ steps.manager.outputs.tags }}
+          ANNOTATIONS: ${{ steps.manager.outputs.annotations }}
+        run: .github/publish.sh
 
       - id: plugin
         name: See whether the OAuth plugin changed
         env:
-          PREVIOUS: ${{ steps.next.outputs.previous }}
+          PREVIOUS: ${{ needs.version.outputs.previous }}
         run: |
           image=$(printf 'ghcr.io/%s-oauth' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
           reuse=false
@@ -96,41 +106,33 @@ jobs:
         if: steps.plugin.outputs.reuse == 'true'
         env:
           IMAGE: ${{ steps.plugin.outputs.image }}
-          VERSION: ${{ steps.next.outputs.version }}
-          PREVIOUS: ${{ steps.next.outputs.previous }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PREVIOUS: ${{ needs.version.outputs.previous }}
         run: docker buildx imagetools create --tag "$IMAGE:$VERSION" "$IMAGE:${PREVIOUS#v}"
 
       - id: oauth
         if: steps.plugin.outputs.reuse != 'true'
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         env:
-          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: index
         with:
           images: ghcr.io/${{ github.repository }}-oauth
           flavor: latest=false
-          tags: *tags
-          labels: &oauth |
+          tags: type=raw,value=${{ needs.version.outputs.version }}
+          annotations: |
             org.opencontainers.image.title=OAuth sign-in for Traefik Manager
             org.opencontainers.image.description=The single sign-on plugin for Traefik Manager
-          annotations: *oauth
       - name: Publish the OAuth plugin
         if: steps.plugin.outputs.reuse != 'true'
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          target: oauth
-          platforms: linux/amd64,linux/arm64
-          build-args: VERSION=${{ steps.next.outputs.version }}
-          tags: ${{ steps.oauth.outputs.tags }}
-          labels: ${{ steps.oauth.outputs.labels }}
-          annotations: ${{ steps.oauth.outputs.annotations }}
-          provenance: mode=max
-          sbom: true
-          push: true
+        env:
+          NAME: oauth
+          TAG: ${{ steps.oauth.outputs.tags }}
+          ANNOTATIONS: ${{ steps.oauth.outputs.annotations }}
+        run: .github/publish.sh
 
       - name: Move latest to this release
         env:
-          VERSION: ${{ steps.next.outputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           for image in "ghcr.io/$GITHUB_REPOSITORY" "ghcr.io/$GITHUB_REPOSITORY-oauth"; do
             image=$(printf '%s' "$image" | tr '[:upper:]' '[:lower:]')
@@ -140,7 +142,7 @@ jobs:
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.next.outputs.version }}
-          PREVIOUS: ${{ steps.next.outputs.previous }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PREVIOUS: ${{ needs.version.outputs.previous }}
         run: |
           gh release create "v$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --latest --generate-notes ${PREVIOUS:+--notes-start-tag "$PREVIOUS"}

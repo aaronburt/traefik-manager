@@ -5,6 +5,10 @@ on:
   schedule:
     - cron: "17 5 * * 1"
   workflow_call:
+    inputs:
+      version:
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -40,10 +44,62 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build the images
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - id: manager
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        env:
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest
+        with:
+          images: ghcr.io/${{ github.repository }}
+          flavor: latest=false
+          tags: type=raw,value=${{ inputs.version || 'dev' }}
+          labels: &manager |
+            org.opencontainers.image.title=Traefik Manager
+            org.opencontainers.image.description=A control panel for Traefik v3
+          annotations: *manager
+      - name: Build the manager image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          build-args: VERSION=${{ inputs.version || 'dev' }}
+          outputs: type=oci,dest=${{ runner.temp }}/images/manager.tar
+          labels: ${{ steps.manager.outputs.labels }}
+          annotations: ${{ steps.manager.outputs.annotations }}
+          provenance: mode=max
+          sbom: true
+      - id: oauth
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        env:
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest
+        with:
+          images: ghcr.io/${{ github.repository }}-oauth
+          flavor: latest=false
+          tags: type=raw,value=${{ inputs.version || 'dev' }}
+          labels: &oauth |
+            org.opencontainers.image.title=OAuth sign-in for Traefik Manager
+            org.opencontainers.image.description=The single sign-on plugin for Traefik Manager
+          annotations: *oauth
+      - name: Build the OAuth plugin image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: oauth
+          platforms: linux/${{ matrix.arch }}
+          build-args: VERSION=${{ inputs.version || 'dev' }}
+          outputs: type=oci,dest=${{ runner.temp }}/images/oauth.tar
+          labels: ${{ steps.oauth.outputs.labels }}
+          annotations: ${{ steps.oauth.outputs.annotations }}
+          provenance: mode=max
+          sbom: true
+      - name: Load the images
         run: |
-          docker build -t traefik-manager .
-          docker build -t traefik-manager-oauth --target oauth .
+          load() {
+            skopeo copy "oci-archive:$RUNNER_TEMP/images/$1.tar" "docker-archive:$RUNNER_TEMP/$1.docker.tar:$2:latest"
+            docker load -i "$RUNNER_TEMP/$1.docker.tar"
+          }
+          load manager traefik-manager
+          load oauth traefik-manager-oauth
       - name: Start them
         run: .github/smoke.sh
       - name: Scan the manager image
@@ -60,6 +116,15 @@ jobs:
           severity-cutoff: medium
           only-fixed: true
           output-format: table
+      - name: Keep the images for the release
+        if: inputs.version != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: images-${{ matrix.arch }}
+          path: ${{ runner.temp }}/images/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
 
   vulnerabilities:
     name: Go vulnerabilities
