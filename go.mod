@@ -5,8 +5,8 @@ go 1.27.5
 require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/coreos/go-oidc/v3 v3.22.0
-	github.com/rs/zerolog v1.34.0
-	github.com/traefik/paerser v0.2.2
+	github.com/rs/zerolog v1.35.1
+	github.com/traefik/paerser v0.2.3
 	github.com/traefik/traefik/v3 v3.8.3
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/crypto v0.62.0
