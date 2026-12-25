@@ -529,12 +529,15 @@ func (s *Server) testAddress(w http.ResponseWriter, r *http.Request, p store.Per
 		cs = slices.DeleteFunc(cs, func(c traefik.Candidate) bool { return c.Name == in.Name })
 		c := traefik.Candidate{Name: in.Name, Rule: fmt.Sprint(v["rule"])}
 		_, _ = fmt.Sscan(fmt.Sprint(v["priority"]), &c.Priority)
-		_, c.TLS = v["tls"]
 		if err := traefik.CheckRule("http", c.Rule, ""); err != nil {
 			problem(w, http.StatusUnprocessableEntity, "%s", sentence(err))
 			return
 		}
-		cs = append(cs, c)
+		var eps []traefik.EntryPoint
+		if live := s.Config.Live(r.Context()); live != nil {
+			eps = live.EntryPoints
+		}
+		cs = append(cs, traefik.Schemes(c, v, eps)...)
 	}
 	hits := traefik.Match(u, cs)
 	if hits == nil {
@@ -634,10 +637,17 @@ func (s *Server) allCerts(v view) []cert {
 	var uses []use
 	add := func(name, proto string, v map[string]any) {
 		t, ok := v["tls"].(map[string]any)
-		if !ok {
-			return
-		}
 		res, _ := t["certResolver"].(string)
+		if !ok {
+			var ep traefik.EntryPoint
+			if proto == "http" && live != nil {
+				ep, ok = traefik.InheritedTLS(live.EntryPoints, v)
+			}
+			if !ok {
+				return
+			}
+			res = ep.CertResolver
+		}
 		uses = append(uses, use{name, res, traefik.Domains(proto, fmt.Sprint(v["rule"]))})
 	}
 	for _, proto := range []string{"http", "tcp"} {
@@ -755,11 +765,19 @@ func (s *Server) resolvers(live *traefik.State, draft config.Set) []resolver {
 		}
 		out = append(out, x)
 	}
+	named := func(n string) {
+		if n != "" && !slices.ContainsFunc(out, func(r resolver) bool { return r.Name == n }) {
+			out = append(out, resolver{Name: n})
+		}
+	}
 	add := func(v map[string]any) {
 		t, _ := v["tls"].(map[string]any)
 		n, _ := t["certResolver"].(string)
-		if n != "" && !slices.ContainsFunc(out, func(r resolver) bool { return r.Name == n }) {
-			out = append(out, resolver{Name: n})
+		named(n)
+	}
+	if live != nil {
+		for _, e := range live.EntryPoints {
+			named(e.CertResolver)
 		}
 	}
 	for _, k := range []string{"http/routers", "tcp/routers"} {

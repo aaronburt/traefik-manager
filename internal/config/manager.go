@@ -536,20 +536,14 @@ func touchesSelf(self *url.URL, before, after Set, live *traefik.State, drafts m
 
 func (s Set) Candidates(live *traefik.State) []traefik.Candidate {
 	var out []traefik.Candidate
-	tlsOn := map[string]bool{}
+	var eps []traefik.EntryPoint
 	if live != nil {
-		for _, e := range live.EntryPoints {
-			tlsOn[e.Name] = e.TLS
-		}
+		eps = live.EntryPoints
 	}
 	add := func(name string, v map[string]any) {
 		c := traefik.Candidate{Name: name, Rule: str(v, "rule"), Syntax: str(v, "ruleSyntax")}
 		_, _ = fmt.Sscan(str(v, "priority"), &c.Priority)
-		_, c.TLS = v["tls"]
-		for _, e := range strs(v, "entryPoints") {
-			c.TLS = c.TLS || tlsOn[e]
-		}
-		out = append(out, c)
+		out = append(out, traefik.Schemes(c, v, eps)...)
 	}
 	for _, e := range s.Entries("http/routers") {
 		add(e.Name, e.Value)

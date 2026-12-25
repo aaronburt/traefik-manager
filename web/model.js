@@ -47,6 +47,10 @@ export const rule = d => d.proto === 'udp' ? '' : d.custom != null ? d.custom : 
 export const showAddr = (a, p) => a.host + (p === 'tcp' || a.match === 'all' ? '' : a.path + (a.match === 'prefix' ? '*' : a.match === 'regex' ? ' (regex)' : ''));
 const ROUTE = ['rule', 'entryPoints', 'middlewares', 'service', 'priority', 'tls'];
 
+export const entryTls = (eps, names) => {
+  const web = eps.filter(p => p.protocol !== 'udp' && p.name !== 'traefik'), def = web.filter(p => p.asDefault);
+  return (names?.length ? eps.filter(p => names.includes(p.name)) : def.length ? def : web).find(p => p.tls);
+};
 export const routeForm = it => {
   const v = it.definition, t = get(v, 'tls'), proto = it.kind.split('/')[0];
   const names = [get(v, 'service'), get(t, 'options'), ...(get(v, 'middlewares') || [])].filter(n => n && bare(n) !== n);
@@ -125,13 +129,13 @@ export const middlewareCode = d => {
 };
 
 const yes = b => b ? 'On' : 'Off';
-export const facts = (kind, v, addresses, resolver, full = true) => {
+export const facts = (kind, v, addresses, resolver, full = true, eps = []) => {
   if (!v) return {};
   const [proto, what] = kind.split('/'), it = { kind, name: '', definition: v, addresses }, rest = t => t.trim() ? { 'Other settings': t.trim().split('\n') } : {};
   if (what === 'routers') {
-    const d = routeForm(it);
+    const d = routeForm(it), from = proto === 'http' && d.tls === 'off' && entryTls(eps, d.ep);
     return { Addresses: addresses ? addresses.map(a => showAddr(a, proto)) : '', 'Hand-written rule': d.custom ?? '', Service: d.svc, 'Middlewares, in order': d.mw,
-      HTTPS: proto === 'udp' ? '' : d.tls === 'off' ? 'No HTTPS' : d.tls === 'file' ? 'Uploaded certificate' : resolver(d.tls.slice(2)), 'TLS rules': d.tls === 'off' ? '' : d.opt,
+      HTTPS: proto === 'udp' ? '' : from ? `From entry point ${from.name}` : d.tls === 'off' ? 'No HTTPS' : d.tls === 'file' ? 'Uploaded certificate' : resolver(d.tls.slice(2)), 'TLS rules': from ? from.tlsOptions || 'default' : d.tls === 'off' ? '' : d.opt,
       'Entry points': d.ep.length ? d.ep : 'All', Priority: d.prio || 'Automatic', ...rest(yaml(d.tlsRest) + d.extra) };
   }
   if (what === 'services') {
