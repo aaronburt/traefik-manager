@@ -1,5 +1,8 @@
 # Changelog
 
+Versions after 0.1.0 are listed under
+[Releases](https://github.com/aaronburt/traefik-manager/releases).
+
 ## 0.1.0
 
 The first release: a control panel for Traefik 3.x, for amd64 and arm64.

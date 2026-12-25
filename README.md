@@ -63,7 +63,7 @@ and `docker compose down` in `try/`.
 
 ## Updating
 
-Read the [release notes](CHANGELOG.md), then run this in the folder with your
+Read the [release notes](https://github.com/aaronburt/traefik-manager/releases), then run this in the folder with your
 `compose.yml`:
 
 ```sh
@@ -72,14 +72,13 @@ docker compose pull && docker compose up -d
 
 | Tag | Gets |
 | --- | --- |
-| `0.1` | Fixes only. The example uses this |
-| `0.1.0` | Nothing. It stays on that version |
-| `latest` | Every release, also ones that need changes from you |
-| `edge` | Every merge to `main`, before it is released. For trying changes |
-| `sha-1a2b3c4` | Nothing. The build of that one commit |
+| `latest` | Every release. The example uses this |
+| `0.2` | Nothing. It stays on that version |
 
-Until 1.0, a new middle number, such as 0.2, may need changes from you. The
-release notes say which. Use the same tag for the manager and its OAuth plugin:
+Every change merged into `main` is a release, numbered `0.2`, `0.3` and so on.
+A release may need changes from you, and its notes say so. If your compose file
+has `0.1`, change it to `latest`, because `0.1` gets nothing newer. Use the same
+tag for the manager and its OAuth plugin:
 
 - `ghcr.io/aaronburt/traefik-manager`
 - `ghcr.io/aaronburt/traefik-manager-oauth`
