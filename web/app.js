@@ -19,7 +19,9 @@ const api = async (method, path, body, background) => {
   } catch { throw new Failed(0, "The panel can't be reached. Check your connection and try again."); }
   if (r.ok) return out;
   if (r.status === 401 && S.D) toGate({ error: 'You were signed out. Sign in again.' });
-  throw new Failed(r.status, out?.error || `The panel can't be reached (${r.status}). Try again in a moment.`, out?.problems);
+  /* An answer without a reason came from Traefik, not from the manager. */
+  if (!out?.error) throw new Failed(0, `The panel can't be reached (${r.status}). Try again in a moment.`);
+  throw new Failed(r.status, out.error, out.problems);
 };
 const at = (kind, name) => `/api/config/${kind}/${enc(name)}`;
 
@@ -349,8 +351,8 @@ const ACT = {
   delmw: t => { const m = form().mw[+t.dataset.i]; edit(d => d.mw.splice(+t.dataset.i, 1), '#addmw'); say(m + ' removed'); },
   addmw: () => { const m = $('#addmw').value; edit(d => d.mw.push(m), '#addmw'); say(`${m} added as number ${form().mw.length}`); },
   copyroute: () => {
-    const [proto, name] = screenOf(S.view).args, it = find(proto, 'routers', name), d = asRoute(it), n = bare(name).replace(/@.*/, '').replace(/[^\w.-]/g, '-');
-    S.forms['new-route'] = { ...d, id: undefined, isNew: true, name: n + '-copy', prio: proto === 'udp' ? '' : String((+d.prio || rule(d).length) + 100), dirty: true };
+    const [proto, name] = screenOf(S.view).args, it = find(proto, 'routers', name), d = asRoute(it), free = (n, i = 2) => { const t = i > 2 ? `${n}-${i - 1}` : n; return find(proto, 'routers', t) ? free(n, i + 1) : t; }, n = bare(name).replace(/@.*/, '').replace(/[^\w.-]/g, '-');
+    S.forms['new-route'] = { ...d, id: undefined, isNew: true, name: free(n + '-copy'), prio: proto === 'udp' ? '' : String((+d.prio || rule(d).length) + 100), dirty: true };
     go('new-route');
   },
   copy: t => copy($('#' + t.dataset.from), 'YAML copied.'), copylink: () => copy($('#linkv'), 'Link copied.'),
@@ -368,7 +370,7 @@ const ACT = {
     const text = r.landed ? `${many(r.applied, 'change')} applied. Traefik is using ${r.applied === 1 ? 'it' : 'them'} now.` : `${many(r.applied, 'change')} written, but Traefik hasn't picked ${r.applied === 1 ? 'it' : 'them'} up yet.${r.problems?.length ? ' ' + r.problems[0].message : ''}`;
     go(to); toast(text, 'Undo', () => undo({ dataset: { id: r.id } }));
   }, async x => {
-    if (x.status) { S.applyError = x; await load().catch(() => {}); if (S.D) render('#errs'); return; }
+    if (x.status && !offline) { S.applyError = x; await load().catch(() => {}); if (S.D) render('#errs'); return; }
     offline = lost = true; keepBar(); poll(1000); toast("The connection dropped while applying. If the panel doesn't come back, the change is undone after 60 seconds.");
   }),
   out: () => run(null, async () => { await api('POST', '/api/sign-out'); history.replaceState(null, '', '#overview'); toGate(); }),
