@@ -42,6 +42,7 @@ type item struct {
 	YAML     string            `json:"yaml"`
 	Rule     []traefik.Address `json:"addresses,omitempty"`
 	UsedBy   []string          `json:"usedBy"`
+	Long     bool              `json:"long,omitempty"`
 	Status   status            `json:"status"`
 	Servers  map[string]string `json:"serverStatus,omitempty"`
 }
@@ -52,6 +53,8 @@ type view struct {
 	files, draft config.Set
 	drafts       map[string]store.Draft
 	live         *traefik.State
+	users        map[config.Ref][]string
+	brief        bool
 }
 
 func (s *Server) look(r *http.Request) (view, error) {
@@ -59,43 +62,67 @@ func (s *Server) look(r *http.Request) (view, error) {
 	if err != nil {
 		return view{}, err
 	}
-	return view{files, draft, drafts, s.Config.Live(r.Context())}, nil
+	return view{files: files, draft: draft, drafts: drafts, live: s.Config.Live(r.Context())}, nil
 }
 
-func (v view) applied() view { return view{files: v.files, draft: v.files, live: v.live} }
+func (v view) applied() view {
+	return view{files: v.files, draft: v.files, live: v.live, brief: v.brief}
+}
+
+func (v view) indexed() view {
+	if v.users == nil {
+		v.users = v.draft.Users()
+	}
+	return v
+}
 
 func (v view) items(p store.Person, kind string) []item {
+	v = v.indexed()
 	files, draft, drafts, live := v.files, v.draft, v.drafts, v.live
 	out := []item{}
 	proto, what, _ := strings.Cut(kind, "/")
-	finish := func(it item) {
+	finish := func(it item, e config.Entry) {
 		if it.UsedBy == nil {
 			it.UsedBy = []string{}
 		}
 		if rule, ok := it.Def["rule"].(string); ok && what == "routers" {
 			it.Rule = traefik.ParseRule(proto, rule)
 		}
-		it.Def, it.YAML = shown(p, kind, it.Def)
+		if v.brief && what == "middlewares" && full(p) {
+			it.Def, it.Long = brief(it.Def)
+		}
+		switch {
+		case it.Long:
+			it.Def, it.YAML = shown(p, kind, it.Def)
+		case full(p):
+			it.YAML = e.YAML()
+		default:
+			it.Def, it.YAML = shown(p, kind, it.Def)
+		}
 		if !full(p) {
 			it.Status.Details, it.Servers = nil, places(it.Servers)
 		}
 		out = append(out, it)
 	}
+	onDisk := map[string]bool{}
+	for _, e := range files.Entries(kind) {
+		onDisk[e.Name] = true
+	}
 	for _, e := range draft.Entries(kind) {
-		it := item{Kind: kind, Name: e.Name, Source: "file", File: e.File, ReadOnly: e.ReadOnly, Def: e.Value, UsedBy: draft.UsedBy(kind, e.Name)}
+		it := item{Kind: kind, Name: e.Name, Source: "file", File: e.File, ReadOnly: e.ReadOnly, Def: e.Value, UsedBy: v.users[config.Ref{Kind: kind, Name: e.Name}]}
 		if d, ok := drafts[e.Key()]; ok {
 			it.Change = "edited"
 			if d.Base == nil {
 				it.Change = "added"
 			}
 		}
-		_, exists := files.Get(kind, e.Name)
+		exists := onDisk[e.Name]
 		var copies []traefik.Item
 		if live != nil {
 			copies = live.Live(kind, e.Name)
 		}
 		it.Status, it.Servers = health(live, kind, copies, exists)
-		finish(it)
+		finish(it, e)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
@@ -156,8 +183,9 @@ func health(live *traefik.State, kind string, copies []traefik.Item, exists bool
 		}
 	}
 	if strings.HasSuffix(kind, "/routers") {
+		name := serviceName(copies[0])
 		for _, svc := range live.Items[strings.TrimSuffix(kind, "routers")+"services"] {
-			if svc.Name != serviceName(copies[0]) {
+			if svc.Name != name {
 				continue
 			}
 			for u, v := range svc.ServerStatus {
@@ -323,7 +351,7 @@ func (in input) value(kind string) (map[string]any, error) {
 
 func (s *Server) readYAML(w http.ResponseWriter, r *http.Request, _ store.Person) {
 	var in struct{ YAML string }
-	if !read(w, r, &in) {
+	if !readUpTo(w, r, &in, maxSettings) {
 		return
 	}
 	v, err := parseYAML(in.YAML)
@@ -342,7 +370,7 @@ func sentence(err error) string {
 func (s *Server) save(create bool) handler {
 	return func(w http.ResponseWriter, r *http.Request, p store.Person) {
 		var in input
-		if !read(w, r, &in) {
+		if !readUpTo(w, r, &in, maxSettings) {
 			return
 		}
 		kind := kindOf(r)
@@ -351,6 +379,9 @@ func (s *Server) save(create bool) handler {
 			return
 		}
 		v, err := in.value(kind)
+		if err == nil && shortened(v) {
+			err = errors.New("this list was shortened for display. Reload the page and edit it again")
+		}
 		if err != nil {
 			problem(w, http.StatusUnprocessableEntity, "%s", sentence(err))
 			return
@@ -385,12 +416,8 @@ type pending struct {
 	Last    map[string]any `json:"lastApplied,omitempty"`
 }
 
-func (s *Server) pending(p store.Person) (pending, error) {
+func (s *Server) pending(p store.Person, cs []config.Change) pending {
 	out := pending{Changes: []change{}}
-	cs, err := s.Config.Changes()
-	if err != nil {
-		return out, err
-	}
 	for _, c := range cs {
 		x := change{Change: c}
 		if c.Kind == config.Certificates {
@@ -402,8 +429,12 @@ func (s *Server) pending(p store.Person) (pending, error) {
 				x.Certificate = &i
 			}
 		}
-		x.Before, x.BeforeYAML = shown(p, c.Kind, c.Before)
-		x.After, x.AfterYAML = shown(p, c.Kind, c.After)
+		before, after := c.Before, c.After
+		if _, what, _ := strings.Cut(c.Kind, "/"); what == "middlewares" && full(p) {
+			before, after = briefChange(before, after)
+		}
+		x.Before, x.BeforeYAML = shown(p, c.Kind, before)
+		x.After, x.AfterYAML = shown(p, c.Kind, after)
 		if proto, what, _ := strings.Cut(c.Kind, "/"); what == "routers" && proto != "udp" {
 			parse := func(v map[string]any) []traefik.Address {
 				r, _ := v["rule"].(string)
@@ -419,16 +450,16 @@ func (s *Server) pending(p store.Person) (pending, error) {
 			out.Last["confirmBy"] = a.Deadline
 		}
 	}
-	return out, nil
+	return out
 }
 
 func (s *Server) changes(w http.ResponseWriter, _ *http.Request, p store.Person) {
-	out, err := s.pending(p)
+	cs, err := s.Config.Changes()
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	reply(w, 200, out)
+	reply(w, 200, s.pending(p, cs))
 }
 
 func (s *Server) discard(w http.ResponseWriter, r *http.Request, _ store.Person) {
@@ -789,7 +820,10 @@ func (s *Server) snapshot(r *http.Request, p store.Person) (map[string]any, erro
 	if err != nil {
 		return nil, err
 	}
+	v.brief = true
+	v = v.indexed()
 	all := func(v view) map[string][]item {
+		v = v.indexed()
 		out := map[string][]item{}
 		for _, k := range config.Kinds {
 			if k != config.Certificates {
@@ -798,10 +832,7 @@ func (s *Server) snapshot(r *http.Request, p store.Person) (map[string]any, erro
 		}
 		return out
 	}
-	ch, err := s.pending(p)
-	if err != nil {
-		return nil, err
-	}
+	ch := s.pending(p, config.Changes(v.files, v.drafts))
 	draft := all(v)
 	live := draft
 	if len(v.drafts) > 0 {

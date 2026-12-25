@@ -89,16 +89,22 @@ func (e Entry) Refs() []Ref {
 	return out
 }
 
-func (s Set) UsedBy(kind, name string) []string {
-	var out []string
+func (s Set) Users() map[Ref][]string {
+	out, seen := map[Ref][]string{}, map[[3]string]bool{}
 	for _, e := range s.Entries("") {
 		for _, r := range e.Refs() {
-			if r.Kind == kind && strings.TrimSuffix(r.Name, "@file") == name && !slices.Contains(out, e.Name) {
-				out = append(out, e.Name)
+			r.Name = strings.TrimSuffix(r.Name, "@file")
+			if k := [3]string{r.Kind, r.Name, e.Name}; !seen[k] {
+				seen[k] = true
+				out[r] = append(out[r], e.Name)
 			}
 		}
 	}
 	return out
+}
+
+func (s Set) UsedBy(kind, name string) []string {
+	return s.Users()[Ref{kind, name}]
 }
 
 func noun(kind string) string {
@@ -114,7 +120,7 @@ func (s Set) FileProblems(minor int) []Problem {
 			continue
 		}
 		if minor >= 0 {
-			for _, m := range traefik.NewerSettings(f.Root, minor) {
+			for _, m := range f.newerSettings(minor) {
 				out = append(out, Problem{File: n, Message: m})
 			}
 		}

@@ -40,6 +40,29 @@ type Manager struct {
 	mu    sync.Mutex
 	timer *time.Timer
 	why   atomic.Value
+
+	read    sync.Mutex
+	files   map[string]cached
+	applied map[string]applied
+}
+
+func (m *Manager) load(verify bool) (Set, error) {
+	m.read.Lock()
+	defer m.read.Unlock()
+	set, now, err := load(m.Dir, m.files, verify)
+	if err == nil {
+		m.files = now
+	}
+	return set, err
+}
+
+func (m *Manager) with(files Set, drafts map[string]store.Draft) (Set, error) {
+	m.read.Lock()
+	defer m.read.Unlock()
+	if m.applied == nil {
+		m.applied = map[string]applied{}
+	}
+	return files.with(drafts, m.applied)
 }
 
 type Error struct {
@@ -72,11 +95,15 @@ func minor(s *traefik.State) int {
 }
 
 func (m *Manager) Sets() (live, draft Set, drafts map[string]store.Draft, err error) {
-	if live, err = Load(m.Dir); err != nil {
+	return m.sets(false)
+}
+
+func (m *Manager) sets(verify bool) (live, draft Set, drafts map[string]store.Draft, err error) {
+	if live, err = m.load(verify); err != nil {
 		return
 	}
 	drafts = m.Store.Get().Drafts
-	draft, err = live.With(drafts)
+	draft, err = m.with(live, drafts)
 	if err != nil {
 		return live, live, drafts, nil
 	}
@@ -91,7 +118,7 @@ func (m *Manager) Save(ctx context.Context, by, kind, name string, value map[str
 	if !slices.Contains(Kinds, kind) {
 		return refuse("There is no %s section.", kind)
 	}
-	files, now, drafts, err := m.Sets()
+	files, now, drafts, err := m.sets(true)
 	if err != nil {
 		return err
 	}
@@ -182,10 +209,10 @@ func (m *Manager) Changes() ([]Change, error) {
 	if err != nil {
 		return nil, err
 	}
-	return changes(files, drafts), nil
+	return Changes(files, drafts), nil
 }
 
-func changes(files Set, drafts map[string]store.Draft) []Change {
+func Changes(files Set, drafts map[string]store.Draft) []Change {
 	out := []Change{}
 	for _, d := range drafts {
 		c := Change{Kind: d.Kind, Name: d.Name, File: d.File, Before: d.Base, After: d.Value, By: d.By, At: d.At, Action: "edited"}
@@ -234,7 +261,7 @@ type Result struct {
 func (m *Manager) Apply(ctx context.Context, by string, self *url.URL) (*Result, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	files, err := Load(m.Dir)
+	files, err := m.load(true)
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +272,7 @@ func (m *Manager) Apply(ctx context.Context, by string, self *url.URL) (*Result,
 	if len(data.Drafts) == 0 {
 		return nil, refuse("There is nothing to apply.")
 	}
-	cs := changes(files, data.Drafts)
+	cs := Changes(files, data.Drafts)
 	var ps []Problem
 	for _, c := range cs {
 		if c.Conflict != "" {
@@ -603,7 +630,7 @@ func (m *Manager) arm(a *store.Applied) {
 }
 
 func (m *Manager) ReadyToRestart(ctx context.Context) ([]Problem, error) {
-	files, err := Load(m.Dir)
+	files, err := m.load(true)
 	if err != nil {
 		return nil, err
 	}
@@ -717,7 +744,7 @@ func (m *Manager) Upload(ctx context.Context, by string, cert, key []byte, repla
 }
 
 func (m *Manager) removeUnused(v map[string]any) {
-	files, draft, _, err := m.Sets()
+	files, draft, _, err := m.sets(true)
 	if err != nil {
 		return
 	}

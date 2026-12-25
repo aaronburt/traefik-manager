@@ -2,6 +2,7 @@ package yamledit
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -263,12 +264,15 @@ func replace(ls []string, k, v, w *yaml.Node, limit int) (string, error) {
 	compact := false
 	if v.Kind == yaml.SequenceNode && n.Kind == yaml.SequenceNode {
 		compact = v.Style&yaml.FlowStyle == 0 && v.Column == k.Column
+		old := map[string]*yaml.Node{}
+		for _, o := range v.Content {
+			if k, ok := identity(o); ok && old[k] == nil {
+				old[k] = o
+			}
+		}
 		for i, x := range n.Content {
-			for _, o := range v.Content {
-				if sameNode(o, x) {
-					n.Content[i] = o
-					break
-				}
+			if k, ok := identity(x); ok && old[k] != nil {
+				n.Content[i] = old[k]
 			}
 		}
 	}
@@ -350,20 +354,50 @@ func render(n *yaml.Node, compact bool, indent int) (string, error) {
 	if indent == 0 {
 		return b.String(), nil
 	}
-	pad, out := strings.Repeat(" ", indent), ""
+	pad := strings.Repeat(" ", indent)
+	var out strings.Builder
 	for _, l := range strings.SplitAfter(b.String(), "\n") {
 		if strings.TrimSpace(l) != "" {
-			l = pad + l
+			out.WriteString(pad)
 		}
-		out += l
+		out.WriteString(l)
 	}
-	return out, nil
+	return out.String(), nil
 }
 
 func sameNode(a, b *yaml.Node) bool {
 	x, err1 := Value(a)
 	y, err2 := Value(b)
 	return err1 == nil && err2 == nil && same(x, y)
+}
+
+func identity(n *yaml.Node) (string, bool) {
+	v, err := Value(n)
+	if err != nil {
+		return "", false
+	}
+	b, err := json.Marshal(texts(v))
+	return string(b), err == nil
+}
+
+func texts(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := map[string]any{}
+		for k, c := range x {
+			out[k] = texts(c)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, c := range x {
+			out[i] = texts(c)
+		}
+		return out
+	case nil:
+		return nil
+	}
+	return Text(v)
 }
 
 func same(a, b any) bool {
