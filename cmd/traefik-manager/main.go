@@ -159,6 +159,7 @@ func resetAccess() error {
 		for i := range d.People {
 			if strings.EqualFold(d.People[i].Email, os.Args[2]) {
 				d.People[i].Setup, d.People[i].SetupUntil, found = auth.Digest(t), time.Now().UTC().Add(time.Hour), true
+				d.DropSessions(d.People[i].ID, "")
 			}
 		}
 		if !found {
