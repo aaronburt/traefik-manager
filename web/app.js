@@ -476,6 +476,10 @@ const ACT = {
   }),
   out: () => run(null, async () => { stream?.end(); await api('POST', '/api/sign-out'); history.replaceState(null, '', '#overview'); toGate(); }),
   gate: () => toGate(),
+  copykey: async t => {
+    try { await navigator.clipboard.writeText(S.gate.secret); t.textContent = 'Copied'; say('Setup key copied'); }
+    catch { getSelection().selectAllChildren($('#skey')); say('Setup key selected. Copy it from the page.'); } // no clipboard over plain http
+  },
   peek: t => { const p = $('#pass'), s = p.type === 'password'; p.type = s ? 'text' : 'password'; t.textContent = s ? 'Hide' : 'Show'; t.setAttribute('aria-pressed', s); },
   reset: t => run(t, async () => { const p = S.people.find(p => p.id === t.dataset.id), r = await api('POST', `/api/people/${enc(p.id)}/reset`); S.link = { name: p.name, url: r.setupLink }; render('#link'); }),
   delperson: t => {
@@ -558,6 +562,8 @@ const reshape = (d, f, c) => {
   if (f === 'proto' && c.kind === 'middlewares') Object.assign(d, d.proto === 'http' ? { type: 'headers', v: {}, extra: '', yaml: undefined } : { type: 'yaml', yaml: '' }, { err: {} });
   if (f === 'type') Object.assign(d, { v: {}, extra: '', yaml: '', err: {} });
 };
+/* The email on a setup link is not theirs to change. A read-only field would be left out by password managers. */
+document.addEventListener('beforeinput', ev => { if ('fixed' in ev.target.dataset) ev.preventDefault(); });
 document.addEventListener('input', ev => {
   const t = ev.target, f = t.dataset.f;
   if (t.id === 'pq') return palList(t.value);
