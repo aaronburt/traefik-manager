@@ -18,8 +18,7 @@ services:
   manager:
     image: ghcr.io/aaronburt/traefik-manager:0.1
     restart: unless-stopped
-    # The owner of ./traefik/dynamic on this machine. If not 1000:1000, /data
-    # below also needs to be owned by this user (e.g. a bind mount).
+    # The owner of ./traefik/dynamic on this machine.
     user: "${MANAGER_UID:-1000}:${MANAGER_GID:-1000}"
     read_only: true
     cap_drop: [ALL]

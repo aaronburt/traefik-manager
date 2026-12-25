@@ -104,8 +104,6 @@ func (v view) items(p store.Person, kind string) []item {
 	return out
 }
 
-// outside names the routes, services and middlewares that Traefik runs from
-// somewhere other than the files, such as Docker labels.
 func outside(live *traefik.State) []string {
 	var names []string
 	if live == nil {
