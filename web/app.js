@@ -118,7 +118,7 @@ const update = () => {
   if (running && S.D.version !== running) return location.reload();
   running = S.D.version;
   frame();
-  if (screenOf(S.view) || pluginId(S.view) || ['access', 'plugins', 'updates', 'restart', 'request-counts', 'preferences'].includes(S.view)) return;
+  if (screenOf(S.view) || pluginId(S.view) || ['access', 'alerts', 'plugins', 'updates', 'restart', 'request-counts', 'preferences'].includes(S.view)) return;
   const a = document.activeElement, inside = $('#main')?.contains(a) && a !== $('#main');
   const same = !inside ? '' : a.id ? '#' + CSS.escape(a.id) : a.getAttribute('href') ? `#main a[href="${CSS.escape(a.getAttribute('href'))}"]` : a.dataset.a ? `#main [data-a="${a.dataset.a}"]${a.dataset.id ? `[data-id="${CSS.escape(a.dataset.id)}"]` : ''}` : '#main h1';
   if (S.view === 'routes' && !!$('#fper') === (S.D.counts.state === 'on')) { if ($('#short')) $('#short').textContent = shortText(); $('#rows').innerHTML = routeRows(); if (inside && !document.contains(a)) $(same)?.focus({ preventScroll: true }); return; }
@@ -182,7 +182,7 @@ const render = focus => {
   const sc = screenOf(S.view);
   const plug = pluginId(S.view);
   $('#main').innerHTML = sc ? screen(sc) : plug ? pluginPage(plug) : V[S.view]();
-  const list = sc ? sc.list : plug ? 'plugins' : S.view, sec = list === 'request-counts' ? 'routes' : ['access', 'plugins', 'updates', 'restart'].includes(list) ? 'preferences' : list;
+  const list = sc ? sc.list : plug ? 'plugins' : S.view, sec = list === 'request-counts' ? 'routes' : ['access', 'alerts', 'plugins', 'updates', 'restart'].includes(list) ? 'preferences' : list;
   document.querySelectorAll('[data-nav]').forEach(a => a.dataset.nav === sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   document.querySelectorAll('[data-w]').forEach(x => { x.style.width = x.dataset.w + '%'; });
   frame();
@@ -254,6 +254,7 @@ const nav = first => {
   S.view = h; menu(false);
   if (first) render(); else { render('#main h1'); scrollTo(0, 0); }
   if (h === 'access' && isAdmin()) loadPeople();
+  if (h === 'alerts' && isAdmin()) loadHooks();
   if (h === 'plugins' && isAdmin()) loadPlugins();
   if (pluginId(h) && isAdmin()) loadPlugin(pluginId(h));
   if (h === 'updates' && isAdmin() && S.D.canUpdate) watchUpdates();
@@ -262,6 +263,11 @@ const nav = first => {
 };
 const loadPeople = async focus => {
   try { [S.people, S.settings] = await Promise.all([api('GET', '/api/people'), api('GET', '/api/settings')]); if (S.view === 'access') render(focus || '#main h1'); }
+  catch (x) { if (S.D) toast(x.message); }
+};
+
+const loadHooks = async focus => {
+  try { S.hooks = await api('GET', '/api/webhooks'); if (S.view === 'alerts') render(focus || '#main h1'); }
   catch (x) { if (S.D) toast(x.message); }
 };
 
@@ -282,7 +288,7 @@ const loadPlugin = async id => {
 
 const toGate = async (g = {}) => {
   clearTimeout(timer);
-  Object.assign(S, { D: null, view: '', forms: {}, full: null, people: null, settings: null, plugins: null, plugin: null, updates: null, pform: null, link: null, restart: null, gate: { step: 'password', ...g } });
+  Object.assign(S, { D: null, view: '', forms: {}, full: null, people: null, hooks: null, settings: null, plugins: null, plugin: null, updates: null, pform: null, link: null, restart: null, gate: { step: 'password', ...g } });
   stream?.end(); offline = false; noteHtml = ''; $('#toasts').innerHTML = ''; if ($('#pal').open) $('#pal').close();
   const mine = S.gate;
   render();
@@ -381,6 +387,7 @@ const saveForm = button => {
   if (!d) return;
   if (c.kind === 'certificates') return saveCert(button, d);
   if (c.list === 'access') return savePerson(button, d);
+  if (c.list === 'alerts') return saveHook(button, d);
   const E = d.err = WRONG[c.kind](d);
   if (d.isNew) {
     d.name = d.name.trim();
@@ -405,6 +412,11 @@ const saveCert = (button, d) => {
 const savePerson = (button, d) => run(button, async () => {
   const r = await api('POST', '/api/people', { name: d.name, email: d.email, role: d.role });
   delete S.forms[S.view]; go('access'); S.link = { name: d.name.trim(), url: r.setupLink }; loadPeople('#link');
+}, formError(d));
+
+const saveHook = (button, d) => run(button, async () => {
+  await api('POST', '/api/webhooks', { name: d.name, format: d.format, url: d.url, token: d.format === 'discord' ? '' : d.token });
+  delete S.forms[S.view]; S.hooks = null; go('alerts'); toast('Webhook added. Send a test to check it.');
 }, formError(d));
 
 const remove = button => {
@@ -519,6 +531,15 @@ const ACT = {
     if (S.sure !== i) { S.sure = i; render(again); say('Press again to remove'); return; }
     run(t, async () => { const p = S.people.find(p => p.id === i); await api('DELETE', '/api/people/' + enc(i)); S.sure = ''; if (S.link?.name === p.name) S.link = null; toast(p.name + ' removed.'); await loadPeople(); });
   },
+  testhook: t => {
+    const i = t.dataset.id, again = `[data-a=testhook][data-id="${CSS.escape(i)}"]`;
+    run(t, async () => { await api('POST', `/api/webhooks/${enc(i)}/test`); toast('Test sent.'); await loadHooks(again); }, async x => { await loadHooks(again); toast(x.message); });
+  },
+  delhook: t => {
+    const i = t.dataset.id, again = `[data-a=delhook][data-id="${CSS.escape(i)}"]`;
+    if (S.sure !== i) { S.sure = i; render(again); say('Press again to remove'); return; }
+    run(t, async () => { await api('DELETE', '/api/webhooks/' + enc(i)); S.sure = ''; toast('Webhook removed.'); await loadHooks(); });
+  },
   restart: t => run(t, async () => { S.restart = await api('POST', '/api/restart'); render('#main h1'); setTimeout(watchRestart, 1000); }, x => { S.restart = { error: x.message, problems: x.problems }; render('#errs'); }),
   checkupdates: t => { S.sure = ''; startUpdates(t, '/api/updates/check'); },
   doupdate: t => {
@@ -553,7 +574,7 @@ const SUBMIT = {
 
 let pi = 0, pl = [];
 const palList = q => {
-  const l = [...NAV.map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ...(isAdmin() ? [['People and sign-in', 'Page', 'access'], ['Plugins', 'Page', 'plugins'], ...(S.D.canUpdate ? [['Updates', 'Page', 'updates']] : []), ['Restart Traefik', 'Page', 'restart']] : []),
+  const l = [...NAV.map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ...(isAdmin() ? [['People and sign-in', 'Page', 'access'], ['Alerts', 'Page', 'alerts'], ['Plugins', 'Page', 'plugins'], ...(S.D.canUpdate ? [['Updates', 'Page', 'updates']] : []), ['Restart Traefik', 'Page', 'restart']] : []),
     ...all('routers').map(r => [r.name + ' ' + (r.addresses?.[0]?.host || ''), 'Route', id('route', r)]), ...all('services').map(r => [r.name, 'Service', id('service', r)]), ...all('middlewares').map(r => [r.name, 'Middleware', id('middleware', r)]), ...(isAdmin() ? [['Add route', 'Action', 'new-route']] : [])];
   pl = l.filter(x => x.join(' ').toLowerCase().includes(q.toLowerCase())).slice(0, 8); pi = 0; palDraw();
 };

@@ -40,6 +40,8 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `GET`, `POST /api/people`, `PATCH`, `DELETE /api/people/{id}` | |
 | `POST /api/people/{id}/reset` | A new setup link. It signs them out everywhere |
 | `GET /api/settings`, `PUT /api/settings/idle` | |
+| `GET`, `POST /api/webhooks` | `POST` takes `{name, format, url, token}`, with `format` `discord`, `ntfy` or `json`. Addresses are not given back in full |
+| `POST /api/webhooks/{id}/test`, `DELETE /api/webhooks/{id}` | |
 | `GET /api/plugins`, `GET`, `PUT /api/plugins/{id}` | `PUT` takes `{on, settings}` |
 
 `POST` and `PUT` on an entry take one of:
