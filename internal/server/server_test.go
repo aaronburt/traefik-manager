@@ -369,3 +369,42 @@ func TestSameNames(t *testing.T) {
 		t.Fatal("names compared wrongly")
 	}
 }
+
+func TestOnlyAdminsChangeThings(t *testing.T) {
+	s, h, _ := setup(t)
+	_ = s.Store.Update(func(d *store.Data) error {
+		d.People = append(d.People, store.Person{ID: "2", Name: "Vi", Email: "vi@x.example", Role: store.Viewer})
+		return nil
+	})
+	w := httptest.NewRecorder()
+	if err := s.start(w, "2"); err != nil {
+		t.Fatal(err)
+	}
+	call := func(method, path string) int {
+		r, _ := http.NewRequest(method, h.URL+path, strings.NewReader("{}"))
+		r.AddCookie(w.Result().Cookies()[0])
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	for _, x := range [][2]string{
+		{"POST", "/api/config/http/routers/a"}, {"PUT", "/api/config/http/routers/a"}, {"DELETE", "/api/config/http/routers/a"},
+		{"POST", "/api/certificates"}, {"DELETE", "/api/changes/http/routers/a"}, {"POST", "/api/hash"}, {"POST", "/api/yaml"},
+		{"POST", "/api/apply"}, {"POST", "/api/applied/1/confirm"}, {"POST", "/api/applied/1/undo"},
+		{"GET", "/api/people"}, {"PUT", "/api/settings/idle"}, {"PUT", "/api/plugins/oauth"}, {"POST", "/api/restart"},
+	} {
+		if got := call(x[0], x[1]); got != http.StatusForbidden {
+			t.Errorf("a viewer got %d from %s %s", got, x[0], x[1])
+		}
+	}
+	if got := call("GET", "/api/state"); got != 200 {
+		t.Error("a viewer can't look:", got)
+	}
+	// The old role can't be given out any more.
+	if _, why := newPerson(s.Store.Get(), "Ed", "ed@x.example", "editor"); why == "" {
+		t.Error("the editor role still exists")
+	}
+}

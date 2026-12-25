@@ -96,7 +96,7 @@ func read(w http.ResponseWriter, r *http.Request, v any) bool {
 
 type handler func(w http.ResponseWriter, r *http.Request, p store.Person)
 
-var rank = map[string]int{store.Viewer: 1, store.Editor: 2, store.Admin: 3}
+var rank = map[string]int{store.Viewer: 1, store.Admin: 2}
 
 // Handler builds the routes.
 func (s *Server) Handler() http.Handler {
@@ -145,16 +145,16 @@ func (s *Server) Handler() http.Handler {
 	as(store.Viewer, "POST /api/test-address", s.testAddress)
 	as(store.Viewer, "GET /api/changes", s.changes)
 
-	as(store.Editor, "POST /api/config/{proto}/{kind}/{name}", s.save(true))
-	as(store.Editor, "PUT /api/config/{proto}/{kind}/{name}", s.save(false))
-	as(store.Editor, "DELETE /api/config/{proto}/{kind}/{name}", s.remove)
-	as(store.Editor, "POST /api/certificates", s.upload)
-	as(store.Editor, "DELETE /api/changes/{proto}/{kind}/{name}", s.discard)
-	as(store.Editor, "POST /api/hash", s.hash)
-	as(store.Editor, "POST /api/yaml", s.readYAML)
-	as(store.Editor, "POST /api/apply", s.apply)
-	as(store.Editor, "POST /api/applied/{id}/confirm", s.confirm)
-	as(store.Editor, "POST /api/applied/{id}/undo", s.undo)
+	as(store.Admin, "POST /api/config/{proto}/{kind}/{name}", s.save(true))
+	as(store.Admin, "PUT /api/config/{proto}/{kind}/{name}", s.save(false))
+	as(store.Admin, "DELETE /api/config/{proto}/{kind}/{name}", s.remove)
+	as(store.Admin, "POST /api/certificates", s.upload)
+	as(store.Admin, "DELETE /api/changes/{proto}/{kind}/{name}", s.discard)
+	as(store.Admin, "POST /api/hash", s.hash)
+	as(store.Admin, "POST /api/yaml", s.readYAML)
+	as(store.Admin, "POST /api/apply", s.apply)
+	as(store.Admin, "POST /api/applied/{id}/confirm", s.confirm)
+	as(store.Admin, "POST /api/applied/{id}/undo", s.undo)
 
 	as(store.Admin, "GET /api/people", s.people)
 	as(store.Admin, "POST /api/people", s.addPerson)

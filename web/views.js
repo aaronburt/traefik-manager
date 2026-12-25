@@ -11,7 +11,6 @@ export const S = {
 export const e = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 export const ic = n => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 export const many = (n, w, p) => `${n} ${n === 1 ? w : p || w + 's'}`;
-export const canEdit = () => S.D.me.role !== 'viewer';
 export const isAdmin = () => S.D.me.role === 'admin';
 const cap = s => s[0].toUpperCase() + s.slice(1);
 
@@ -58,12 +57,12 @@ const act = { act: 1, h: '<span class="vh">Actions</span>' };
 const PAGE = { overview: 'Overview', routes: 'Routes', services: 'Services', middlewares: 'Middlewares', certificates: 'Certificates', preferences: 'Settings', access: 'People and sign-in', plugins: 'Plugins', restart: 'Restart Traefik' };
 const crumbs = (trail, here) => `<nav class="crumbs" aria-label="Breadcrumb"><ol>${trail.map(h => `<li><a href="#${h}">${PAGE[h]}</a>${ic('chev')}</li>`).join('')}<li aria-current="page">${e(here)}</li></ol></nav>`;
 const head = (t, p, b = '') => `<div class="head"><div><h1 tabindex="-1">${e(t)}</h1>${p ? `<p class="soft">${e(p)}</p>` : ''}</div>${b ? `<div class="row acts">${b}</div>` : ''}</div>`;
-const add = (h, t) => canEdit() ? `<a class="btn go" href="#${h}">${ic('plus')}${t}</a>` : '';
+const add = (h, t) => isAdmin() ? `<a class="btn go" href="#${h}">${ic('plus')}${t}</a>` : '';
 const changed = c => c ? `<span class="tag new">${c === 'added' ? 'New' : 'Edited'}, not applied</span>` : '';
 const source = it => it.readOnly ? `<span class="tag">${ic('lock')}Read-only</span>` : '';
 const label = it => e(it.name);
 const proto = it => protoOf(it) === 'http' ? '' : `<span class="tag">${protoOf(it).toUpperCase()}</span>`;
-const open = (screen, it) => { const w = canEdit() && !it.readOnly ? 'Edit' : 'View'; return `<a class="btn" href="#${id(screen, it)}" aria-label="${w} ${e(it.name)}">${w}</a>`; };
+const open = (screen, it) => { const w = isAdmin() && !it.readOnly ? 'Edit' : 'View'; return `<a class="btn" href="#${id(screen, it)}" aria-label="${w} ${e(it.name)}">${w}</a>`; };
 const usedBy = it => it.usedBy.length ? e(it.usedBy.map(bare).join(', ')) : '<span class="soft">No routes</span>';
 const noteBox = (c, html) => `<div class="note ${c}">${ic(c || 'lock')}<div>${html}</div></div>`;
 export const problems = (msg, list = []) => `<div class="note bad" id="errs" tabindex="-1" role="alert">${ic('bad')}<div><b>${e(msg)}</b>${list.length ? `<ul>${list.map(p => `<li>${p.field ? `<a href="#${p.field}" data-a="jump" data-id="${p.field}">${e(p.message)}</a>` : e((p.file ? p.file + ': ' : '') + p.message)}</li>`).join('')}</ul>` : ''}</div></div>`;
@@ -180,7 +179,7 @@ const expiry = c => {
 };
 export const tlsRules = () => { const l = S.D.draft['tls/options'] || []; return l.some(o => o.name === 'default') ? l : [{ name: 'default', kind: 'tls/options', definition: {}, usedBy: [], unset: true }, ...l]; };
 V.certificates = () => {
-  const l = S.D.certificates, edit = canEdit();
+  const l = S.D.certificates, edit = isAdmin();
   return head('Certificates', '', add('upload-certificate', 'Upload certificate')) +
     l.filter(c => c.error).map(c => noteBox('warn', `<p class="any"><b>${e(c.domains.join(', ') || c.id)}</b><br>${e(c.error)}</p>`)).join('') +
     (l.length ? table('Certificates', ['Covers', 'Comes from', 'Expires', 'Used by', act], l.map(c => [
@@ -190,7 +189,7 @@ V.certificates = () => {
 };
 
 V.changes = () => {
-  const { changes: p, lastApplied: last } = S.D, from = PAGE[S.from] ? S.from : 'overview', edit = canEdit();
+  const { changes: p, lastApplied: last } = S.D, from = PAGE[S.from] ? S.from : 'overview', edit = isAdmin();
   return crumbs([from], 'Review changes') + head(p.length ? `Review ${many(p.length, 'change')}` : 'No pending changes') + `<div class="changes">${S.applyError ? problems(S.applyError.message, S.applyError.problems) : ''}${p.map(c => {
     const name = c.certificate ? c.certificate.domains[0] || c.name : c.name;
     return `<div class="chg"><div><div><h2 class="any">${KINDS[c.kind.split('/')[1]]} ${e(name)}: ${c.action}</h2><p class="soft">By ${e(c.by)}</p></div>${edit ? `<button data-a="drop" data-kind="${e(c.kind)}" data-id="${e(c.name)}" aria-label="Discard change to ${e(name)}">Discard</button>` : ''}</div>${c.conflict ? noteBox('warn', `<p>${e(c.conflict)}</p>`) : ''}${compare(c)}</div>`;
@@ -267,7 +266,7 @@ const middlewareBody = d => {
 };
 const certBody = d => `<form id="form" class="form" novalidate>${d.id ? `<p class="soft">Now covers ${e(d.domains.join(', '))}</p>` : ''}${fld('cc', 'Certificate file', `<input type="file" id="cc" accept=".pem,.crt,.cer"${desc('cc', 0, d.err.cc)}>`, '', d.err.cc)}${fld('ck', 'Private key file', `<input type="file" id="ck" accept=".pem,.key"${desc('ck', 0, d.err.ck)}>`, '', d.err.ck)}${buttons('Save certificate', d.id ? 'Delete certificate' : '')}</form>`;
 const tlsBody = d => `<form id="form" class="form" novalidate>${d.isNew ? fld('name', 'Name', input('name', 'name', d.name, d.err.name), '', d.err.name) : ''}${fld('om', 'Oldest version allowed', `<select id="om" data-f="min">${opt({ ...(/1[01]$/.test(d.min) ? { [d.min]: tlsName(d.min) } : {}), VersionTLS12: 'TLS 1.2', VersionTLS13: 'TLS 1.3' }, d.min)}</select>`)}${check('os', 'sni', d.sni, 'Refuse visitors asking for an unknown domain')}${extraBox(d, 'Extra TLS settings')}${buttons('Save TLS rules', d.isNew || d.unset || d.id === 'default' ? '' : 'Delete TLS rules')}</form>`;
-const ROLES = { viewer: 'Viewer: can only look', editor: 'Editor: can change routing', admin: 'Admin: can do everything' };
+const ROLES = { viewer: 'Viewer: can only look', admin: 'Admin: can do everything' };
 const personBody = d => `<form id="form" class="form" novalidate>${fld('name', 'Name', input('name', 'name', d.name, d.err.name), '', d.err.name)}${fld('email', 'Email', input('email', 'email', d.email, d.err.email, 'type="email"'), '', d.err.email)}${fld('role', 'Role', `<select id="role" data-f="role">${opt(ROLES, d.role)}</select>`)}${buttons('Add person')}</form>`;
 
 const readOnly = (it, extra = '') => {
@@ -277,27 +276,27 @@ const readOnly = (it, extra = '') => {
 };
 const editing = (what, form) => (proto, name) => {
   const it = find(proto, what, name);
-  return !it ? null : it.readOnly || !canEdit() ? { it, readOnly: true } : { ...form(it), id: it.name, it };
+  return !it ? null : it.readOnly || !isAdmin() ? { it, readOnly: true } : { ...form(it), id: it.name, it };
 };
 /* Each editing screen: its address, the list it belongs to, starting values, title and form. */
 export const SCREENS = [
-  { re: /^new-route$/, list: 'routes', kind: 'routers', edit: 1, make: blankRoute, title: () => 'Add route', body: routeBody },
+  { re: /^new-route$/, list: 'routes', kind: 'routers', admin: 1, make: blankRoute, title: () => 'Add route', body: routeBody },
   { re: /^route\/(\w+)\/(.+)$/, list: 'routes', kind: 'routers', make: editing('routers', routeForm), title: d => d.id, body: routeBody },
-  { re: /^new-service$/, list: 'services', kind: 'services', edit: 1, make: () => ({ isNew: true, name: '', proto: 'http', servers: [{ url: '', rest: {} }], check: '', checkRest: {}, strategy: 'wrr', sticky: false, extra: '', err: {} }), title: () => 'Add service', body: serviceBody },
+  { re: /^new-service$/, list: 'services', kind: 'services', admin: 1, make: () => ({ isNew: true, name: '', proto: 'http', servers: [{ url: '', rest: {} }], check: '', checkRest: {}, strategy: 'wrr', sticky: false, extra: '', err: {} }), title: () => 'Add service', body: serviceBody },
   { re: /^service\/(\w+)\/(.+)$/, list: 'services', kind: 'services', make: editing('services', serviceForm), title: d => d.id, body: serviceBody },
-  { re: /^new-middleware$/, list: 'middlewares', kind: 'middlewares', edit: 1, make: () => ({ isNew: true, name: '', proto: 'http', type: 'headers', v: {}, extra: '', err: {} }), title: () => 'Add middleware', body: middlewareBody },
+  { re: /^new-middleware$/, list: 'middlewares', kind: 'middlewares', admin: 1, make: () => ({ isNew: true, name: '', proto: 'http', type: 'headers', v: {}, extra: '', err: {} }), title: () => 'Add middleware', body: middlewareBody },
   { re: /^middleware\/(\w+)\/(.+)$/, list: 'middlewares', kind: 'middlewares', make: editing('middlewares', middlewareForm), title: d => d.id, body: middlewareBody },
-  { re: /^upload-certificate$/, list: 'certificates', kind: 'certificates', edit: 1, make: () => ({ isNew: true, err: {} }), title: () => 'Upload certificate', body: certBody },
-  { re: /^replace-certificate\/(.+)$/, list: 'certificates', kind: 'certificates', edit: 1, make: n => { const c = S.D.certificates.find(c => c.id === n && !c.readOnly); return c && { id: n, domains: c.domains, err: {} }; }, title: () => 'Replace certificate', body: certBody },
-  { re: /^new-tls-rules$/, list: 'certificates', kind: 'options', edit: 1, make: () => ({ isNew: true, name: '', min: 'VersionTLS12', sni: false, extra: '', err: {} }), title: () => 'Add TLS rules', body: tlsBody },
-  { re: /^tls-rules\/(.+)$/, list: 'certificates', kind: 'options', edit: 1, make: n => { const o = tlsRules().find(o => o.name === n && !o.readOnly); return o && { ...tlsForm(n, o.definition), unset: o.unset }; }, title: d => `Edit ${d.id} TLS rules`, body: tlsBody },
+  { re: /^upload-certificate$/, list: 'certificates', kind: 'certificates', admin: 1, make: () => ({ isNew: true, err: {} }), title: () => 'Upload certificate', body: certBody },
+  { re: /^replace-certificate\/(.+)$/, list: 'certificates', kind: 'certificates', admin: 1, make: n => { const c = S.D.certificates.find(c => c.id === n && !c.readOnly); return c && { id: n, domains: c.domains, err: {} }; }, title: () => 'Replace certificate', body: certBody },
+  { re: /^new-tls-rules$/, list: 'certificates', kind: 'options', admin: 1, make: () => ({ isNew: true, name: '', min: 'VersionTLS12', sni: false, extra: '', err: {} }), title: () => 'Add TLS rules', body: tlsBody },
+  { re: /^tls-rules\/(.+)$/, list: 'certificates', kind: 'options', admin: 1, make: n => { const o = tlsRules().find(o => o.name === n && !o.readOnly); return o && { ...tlsForm(n, o.definition), unset: o.unset }; }, title: d => `Edit ${d.id} TLS rules`, body: tlsBody },
   { re: /^new-person$/, list: 'access', admin: 1, make: () => ({ isNew: true, name: '', email: '', role: 'viewer', err: {} }), title: () => 'Add person', body: personBody },
 ];
 export const screenOf = v => { for (const c of SCREENS) { const m = (v || '').match(c.re); if (m) return { ...c, args: m.slice(1).map(x => { try { return decodeURIComponent(x); } catch { return x; } }) }; } return null; };
 export const form = () => S.forms[S.view];
 export const screen = c => {
   const trail = c.list === 'access' ? ['preferences', 'access'] : [c.list];
-  const allowed = !(c.edit && !canEdit()) && !(c.admin && !isAdmin()), d = allowed && (S.forms[S.view] ||= c.make(...c.args));
+  const allowed = !(c.admin && !isAdmin()), d = allowed && (S.forms[S.view] ||= c.make(...c.args));
   if (!d) { delete S.forms[S.view]; return crumbs(trail, 'Not found') + head('Not found', allowed ? 'It may have been deleted or renamed.' : 'Your role does not allow this.'); }
   if (d.readOnly) { delete S.forms[S.view]; const r = c.kind === 'routers' && protoOf(d.it) === 'http' ? side(asRoute(d.it)) : ''; return crumbs(trail, bare(d.it.name)) + head(bare(d.it.name)) + readOnly(d.it, r); }
   const t = c.title(d), own = d.id && c.kind === 'routers' && d.id === S.D.overview.self && d.proto === 'http';
@@ -315,7 +314,7 @@ const ago = t => {
   const m = (Date.now() - new Date(t)) / 6e4, f = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
   return m < 5 ? 'Active now' : m < 60 ? f.format(-Math.round(m), 'minute') : m < 1440 ? f.format(-Math.round(m / 60), 'hour') : f.format(-Math.round(m / 1440), 'day');
 };
-const SHORT = { viewer: 'Viewer', editor: 'Editor', admin: 'Admin' };
+const SHORT = { viewer: 'Viewer', admin: 'Admin' };
 const minutes = n => n % 60 ? many(n, 'minute') : many(n / 60, 'hour');
 const adminOnly = (cur, what) => inSettings(cur, `<p class="soft">Only admins can ${what}.</p>`);
 V.access = () => {

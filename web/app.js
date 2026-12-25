@@ -1,6 +1,6 @@
 // Talks to the server, keeps unsaved edits, and reacts to what people do.
 import { TYPES, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, showAddr } from './model.js';
-import { S, V, NAV, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, routeRows, routeFlow, tryUrl, tryResult, routeKey, epsOf, svcKey, hasMw, redirects, asRoute, asYaml, tlsRules, gutter, canEdit, isAdmin } from './views.js';
+import { S, V, NAV, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, routeRows, routeFlow, tryUrl, tryResult, routeKey, epsOf, svcKey, hasMw, redirects, asRoute, asYaml, tlsRules, gutter, isAdmin } from './views.js';
 
 const $ = s => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -158,7 +158,7 @@ const keepBar = () => {
   const key = offline ? 'offline' : left > 0 ? l.id : '';
   if (box.dataset.key !== key) {
     box.dataset.key = key;
-    box.innerHTML = !key ? '' : `<div id="keep"${offline ? ' role="status"' : ' role="alert"'}><p>${offline ? "<b>The panel can't be reached.</b> Trying again." : `<b>Can you still use this page?</b> The change is undone in <span id="secs" aria-hidden="true"></span><span class="vh">about a minute</span> unless you keep it.`}</p>${offline || !canEdit() ? '' : `<button class="go" data-a="keep" data-id="${e(l.id)}">Keep changes</button><button data-a="undo" data-id="${e(l.id)}">Undo now</button>`}</div>`;
+    box.innerHTML = !key ? '' : `<div id="keep"${offline ? ' role="status"' : ' role="alert"'}><p>${offline ? "<b>The panel can't be reached.</b> Trying again." : `<b>Can you still use this page?</b> The change is undone in <span id="secs" aria-hidden="true"></span><span class="vh">about a minute</span> unless you keep it.`}</p>${offline || !isAdmin() ? '' : `<button class="go" data-a="keep" data-id="${e(l.id)}">Keep changes</button><button data-a="undo" data-id="${e(l.id)}">Undo now</button>`}</div>`;
   }
   if (!offline && left > 0) { $('#secs').textContent = many(left, 'second'); setTimeout(keepBar, 1000); }
 };
@@ -513,7 +513,7 @@ const SUBMIT = {
 let pi = 0, pl = [];
 const palList = q => {
   const l = [...NAV.map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ...(isAdmin() ? [['People and sign-in', 'Page', 'access'], ['Plugins', 'Page', 'plugins'], ['Restart Traefik', 'Page', 'restart']] : []),
-    ...all('routers').map(r => [r.name + ' ' + (r.addresses?.[0]?.host || ''), 'Route', id('route', r)]), ...all('services').map(r => [r.name, 'Service', id('service', r)]), ...all('middlewares').map(r => [r.name, 'Middleware', id('middleware', r)]), ...(canEdit() ? [['Add route', 'Action', 'new-route']] : [])];
+    ...all('routers').map(r => [r.name + ' ' + (r.addresses?.[0]?.host || ''), 'Route', id('route', r)]), ...all('services').map(r => [r.name, 'Service', id('service', r)]), ...all('middlewares').map(r => [r.name, 'Middleware', id('middleware', r)]), ...(isAdmin() ? [['Add route', 'Action', 'new-route']] : [])];
   pl = l.filter(x => x.join(' ').toLowerCase().includes(q.toLowerCase())).slice(0, 8); pi = 0; palDraw();
 };
 const palDraw = () => {
