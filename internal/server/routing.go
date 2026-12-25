@@ -21,6 +21,7 @@ import (
 	"github.com/aaronburt/traefik-manager/internal/restart"
 	"github.com/aaronburt/traefik-manager/internal/store"
 	"github.com/aaronburt/traefik-manager/internal/traefik"
+	"github.com/aaronburt/traefik-manager/internal/version"
 	"github.com/aaronburt/traefik-manager/internal/yamledit"
 )
 
@@ -828,6 +829,7 @@ func (s *Server) snapshot(r *http.Request, p store.Person) (map[string]any, erro
 	return map[string]any{
 		"me": map[string]string{"id": p.ID, "name": p.Name, "role": p.Role}, "overview": s.summary(v), "live": live, "draft": draft,
 		"certificates": s.certs(v, p), "changes": ch.Changes, "lastApplied": ch.Last, "notifications": s.notes(v, p), "canRestart": s.RestartSocket != "",
+		"version": version.Version, "source": version.Source(),
 	}, nil
 }
 
