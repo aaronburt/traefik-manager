@@ -61,6 +61,7 @@ type data struct {
 	Last    map[string]float64           `json:"last,omitempty"`
 	Buckets map[int64]map[string]float64 `json:"buckets,omitempty"`
 	Details map[int64]detail             `json:"details,omitempty"`
+	Failed  map[int64]map[string]float64 `json:"failed,omitempty"`
 	Timing  bool                         `json:"timing,omitempty"`
 }
 
@@ -83,6 +84,7 @@ type View struct {
 	Errors [5]float64        `json:"errors"`
 	Millis [5]int            `json:"ms"`
 	Series [5][]int          `json:"series"`
+	Failed map[string][5]int `json:"failed"`
 }
 
 func Open(path, metrics string, client *http.Client) (*Recorder, error) {
@@ -200,7 +202,7 @@ func (r *Recorder) Collect(ctx context.Context, enabled bool) {
 	if s.started != r.d.Started {
 		r.d.Last = nil
 	}
-	added, total := map[string]float64{}, detail{}
+	added, failed, total := map[string]float64{}, map[string]float64{}, detail{}
 	for series, v := range s.series {
 		was := r.d.Last[series]
 		if v < was {
@@ -216,6 +218,7 @@ func (r *Recorder) Collect(ctx context.Context, enabled bool) {
 			total.Requests += n
 			if strings.Contains(series, `code="5`) {
 				total.Errors += n
+				failed[name] += n
 			}
 		case !r.d.Timing:
 		case strings.HasPrefix(series, seconds):
@@ -239,40 +242,69 @@ func (r *Recorder) Collect(ctx context.Context, enabled bool) {
 		sum.add(total)
 		r.d.Details[at] = sum
 	}
-	if len(added) > 0 {
-		if r.d.Buckets == nil {
-			r.d.Buckets = map[int64]map[string]float64{}
-		}
-		if r.d.Buckets[at] == nil {
-			r.d.Buckets[at] = map[string]float64{}
-		}
-		for name, n := range added {
-			r.d.Buckets[at][name] += n
-		}
-	}
+	r.d.Buckets = put(r.d.Buckets, at, added)
+	r.d.Failed = put(r.d.Failed, at, failed)
 	if now.Sub(r.saved) >= save {
-		r.compact(now)
+		compact(r.d.Buckets, now)
+		compact(r.d.Failed, now)
 		r.compactDetails(now)
 		r.write(now)
 	}
 }
 
-func (r *Recorder) compact(now time.Time) {
-	for at, routes := range r.d.Buckets {
+func put(buckets map[int64]map[string]float64, at int64, values map[string]float64) map[int64]map[string]float64 {
+	if len(values) == 0 {
+		return buckets
+	}
+	if buckets == nil {
+		buckets = map[int64]map[string]float64{}
+	}
+	if buckets[at] == nil {
+		buckets[at] = map[string]float64{}
+	}
+	for name, n := range values {
+		buckets[at][name] += n
+	}
+	return buckets
+}
+
+func compact(buckets map[int64]map[string]float64, now time.Time) {
+	for at, routes := range buckets {
 		t := time.Unix(at, 0)
 		switch hour := t.Truncate(time.Hour).Unix(); {
 		case now.Sub(t) > keep:
-			delete(r.d.Buckets, at)
+			delete(buckets, at)
 		case now.Sub(t) > fine && hour != at:
-			if r.d.Buckets[hour] == nil {
-				r.d.Buckets[hour] = map[string]float64{}
-			}
-			for name, n := range routes {
-				r.d.Buckets[hour][name] += n
-			}
-			delete(r.d.Buckets, at)
+			put(buckets, hour, routes)
+			delete(buckets, at)
 		}
 	}
+}
+
+func totals(buckets map[int64]map[string]float64, now time.Time) map[string][5]int {
+	sums := map[string]*[5]float64{}
+	for at, routes := range buckets {
+		age := now.Sub(time.Unix(at, 0))
+		for name, n := range routes {
+			if sums[name] == nil {
+				sums[name] = &[5]float64{}
+			}
+			for i, p := range Periods {
+				if age < p {
+					sums[name][i] += n
+				}
+			}
+		}
+	}
+	out := map[string][5]int{}
+	for name, s := range sums {
+		var n [5]int
+		for i, v := range s {
+			n[i] = int(v)
+		}
+		out[name] = n
+	}
+	return out
 }
 
 func (r *Recorder) compactDetails(now time.Time) {
@@ -320,28 +352,21 @@ func (r *Recorder) View() View {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := r.Now().UTC()
-	sums := map[string]*[5]float64{}
 	var series [5][]float64
 	for i, b := range bars {
 		series[i] = make([]float64, b.n)
 	}
 	for at, routes := range r.d.Buckets {
 		age := now.Sub(time.Unix(at, 0))
-		for name, n := range routes {
-			if sums[name] == nil {
-				sums[name] = &[5]float64{}
-			}
-			for i, p := range Periods {
-				if age < p {
-					sums[name][i] += n
-				}
+		for _, n := range routes {
+			for i := range bars {
 				if back := int(max(age, 0) / bars[i].each); back < bars[i].n {
 					series[i][bars[i].n-1-back] += n
 				}
 			}
 		}
 	}
-	out := View{Since: r.d.Since, Routes: map[string][5]int{}}
+	out := View{Since: r.d.Since, Routes: totals(r.d.Buckets, now), Failed: totals(r.d.Failed, now)}
 	var details [5]detail
 	for at, d := range r.d.Details {
 		age := now.Sub(time.Unix(at, 0))
@@ -366,13 +391,6 @@ func (r *Recorder) View() View {
 				out.Series[i][j] = -1
 			}
 		}
-	}
-	for name, s := range sums {
-		var n [5]int
-		for i, v := range s {
-			n[i] = int(v)
-		}
-		out.Routes[name] = n
 	}
 	return out
 }
