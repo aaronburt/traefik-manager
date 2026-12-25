@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"time"
@@ -15,6 +16,8 @@ import (
 const (
 	eventEvery = 2 * time.Second
 	maxStreams = 100
+	writeWait  = 10 * time.Second
+	slowest    = 32 << 10
 )
 
 type stream struct {
@@ -143,8 +146,9 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, p store.Person) 
 	w.Header().Set("X-Accel-Buffering", "no")
 	out := http.NewResponseController(w)
 	write := func(format string, a ...any) bool {
-		_ = out.SetWriteDeadline(time.Now().Add(10 * time.Second))
-		_, err := fmt.Fprintf(w, format, a...)
+		text := fmt.Sprintf(format, a...)
+		_ = out.SetWriteDeadline(time.Now().Add(writeWait + time.Duration(len(text))*time.Second/slowest))
+		_, err := io.WriteString(w, text)
 		return err == nil && out.Flush() == nil
 	}
 	send := func(v any) bool {
