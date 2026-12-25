@@ -1,5 +1,6 @@
 # Traefik reads its configuration and can't write it. The manager writes the
-# dynamic folder only. The restarter can restart Traefik and nothing else.
+# dynamic folder only. The restarter can restart Traefik and, if you turn updates on,
+# replace Traefik and the manager with newer images.
 services:
   traefik:
     image: traefik:v3.8
@@ -17,6 +18,7 @@ services:
 
   manager:
     image: ghcr.io/aaronburt/traefik-manager:0.1
+    container_name: traefik-manager
     restart: unless-stopped
     # The owner of ./traefik/dynamic on this machine.
     user: "${MANAGER_UID:-1000}:${MANAGER_GID:-1000}"
@@ -51,6 +53,9 @@ services:
     healthcheck: {disable: true}
     environment:
       TRAEFIK_CONTAINER: traefik
+      # Put UPDATES=true in .env to get "Check for updates" under Settings.
+      UPDATES: "${UPDATES:-false}"
+      MANAGER_CONTAINER: traefik-manager
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - restarter:/run/restarter
