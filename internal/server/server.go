@@ -80,8 +80,14 @@ func fail(w http.ResponseWriter, err error) {
 	problem(w, http.StatusInternalServerError, "Something went wrong. The manager's log has the details.")
 }
 
+const maxSettings = 16 << 20
+
 func read(w http.ResponseWriter, r *http.Request, v any) bool {
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	return readUpTo(w, r, v, 1<<20)
+}
+
+func readUpTo(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
 		problem(w, http.StatusBadRequest, "The request is not valid: %s", err)

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -203,10 +204,10 @@ func (s *State) Live(kind, name string) []Item {
 		if n == name {
 			return []Item{it}
 		}
-		for _, e := range s.EntryPoints {
-			if n == e.Name+"-"+name {
-				copies = append(copies, it)
-			}
+		if entry, ok := strings.CutSuffix(n, name); ok && slices.ContainsFunc(s.EntryPoints, func(e EntryPoint) bool {
+			return len(entry) == len(e.Name)+1 && entry[len(e.Name)] == '-' && entry[:len(e.Name)] == e.Name
+		}) {
+			copies = append(copies, it)
 		}
 	}
 	return copies

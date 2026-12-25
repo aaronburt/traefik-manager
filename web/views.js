@@ -268,7 +268,10 @@ const readOnly = (it, extra = '') => {
 };
 const editing = (what, form) => (proto, name) => {
   const it = find(proto, what, name);
-  return !it ? null : it.readOnly || !isAdmin() ? { it, readOnly: true } : { ...form(it), id: it.name, it };
+  if (!it) return null;
+  if (it.long && S.full?.of !== it.kind + '/' + it.name) return { loading: it };
+  const whole = it.long ? S.full.it : it;
+  return whole.readOnly || !isAdmin() ? { it: whole, readOnly: true } : { ...form(whole), id: whole.name, it: whole };
 };
 export const SCREENS = [
   { re: /^new-route$/, list: 'routes', kind: 'routers', admin: 1, make: blankRoute, title: () => 'Add route', body: routeBody },
@@ -289,6 +292,7 @@ export const screen = c => {
   const trail = c.list === 'access' ? ['preferences', 'access'] : [c.list];
   const allowed = !(c.admin && !isAdmin()), d = allowed && (S.forms[S.view] ||= c.make(...c.args));
   if (!d) { delete S.forms[S.view]; return crumbs(trail, 'Not found') + head('Not found', allowed ? 'It may have been deleted or renamed.' : 'Your role does not allow this.'); }
+  if (d.loading) { delete S.forms[S.view]; return crumbs(trail, bare(d.loading.name)) + head(bare(d.loading.name)) + '<p class="soft" role="status">Loading</p>'; }
   if (d.readOnly) { delete S.forms[S.view]; const r = c.kind === 'routers' && protoOf(d.it) === 'http' ? side(asRoute(d.it)) : ''; return crumbs(trail, bare(d.it.name)) + head(bare(d.it.name)) + readOnly(d.it, r); }
   const t = c.title(d), own = d.id && c.kind === 'routers' && d.id === S.D.overview.self && d.proto === 'http';
   const h = crumbs(trail, t) + head(d.id && d.id === t ? 'Edit ' + bare(t) : t) + (own ? noteBox('warn', '<p><b>This route serves this page.</b> If you lose access, the change is undone after 60 seconds.</p>') : '') + errors(d) + c.body(d);

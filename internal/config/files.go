@@ -1,8 +1,11 @@
 package config
 
 import (
+	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -11,6 +14,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/BurntSushi/toml"
 	"go.yaml.in/yaml/v4"
@@ -35,6 +40,20 @@ type Entry struct {
 	File     string         `json:"file"`
 	Value    map[string]any `json:"definition"`
 	ReadOnly string         `json:"readOnly,omitempty"`
+	memo     *memo
+}
+
+type memo struct {
+	once sync.Once
+	yaml string
+}
+
+func (e Entry) YAML() string {
+	if e.memo == nil {
+		return YAML(e.Value)
+	}
+	e.memo.once.Do(func() { e.memo.yaml = YAML(e.Value) })
+	return e.memo.yaml
 }
 
 func (e Entry) Key() string { return e.Kind + "/" + e.Name }
@@ -47,6 +66,22 @@ type File struct {
 	Err      error
 	Opaque   bool
 	entries  []Entry
+	mu       sync.Mutex
+	newer    map[int][]string
+}
+
+func (f *File) newerSettings(minor int) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out, ok := f.newer[minor]
+	if !ok {
+		if f.newer == nil {
+			f.newer = map[int][]string{}
+		}
+		out = traefik.NewerSettings(f.Root, minor)
+		f.newer[minor] = out
+	}
+	return out
 }
 
 type Set map[string]*File
@@ -91,7 +126,7 @@ func parse(name string, content []byte) *File {
 			l, _ := fold(sec, sub).([]any)
 			for _, c := range l {
 				if m, ok := c.(map[string]any); ok {
-					f.entries = append(f.entries, Entry{k, CertID(m), name, m, f.ReadOnly})
+					f.entries = append(f.entries, Entry{k, CertID(m), name, m, f.ReadOnly, &memo{}})
 				}
 			}
 			continue
@@ -102,7 +137,7 @@ func parse(name string, content []byte) *File {
 			if def == nil {
 				def = map[string]any{}
 			}
-			f.entries = append(f.entries, Entry{k, n, name, def, f.ReadOnly})
+			f.entries = append(f.entries, Entry{k, n, name, def, f.ReadOnly, &memo{}})
 		}
 	}
 	return f
@@ -125,8 +160,25 @@ func CertID(v map[string]any) string {
 	return hex.EncodeToString(s[:6])
 }
 
+const settle = 2 * time.Second
+
+type cached struct {
+	info os.FileInfo
+	read time.Time
+	file *File
+}
+
+func (c cached) unchanged(st os.FileInfo) bool {
+	return os.SameFile(c.info, st) && c.info.Size() == st.Size() && c.info.ModTime().Equal(st.ModTime()) && c.read.Sub(st.ModTime()) > settle
+}
+
 func Load(dir string) (Set, error) {
-	set := Set{}
+	set, _, err := load(dir, nil, true)
+	return set, err
+}
+
+func load(dir string, was map[string]cached, verify bool) (Set, map[string]cached, error) {
+	set, now := Set{}, map[string]cached{}
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -140,18 +192,26 @@ func Load(dir string) (Set, error) {
 		if err != nil || st.IsDir() {
 			return err
 		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
 		rel, err := filepath.Rel(dir, p)
 		if err != nil {
 			return err
 		}
-		set[rel] = parse(rel, b)
+		c, ok := was[rel]
+		if !ok || verify || !c.unchanged(st) {
+			at := time.Now()
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			if !ok || !bytes.Equal(c.file.Content, b) {
+				c.file = parse(rel, b)
+			}
+			c.info, c.read = st, at
+		}
+		set[rel], now[rel] = c.file, c
 		return nil
 	})
-	return set, err
+	return set, now, err
 }
 
 func (s Set) names() []string {
@@ -172,20 +232,32 @@ func (s Set) Entries(kind string) []Entry {
 			}
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Key() < out[j].Key() })
+	slices.SortStableFunc(out, func(a, b Entry) int { return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name)) })
 	return out
 }
 
 func (s Set) Get(kind, name string) (Entry, bool) {
-	for _, e := range s.Entries(kind) {
-		if e.Name == name {
-			return e, true
+	for _, n := range s.names() {
+		for _, e := range s[n].entries {
+			if (kind == "" || e.Kind == kind) && e.Name == name {
+				return e, true
+			}
 		}
 	}
 	return Entry{}, false
 }
 
+type applied struct {
+	base *File
+	key  string
+	out  *File
+}
+
 func (s Set) With(drafts map[string]store.Draft) (Set, error) {
+	return s.with(drafts, nil)
+}
+
+func (s Set) with(drafts map[string]store.Draft, done map[string]applied) (Set, error) {
 	byFile := map[string][]store.Draft{}
 	for _, d := range drafts {
 		byFile[d.File] = append(byFile[d.File], d)
@@ -196,6 +268,18 @@ func (s Set) With(drafts map[string]store.Draft) (Set, error) {
 	}
 	for name, ds := range byFile {
 		sort.Slice(ds, func(i, j int) bool { return ds[i].Kind+"/"+ds[i].Name < ds[j].Kind+"/"+ds[j].Name })
+		key := ""
+		if done != nil {
+			k, err := json.Marshal(ds)
+			if err != nil {
+				return nil, err
+			}
+			key = string(k)
+			if a, ok := done[name]; ok && a.base == s[name] && a.key == key {
+				out[name] = a.out
+				continue
+			}
+		}
 		var src []byte
 		root := yamledit.NewMap()
 		if f := s[name]; f != nil {
@@ -223,6 +307,9 @@ func (s Set) With(drafts map[string]store.Draft) (Set, error) {
 			return nil, errors.New("remove the {{, because Traefik would run it as a template")
 		}
 		out[name] = parse(name, b)
+		if done != nil {
+			done[name] = applied{s[name], key, out[name]}
+		}
 	}
 	return out, nil
 }

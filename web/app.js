@@ -186,10 +186,23 @@ const render = focus => {
   document.querySelectorAll('[data-nav]').forEach(a => a.dataset.nav === sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   document.querySelectorAll('[data-w]').forEach(x => { x.style.width = x.dataset.w + '%'; });
   frame();
+  if (sc) loadFull(sc);
   if ($('#try')) testAddress();
   if (S.view === 'overview') requestAnimationFrame(drawMap);
   if (focus) ($(focus) || $('#main h1'))?.focus();
   document.title = ($('#main h1')?.textContent || '') + ' | Traefik Manager';
+};
+let fetching = '';
+const loadFull = async sc => {
+  if (sc.kind !== 'middlewares' || sc.args.length < 2) return;
+  const [proto, name] = sc.args, it = find(proto, sc.kind, name), of = it?.kind + '/' + it?.name;
+  if (!it?.long || S.full?.of === of || fetching === of) return;
+  fetching = of;
+  try {
+    const whole = await api('GET', at(it.kind, it.name));
+    if (screenOf(S.view)?.args[1] === name) { S.full = { of, it: whole }; render('#main h1'); }
+  } catch (x) { if (S.D) toast(x.message); }
+  finally { fetching = ''; }
 };
 const refresh = () => {
   const d = form(); if (!$('#flow') || !d) return;
@@ -226,7 +239,7 @@ const nav = first => {
   const old = S.view;
   if (h === 'changes' && old !== 'changes') S.from = screenOf(old)?.list || old || 'overview';
   if (old && old !== h) {
-    S.applyError = null; S.sure = '';
+    S.applyError = null; S.sure = ''; S.full = null;
     if (pluginId(old)) S.plugin = S.pform = null;
     if (old === 'access' && h !== 'access') S.link = null;
     if (old === 'updates') S.updates = null;
@@ -261,7 +274,7 @@ const loadPlugin = async id => {
 
 const toGate = async (g = {}) => {
   clearTimeout(timer);
-  Object.assign(S, { D: null, view: '', forms: {}, people: null, settings: null, plugins: null, plugin: null, updates: null, pform: null, link: null, restart: null, gate: { step: 'password', ...g } });
+  Object.assign(S, { D: null, view: '', forms: {}, full: null, people: null, settings: null, plugins: null, plugin: null, updates: null, pform: null, link: null, restart: null, gate: { step: 'password', ...g } });
   stream?.end(); offline = false; noteHtml = ''; $('#toasts').innerHTML = ''; if ($('#pal').open) $('#pal').close();
   const mine = S.gate;
   render();

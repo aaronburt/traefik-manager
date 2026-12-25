@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	httpmuxer "github.com/traefik/traefik/v3/pkg/muxer/http"
 	tcpmuxer "github.com/traefik/traefik/v3/pkg/muxer/tcp"
@@ -103,7 +104,27 @@ func splitOr(s string) []string {
 	return append(out, s[from:])
 }
 
+var domains = struct {
+	sync.Mutex
+	of map[[2]string][]string
+}{of: map[[2]string][]string{}}
+
 func Domains(proto, rule string) []string {
+	key := [2]string{proto, rule}
+	domains.Lock()
+	defer domains.Unlock()
+	d, ok := domains.of[key]
+	if !ok {
+		if len(domains.of) >= 5000 {
+			clear(domains.of)
+		}
+		d = slices.Clip(readDomains(proto, rule))
+		domains.of[key] = d
+	}
+	return d
+}
+
+func readDomains(proto, rule string) []string {
 	var d []string
 	if proto == "tcp" {
 		d, _ = tcpmuxer.ParseHostSNI(rule)
