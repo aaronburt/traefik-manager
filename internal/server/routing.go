@@ -104,16 +104,18 @@ func (v view) items(p store.Person, kind string) []item {
 	return out
 }
 
-// outside names the routes that Traefik serves from somewhere other than the
-// files, such as Docker labels.
+// outside names the routes, services and middlewares that Traefik runs from
+// somewhere other than the files, such as Docker labels.
 func outside(live *traefik.State) []string {
 	var names []string
 	if live == nil {
 		return names
 	}
-	for _, kind := range []string{"http/routers", "tcp/routers", "udp/routers"} {
+	seen := map[string]bool{}
+	for _, kind := range traefik.ItemKinds {
 		for _, x := range live.Items[kind] {
-			if x.Provider != "file" && x.Provider != "internal" {
+			if x.Provider != "file" && x.Provider != "internal" && !seen[x.Name] {
+				seen[x.Name] = true
 				names = append(names, x.Name)
 			}
 		}
@@ -865,11 +867,11 @@ func (s *Server) notes(v view, p store.Person) []note {
 		}
 	}
 	if names := outside(live); len(names) > 0 {
-		title := fmt.Sprintf("%d routes are not in the config files", len(names))
+		title := fmt.Sprintf("%d entries are not in the config files", len(names))
 		if len(names) == 1 {
-			title = "1 route is not in the config files"
+			title = "1 entry is not in the config files"
 		}
-		out = append(out, note{Level: "warn", Title: title, Text: "Traefik serves " + strings.Join(names, ", ") + ", which the manager doesn't show. Turn that provider off in traefik.yml, or move the routes into the files.", Kind: "overview"})
+		out = append(out, note{Level: "warn", Title: title, Text: "Traefik runs " + strings.Join(names, ", ") + ", which the manager doesn't show. Turn that provider off, or move them into the files.", Kind: "overview"})
 	}
 	for _, x := range files.FileProblems(minor) {
 		why := x.Message + "."

@@ -34,8 +34,10 @@ the [latest release](https://github.com/aaronburt/traefik-manager/releases/lates
 1. Put your domain in `example/traefik/dynamic/manager.yml` and your email in
    `example/traefik/traefik.yml`.
 2. Make the dynamic folder belong to the user the manager runs as, 1000 by
-   default: `sudo chown -R 1000:1000 example/traefik/dynamic`. Set
-   `MANAGER_UID` and `MANAGER_GID` to use another one.
+   default: `sudo chown -R 1000:1000 example/traefik/dynamic`. If you set
+   `MANAGER_UID` and `MANAGER_GID` to use another user, also switch the `data`
+   volume in `example/compose.yml` to a bind mount owned by that user (or
+   `chown` it), because the named volume starts owned by `1000:1000`.
 3. Put `PUBLIC_URL=https://traefik.example.com` in a file named `.env` in
    `example/`, then run `docker compose up -d` there.
 4. `docker compose logs manager` shows a one-time link that creates the first

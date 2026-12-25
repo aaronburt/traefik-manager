@@ -450,3 +450,18 @@ func TestResetSignsOut(t *testing.T) {
 		t.Error("after resetting yourself:", a, b)
 	}
 }
+
+func TestOutsideIncludesServicesAndMiddlewares(t *testing.T) {
+	live := &traefik.State{Items: map[string][]traefik.Item{
+		"http/routers":     {{Name: "photos@docker", Provider: "docker"}, {Name: "app@file", Provider: "file"}, {Name: "api@internal", Provider: "internal"}},
+		"http/services":    {{Name: "photos@docker", Provider: "docker"}, {Name: "orphan-svc@docker", Provider: "docker"}},
+		"http/middlewares": {{Name: "auth@docker", Provider: "docker"}, {Name: "redirect@internal", Provider: "internal"}},
+		"tcp/services":     {{Name: "db@docker", Provider: "docker"}},
+		"udp/services":     {{Name: "dns@docker", Provider: "docker"}},
+	}}
+	got := outside(live)
+	want := []string{"auth@docker", "db@docker", "dns@docker", "orphan-svc@docker", "photos@docker"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}

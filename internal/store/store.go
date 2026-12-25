@@ -100,12 +100,12 @@ type Store struct {
 // Open reads or creates the data file in dir.
 func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("the manager can't write to %s: %w", dir, err)
 	}
 	s := &Store{path: filepath.Join(dir, "manager.json")}
 	var err error
 	if s.lock, err = os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0o600); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("the manager can't write to %s: %w", dir, err)
 	}
 	if err := lock(s.lock); err != nil {
 		return nil, fmt.Errorf("another manager is using %s; stop it first", dir)
