@@ -31,10 +31,10 @@ go run ./tools/since DIR_3.0 DIR_3.1 ... # one unpacked Traefik module per relea
 
 ## Releasing
 
-Add a section on top of `CHANGELOG.md`, headed by the version, such as
-`## 0.2.0`. Merging it into `main` runs CI, publishes both images, and creates
-the tag and the release with that section as its notes. If that fails, fix the
-cause and run Actions, Release, Run workflow.
+Every merge into `main` is a release. It runs CI, publishes both images as the
+next version and as `latest`, and creates the tag and the release, with the
+merged pull requests as its notes. The minor number goes up by one each time.
+For a new major version, change the number in `.github/major` in a pull request.
 
-A version such as `0.2.0-rc.1` is published as a pre-release, and leaves
-`latest` and `0.2` alone.
+If a release fails, run Actions, Release, Run workflow, or merge the fix, which
+releases both.
