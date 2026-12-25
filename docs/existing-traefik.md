@@ -57,6 +57,16 @@ With flags:
       - --providers.file.directory=/etc/traefik/dynamic
 ```
 
+With environment variables:
+
+```yaml
+    environment:
+      # Keep your own variables, and add:
+      TRAEFIK_ENTRYPOINTS_TRAEFIK_ADDRESS: "172.30.80.2:8080"
+      TRAEFIK_API_INSECURE: "true"
+      TRAEFIK_PROVIDERS_FILE_DIRECTORY: /etc/traefik/dynamic
+```
+
 - **Don't publish port 8080**, and don't shorten the address to `:8080`. The API
   has no password and returns the password hashes in your middlewares.
 - If you already use the **file provider** with `directory`, keep your folder.
@@ -112,6 +122,14 @@ networks:
 - **The folder.** Mount the whole folder, not single files. If Traefik sees it
   somewhere other than `/etc/traefik/dynamic`, set `TRAEFIK_DYNAMIC_DIR` to
   that path.
+- **The API address.** The manager looks for Traefik at `http://traefik:8080`.
+  If your Traefik service has another name, set `TRAEFIK_API_URL` to
+  `http://<service>:8080` (or `http://172.30.80.2:8080`).
+- **Another user.** The image creates `/data` owned by `1000:1000`, so the
+  named volume `traefik-manager-data` inherits that owner. If you change
+  `user:` to match another owner of `./traefik/dynamic`, switch
+  `traefik-manager-data:/data` to a bind mount owned by that user (or `chown`
+  the volume).
 
 Make the folder, and give it to the user the manager runs as:
 
@@ -160,7 +178,7 @@ password and add the code to an authenticator app.
 
 Then open **Notifications**. It names any broken file, which matters: after a
 restart, one bad file stops Traefik loading *every* file route. It also lists
-the routes that are not in the files yet.
+the entries that are not in the files yet.
 
 Your existing files now show in the manager. TOML files, files with Go
 templates (`{{`), and entries shared through YAML anchors are read-only.
@@ -250,17 +268,19 @@ To see everything Traefik still takes from Docker:
 
 ```sh
 docker compose exec traefik wget -qO- http://172.30.80.2:8080/api/http/routers
+docker compose exec traefik wget -qO- http://172.30.80.2:8080/api/http/services
 docker compose exec traefik wget -qO- http://172.30.80.2:8080/api/http/middlewares
 ```
 
-Look for names that end in `@docker`.
+Check `/api/tcp/...` and `/api/udp/...` too if you have TCP or UDP routes, and
+look for names that end in `@docker`.
 
 ### Turn the Docker provider off
 
-This is optional. Once Notifications no longer lists any routes outside the
-files, remove `providers.docker` (or the `--providers.docker` flags) and
-Traefik's Docker socket mount, then run `docker compose up -d` and
-`docker compose restart traefik`.
+This is optional. Once Notifications no longer lists any entries outside the
+files, remove `providers.docker` (or the `--providers.docker` flags or
+`TRAEFIK_PROVIDERS_DOCKER` variables) and Traefik's Docker socket mount, then
+run `docker compose up -d`.
 
 First search your files and static configuration for `@docker`. Anything that
 still points at a label stops working when the provider goes, and Notifications
@@ -288,8 +308,10 @@ http:
           - "sam:$apr1$H6uskkkW$IgXLP6ewTrSuBkTrqE8wj/" # password "test", make your own
 ```
 
-`htpasswd -n sam` or `openssl passwd -apr1` makes a password hash. A dashboard
-route that you already have through `api@internal` keeps working.
+`htpasswd -n sam` or `openssl passwd -apr1` makes a password hash. If your
+static configuration sets `api.dashboard: false` (or `--api.dashboard=false` or
+`TRAEFIK_API_DASHBOARD=false`), remove it so the dashboard is enabled. A
+dashboard route that you already have through `api@internal` keeps working.
 
 ## Ping and metrics
 
@@ -327,8 +349,33 @@ With `traefik.yml`, this lists your resolvers, even ones no route uses yet:
 ```
 
 To show why a certificate failed, Traefik has to write its log to a file at
-level `INFO` (`log.level` and `log.filePath`). Its log then no longer shows in
-`docker compose logs traefik`. Share the folder:
+level `INFO`. Its log then no longer shows in `docker compose logs traefik`.
+
+With `traefik.yml`:
+
+```yaml
+log:
+  level: INFO
+  filePath: /var/log/traefik/traefik.log
+```
+
+With flags:
+
+```yaml
+    command:
+      - --log.level=INFO
+      - --log.filepath=/var/log/traefik/traefik.log
+```
+
+With environment variables:
+
+```yaml
+    environment:
+      TRAEFIK_LOG_LEVEL: INFO
+      TRAEFIK_LOG_FILEPATH: /var/log/traefik/traefik.log
+```
+
+Share the folder:
 
 ```yaml
   traefik:
@@ -343,6 +390,9 @@ level `INFO` (`log.level` and `log.filePath`). Its log then no longer shows in
 volumes:
   traefik-logs:
 ```
+
+If Traefik runs as a non-root user, use a bind mount owned by that user instead
+of a named volume, because a new named volume is created owned by root.
 
 ### Restart Traefik from the page
 
@@ -411,8 +461,8 @@ Then turn it on under Settings, Plugins.
 
 | What you see | Why, and what to do |
 | --- | --- |
-| The manager keeps restarting, `can't write to /dynamic` | The folder belongs to someone else. Run the `chown` in step 2, or change `user:` |
-| "Traefik can't be reached" | Check the address in step 1, that both services are on `control`, and restart Traefik |
+| The manager keeps restarting, `can't write to /dynamic` or `can't write to /data` | The folder belongs to someone else. Run the `chown` in step 2; if you change `user:` from `1000:1000`, make sure `/data` belongs to that user too |
+| "Traefik can't be reached" | Check the address in step 1, that both services are on `control`, and restart Traefik. If your Traefik service isn't named `traefik`, set `TRAEFIK_API_URL` |
 | `404` at the manager's address | Traefik has not loaded `manager.yml`. Check the folder mount, the file provider and `entryPoints` |
 | `502` or `504` for a moved app | The `url` has the wrong name or port, or Traefik and the app share no network |
 | The healthcheck for Traefik fails | See [ping and metrics](#ping-and-metrics) |

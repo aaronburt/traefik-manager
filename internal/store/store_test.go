@@ -1,8 +1,10 @@
 package store
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -25,5 +27,23 @@ func TestEditorsBecomeViewers(t *testing.T) {
 	}
 	if d.IdleMinutes != 30 {
 		t.Error("lost the other settings")
+	}
+}
+
+func TestOpenUnwritableDir(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write to read-only directories")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	_, err := Open(dir)
+	if err == nil {
+		t.Fatal("expected an error for an unwritable directory")
+	}
+	if !errors.Is(err, os.ErrPermission) || !strings.Contains(err.Error(), "can't write to "+dir) {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
