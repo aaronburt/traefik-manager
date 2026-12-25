@@ -1,0 +1,90 @@
+name: Edge
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - id: tip
+        name: Move edge only for the newest commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [ "$head" = "$GITHUB_SHA" ]; then echo "edge=true"; else echo "edge=false"; fi >> "$GITHUB_OUTPUT"
+
+      - id: manager
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        env:
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
+        with:
+          images: ghcr.io/${{ github.repository }}
+          flavor: latest=false
+          tags: &tags |
+            type=sha,priority=900
+            type=raw,value=edge,enable=${{ steps.tip.outputs.edge }}
+          labels: &manager |
+            org.opencontainers.image.title=Traefik Manager
+            org.opencontainers.image.description=A control panel for Traefik v3
+          annotations: *manager
+      - name: Publish the manager
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          build-args: VERSION=${{ steps.manager.outputs.version }}
+          tags: ${{ steps.manager.outputs.tags }}
+          labels: ${{ steps.manager.outputs.labels }}
+          annotations: ${{ steps.manager.outputs.annotations }}
+          provenance: mode=max
+          sbom: true
+          push: true
+
+      - id: oauth
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        env:
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
+        with:
+          images: ghcr.io/${{ github.repository }}-oauth
+          tags: *tags
+          labels: &oauth |
+            org.opencontainers.image.title=OAuth sign-in for Traefik Manager
+            org.opencontainers.image.description=The single sign-on plugin for Traefik Manager
+          annotations: *oauth
+      - name: Publish the OAuth plugin
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: oauth
+          platforms: linux/amd64,linux/arm64
+          build-args: VERSION=${{ steps.oauth.outputs.version }}
+          tags: ${{ steps.oauth.outputs.tags }}
+          labels: ${{ steps.oauth.outputs.labels }}
+          annotations: ${{ steps.oauth.outputs.annotations }}
+          provenance: mode=max
+          sbom: true
+          push: true

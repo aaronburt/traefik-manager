@@ -75,6 +75,8 @@ docker compose pull && docker compose up -d
 | `0.1` | Fixes only. The example uses this |
 | `0.1.0` | Nothing. It stays on that version |
 | `latest` | Every release, also ones that need changes from you |
+| `edge` | Every merge to `main`, before it is released. For trying changes |
+| `sha-1a2b3c4` | Nothing. The build of that one commit |
 
 Until 1.0, a new middle number, such as 0.2, may need changes from you. The
 release notes say which. Use the same tag for the manager and its OAuth plugin:
