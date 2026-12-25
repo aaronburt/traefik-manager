@@ -177,7 +177,7 @@ const frame = () => {
   keepBar();
 };
 const render = focus => {
-  if (S.gate) { $('#root').innerHTML = gate(); document.title = 'Sign in | Traefik Manager'; $(focus || 'h1')?.focus(); return; }
+  if (S.gate) { $('#root').innerHTML = gate(); document.title = (S.gate.step === 'offline' ? 'Not loaded' : 'Sign in') + ' | Traefik Manager'; $(focus || 'h1')?.focus(); return; }
   if (!$('#app')) { $('#root').innerHTML = shell(); noteHtml = ''; }
   const sc = screenOf(S.view);
   const plug = pluginId(S.view);
@@ -291,6 +291,7 @@ const active = () => {
 };
 for (const type of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(type, active, { capture: true, passive: true });
 const enter = async () => { await load(); told = 0; running = S.D.version; S.gate = null; $('#root').innerHTML = ''; S.view = ''; nav(true); $('#main h1')?.focus(); active(); poll(); };
+const notLoaded = x => x.status === 401 ? toGate() : toGate({ step: 'offline', error: x.message });
 const gateErr = field => x => { $('#gerr').innerHTML = gerr(x.message); $(field)?.focus(); };
 
 const payload = (kind, d) => {
@@ -493,6 +494,7 @@ const ACT = {
   }),
   out: () => run(null, async () => { stream?.end(); await api('POST', '/api/sign-out'); history.replaceState(null, '', '#overview'); toGate(); }),
   gate: () => toGate(),
+  retry: b => run(b, () => { b.textContent = 'Loading'; return enter(); }, notLoaded),
   copykey: async t => {
     try { await navigator.clipboard.writeText(S.gate.secret); t.textContent = 'Copied'; say('Setup key copied'); }
     catch { getSelection().selectAllChildren($('#skey')); say('Setup key selected. Copy it from the page.'); }
@@ -522,11 +524,11 @@ const SUBMIT = {
     if (!user || !password) return gateErr(user ? '#pass' : '#user')({ message: 'Enter your username and password.' });
     run(b, async () => { const r = await api('POST', '/api/sign-in', { user, password }); Object.assign(S.gate, { step: 'code', token: r.token, error: '' }); render('#code'); }, gateErr('#pass'));
   },
-  codef: b => { if (!badCode()) run(b, async () => { await api('POST', '/api/sign-in/code', { token: S.gate.token, code: code() }); await enter(); }, x => /password again/.test(x.message) ? toGate({ error: x.message }) : gateErr('#code')(x)); },
+  codef: b => { if (!badCode()) run(b, async () => { await api('POST', '/api/sign-in/code', { token: S.gate.token, code: code() }); await enter().catch(notLoaded); }, x => /password again/.test(x.message) ? toGate({ error: x.message }) : gateErr('#code')(x)); },
   setup: b => {
     const password = $('#np').value;
     if ([...password].length < 12) return gateErr('#np')({ message: 'Use a password of at least 12 characters.' });
-    if (!badCode()) run(b, async () => { await api('POST', '/api/setup/finish', { token: S.gate.token, name: $('#sname')?.value, email: $('#semail')?.value, password, code: code() }); await enter(); }, gateErr('#code'));
+    if (!badCode()) run(b, async () => { await api('POST', '/api/setup/finish', { token: S.gate.token, name: $('#sname')?.value, email: $('#semail')?.value, password, code: code() }); await enter().catch(notLoaded); }, gateErr('#code'));
   },
   plugf: b => {
     const id = S.plugin.plugin.id, o = S.pform, missing = o.on && S.plugin.fields.find(f => f.required && !o.settings[f.key].trim());
@@ -626,4 +628,4 @@ const failedSSO = location.hash.match(/^#sign-in-failed-(\w+)$/);
 if (failedSSO) history.replaceState(null, '', '#overview');
 if (location.hash.startsWith('#setup-')) startSetup(location.hash.slice(7));
 else if (failedSSO) toGate({ error: ssoFailed(failedSSO[1]) });
-else enter().catch(x => x.status === 401 ? toGate() : toGate({ error: x.message }));
+else enter().catch(notLoaded);
