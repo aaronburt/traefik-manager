@@ -40,6 +40,14 @@ type Plugin struct {
 	Settings map[string]string `json:"settings,omitempty"`
 }
 
+type Webhook struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Format string `json:"format"`
+	URL    string `json:"url"`
+	Token  string `json:"token,omitempty"`
+}
+
 type Draft struct {
 	Kind  string         `json:"kind"`
 	Name  string         `json:"name"`
@@ -67,6 +75,7 @@ type Data struct {
 	Plugins     map[string]Plugin  `json:"plugins,omitempty"`
 	Drafts      map[string]Draft   `json:"drafts"`
 	Applied     *Applied           `json:"applied,omitempty"`
+	Webhooks    []Webhook          `json:"webhooks,omitempty"`
 }
 
 func (d *Data) DropSessions(person, keep string) {

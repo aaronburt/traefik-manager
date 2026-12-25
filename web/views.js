@@ -2,7 +2,7 @@ import { TYPES, MATCH, STRATEGIES, get, bare, yaml, rule, showAddr, routeForm, r
 
 export const S = {
   D: null, view: '', from: '', forms: {}, f: { q: '', st: '', sort: 'name', dir: 1, per: '1' }, setup: null, bar: -1,
-  gate: null, people: null, settings: null, plugins: null, plugin: null, updates: null, link: null, restart: null, sure: '',
+  gate: null, people: null, hooks: null, settings: null, plugins: null, plugin: null, updates: null, link: null, restart: null, sure: '',
   prefs: { zoom: '90', contrast: '', motion: '' },
 };
 
@@ -48,7 +48,7 @@ const input = (i, f, v, err, more = '') => `<input id="${i}" data-f="${f}" value
 const check = (i, f, v, label) => `<label class="chk"><input type="checkbox" id="${i}" data-f="${f}"${v ? ' checked' : ''}><b>${label}</b></label>`;
 const table = (caption, cols, rows, cls = []) => `<table role="table"><caption class="vh">${caption}</caption><thead role="rowgroup"><tr role="row">${cols.map(c => `<th role="columnheader" scope="col"${c.sort ? ` aria-sort="${c.sort}"` : ''}>${c.h || c}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.map((r, n) => `<tr role="row"${cls[n] ? ` class="${cls[n]}"` : ''}>${r.map((c, i) => i ? `<td role="cell"${i === r.length - 1 && cols[i].act ? ' class="act"' : ` data-l="${e(cols[i].l || cols[i])}"`}>${c}</td>` : `<th role="rowheader" scope="row">${c}</th>`).join('')}</tr>`).join('')}</tbody></table>`;
 const act = { act: 1, h: '<span class="vh">Actions</span>' };
-const PAGE = { 'request-counts': 'Turn on request counts', overview: 'Overview', routes: 'Routes', services: 'Services', middlewares: 'Middlewares', certificates: 'Certificates', preferences: 'Settings', access: 'People and sign-in', plugins: 'Plugins', updates: 'Updates', restart: 'Restart Traefik' };
+const PAGE = { 'request-counts': 'Turn on request counts', overview: 'Overview', routes: 'Routes', services: 'Services', middlewares: 'Middlewares', certificates: 'Certificates', preferences: 'Settings', access: 'People and sign-in', alerts: 'Alerts', plugins: 'Plugins', updates: 'Updates', restart: 'Restart Traefik' };
 const crumbs = (trail, here) => `<nav class="crumbs" aria-label="Breadcrumb"><ol>${trail.map(h => `<li><a href="#${h}">${PAGE[h]}</a>${ic('chev')}</li>`).join('')}<li aria-current="page">${e(here)}</li></ol></nav>`;
 const head = (t, p, b = '') => `<div class="head"><div><h1 tabindex="-1">${e(t)}</h1>${p ? `<p class="soft">${e(p)}</p>` : ''}</div>${b ? `<div class="row acts">${b}</div>` : ''}</div>`;
 const add = (h, t) => isAdmin() ? `<a class="btn go" href="#${h}">${ic('plus')}${t}</a>` : '';
@@ -322,6 +322,10 @@ const tlsBody = d => `<form id="form" class="form" novalidate>${d.isNew ? fld('n
 const ROLES = { viewer: 'Viewer: can only look', admin: 'Admin: can do everything' };
 const personBody = d => `<form id="form" class="form" novalidate>${fld('name', 'Name', input('name', 'name', d.name, d.err.name), '', d.err.name)}${fld('email', 'Email', input('email', 'email', d.email, d.err.email, 'type="email"'), '', d.err.email)}${fld('role', 'Role', `<select id="role" data-f="role">${opt(ROLES, d.role)}</select>`)}${buttons('Add person')}</form>`;
 
+const FORMATS = { discord: 'Discord', ntfy: 'ntfy', json: 'Other (JSON)' };
+const HOOK_URL = { discord: ['Webhook URL', 'https://discord.com/api/webhooks/…'], ntfy: ['Topic address', 'https://ntfy.sh/your-topic'], json: ['Webhook URL', 'https://example.com/hook'] };
+const hookBody = d => `<form id="form" class="form" novalidate>${fld('format', 'Type', `<select id="format" data-f="format" data-r>${opt(FORMATS, d.format)}</select>`)}${fld('url', HOOK_URL[d.format][0], input('url', 'url', d.url, 0, `type="url" placeholder="${HOOK_URL[d.format][1]}"`))}${d.format === 'discord' ? '' : fld('token', 'Access token (optional)', `<input id="token" data-f="token" type="password" autocomplete="off" value="${e(d.token)}">`)}${fld('name', 'Name (optional)', input('name', 'name', d.name))}${buttons('Add webhook')}</form>`;
+
 const readOnly = (it, extra = '') => {
   const why = it.readOnly || '';
   const body = `<div class="changes">${why ? noteBox('', `<p>${e(why)}</p>`) : ''}${factList(facts(it.kind, it.definition, it.addresses, resolver, isAdmin()))}${isAdmin() ? `<details><summary>Show as YAML</summary><pre class="rule">${e(it.yaml)}</pre></details>` : ''}</div>`;
@@ -345,12 +349,13 @@ export const SCREENS = [
   { re: /^replace-certificate\/(.+)$/, list: 'certificates', kind: 'certificates', admin: 1, make: n => { const c = S.D.certificates.find(c => c.id === n && !c.readOnly); return c && { id: n, domains: c.domains, err: {} }; }, title: () => 'Replace certificate', body: certBody },
   { re: /^new-tls-rules$/, list: 'certificates', kind: 'options', admin: 1, make: () => ({ isNew: true, name: '', min: 'VersionTLS12', sni: false, extra: '', err: {} }), title: () => 'Add TLS rules', body: tlsBody },
   { re: /^tls-rules\/(.+)$/, list: 'certificates', kind: 'options', admin: 1, make: n => { const o = tlsRules().find(o => o.name === n && !o.readOnly); return o && { ...tlsForm(n, o.definition), unset: o.unset }; }, title: d => `Edit ${d.id} TLS rules`, body: tlsBody },
+  { re: /^new-webhook$/, list: 'alerts', admin: 1, make: () => ({ isNew: true, name: '', format: 'discord', url: '', token: '', err: {} }), title: () => 'Add webhook', body: hookBody },
   { re: /^new-person$/, list: 'access', admin: 1, make: () => ({ isNew: true, name: '', email: '', role: 'viewer', err: {} }), title: () => 'Add person', body: personBody },
 ];
 export const screenOf = v => { for (const c of SCREENS) { const m = (v || '').match(c.re); if (m) return { ...c, args: m.slice(1).map(x => { try { return decodeURIComponent(x); } catch { return x; } }) }; } return null; };
 export const form = () => S.forms[S.view];
 export const screen = c => {
-  const trail = c.list === 'access' ? ['preferences', 'access'] : [c.list];
+  const trail = ['access', 'alerts'].includes(c.list) ? ['preferences', c.list] : [c.list];
   const allowed = !(c.admin && !isAdmin()), d = allowed && (S.forms[S.view] ||= c.make(...c.args));
   if (!d) { delete S.forms[S.view]; return crumbs(trail, 'Not found') + head('Not found', allowed ? 'It may have been deleted or renamed.' : 'Your role does not allow this.'); }
   if (d.loading) { delete S.forms[S.view]; return crumbs(trail, bare(d.loading.name)) + head(bare(d.loading.name)) + '<p class="soft" role="status">Loading</p>'; }
@@ -361,7 +366,7 @@ export const screen = c => {
 };
 export const asRoute = it => { const d = routeForm(it); return { ...d, svc: svcOf(it), mw: mwOf(it), id: it.name }; };
 
-const inSettings = (cur, body) => `<div class="head"><div><h1 tabindex="-1">Settings</h1></div></div><nav class="sub" aria-label="Settings">${[['preferences', 'Display', 'eye'], ...(isAdmin() ? [['access', 'People and sign-in', 'ppl'], ['plugins', 'Plugins', 'plug'], ...(S.D.canUpdate ? [['updates', 'Updates', 'up']] : []), ['restart', 'Restart Traefik', 'wait']] : [])].map(([h, t, n]) => `<a href="#${h}"${h === cur ? ' aria-current="page"' : ''}>${ic(n)}<span>${t}</span></a>`).join('')}</nav>${body}`;
+const inSettings = (cur, body) => `<div class="head"><div><h1 tabindex="-1">Settings</h1></div></div><nav class="sub" aria-label="Settings">${[['preferences', 'Display', 'eye'], ...(isAdmin() ? [['access', 'People and sign-in', 'ppl'], ['alerts', 'Alerts', 'belli'], ['plugins', 'Plugins', 'plug'], ...(S.D.canUpdate ? [['updates', 'Updates', 'up']] : []), ['restart', 'Restart Traefik', 'wait']] : [])].map(([h, t, n]) => `<a href="#${h}"${h === cur ? ' aria-current="page"' : ''}>${ic(n)}<span>${t}</span></a>`).join('')}</nav>${body}`;
 V.preferences = () => inSettings('preferences', `<div class="prefs"><fieldset><legend><h2>Zoom</h2></legend><div class="zoom">${['80', '90', '100', '115', '130'].map(v => `<label><input type="radio" name="zoom" id="zoom-${v}" value="${v}"${S.prefs.zoom === v ? ' checked' : ''}><span>${v}%${v === '90' ? ' <small>Default</small>' : ''}</span></label>`).join('')}</div></fieldset><fieldset><legend><h2>Comfort</h2></legend><label class="chk"><input type="checkbox" id="contrast"${S.prefs.contrast ? ' checked' : ''}><b>Stronger contrast</b></label><label class="chk"><input type="checkbox" id="motion"${S.prefs.motion ? ' checked' : ''}><b>Less motion</b></label></fieldset><p class="soft">${e(S.D.version)} · <a href="${e(S.D.source)}" target="_blank" rel="noopener">Source code</a> · AGPL-3.0</p></div>`);
 const ago = t => {
   if (!t) return 'Never';
@@ -382,6 +387,18 @@ V.access = () => {
       p.ready ? 'Password and TOTP' : '<span class="soft">Not set up yet</span>', ago(p.lastActive),
       `<button data-a="reset" data-id="${e(p.id)}" aria-label="New setup link for ${e(p.name)}">New link</button>${me ? '' : ` <button data-a="delperson" data-id="${e(p.id)}" aria-label="${S.sure === p.id ? 'Confirm: remove' : 'Remove'} ${e(p.name)}">${S.sure === p.id ? 'Confirm' : 'Remove'}</button>`}`]; })) +
     `<section class="gap stackv narrow"><h2>Sign-in rules</h2>${fld('idle', 'Sign out after no activity for', `<select id="idle">${opt(Object.fromEntries([...new Set([15, 30, 240, C.idleMinutes])].sort((a, b) => a - b).map(n => [n, minutes(n)])), C.idleMinutes)}</select>`)}</section>`);
+};
+const since = t => {
+  const m = Math.round((Date.now() - new Date(t)) / 6e4), f = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+  return m < 1 ? 'just now' : m < 60 ? f.format(-m, 'minute') : m < 1440 ? f.format(-Math.round(m / 60), 'hour') : f.format(-Math.round(m / 1440), 'day');
+};
+const lastSent = h => !h.sent ? '<span class="soft">Nothing sent since the last restart</span>' : h.error ? `${st(['bad', 'Failed ' + since(h.sent)])}<span class="hint blk any">${e(h.error)}</span>` : st(['ok', 'Sent ' + since(h.sent)]);
+V.alerts = () => {
+  if (!isAdmin()) return adminOnly('alerts', 'see this');
+  const l = S.hooks, top = `<div class="bar"><h2>Webhooks</h2><a class="btn go end" href="#new-webhook">${ic('plus')}Add webhook</a></div><p class="soft gap-b">Sent when a certificate is about to expire or fails to renew, a route or server goes down, or Traefik can't be reached, and again when it's fixed.</p>`;
+  if (!l) return inSettings('alerts', top + '<p class="soft" role="status">Loading</p>');
+  return inSettings('alerts', top + (l.length ? table('Webhooks', ['Name', 'Type', 'Address', 'Last message', act], l.map(h => [`<b class="any">${e(h.name)}</b>`, FORMATS[h.format], `<span class="mono any">${e(h.address)}</span>`, lastSent(h),
+    `<button data-a="testhook" data-id="${e(h.id)}" aria-label="Send a test to ${e(h.name)}">Send test</button> <button data-a="delhook" data-id="${e(h.id)}" aria-label="${S.sure === h.id ? 'Confirm: remove' : 'Remove'} ${e(h.name)}">${S.sure === h.id ? 'Confirm' : 'Remove'}</button>`])) : '<div class="empty"><h2>No webhooks yet</h2></div>'));
 };
 export const pluginId = v => v?.match(/^plugin\/([a-z0-9-]+)$/)?.[1];
 const plugState = p => p.reachable ? p.on ? ['ok', 'On'] : ['off', 'Off'] : ['bad', 'Not reachable'];
