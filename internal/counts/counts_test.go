@@ -87,6 +87,9 @@ func TestErrorsAndTiming(t *testing.T) {
 	ok, bad, sum, count = ok+3, bad+1, sum+0.2, count+4
 	r.Collect(context.Background(), true)
 	v := r.View()
+	if v.Failed["shop"] != [5]int{1, 1, 1, 1, 1} {
+		t.Fatal(v.Failed)
+	}
 	if v.Millis[0] != 50 || v.Errors[0] <= 0 || v.Errors[0] >= 0.5 {
 		t.Fatal(v.Millis, v.Errors)
 	}

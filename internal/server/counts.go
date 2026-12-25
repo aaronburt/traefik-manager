@@ -55,7 +55,7 @@ func (s *Server) Count(ctx context.Context) {
 }
 
 func (s *Server) countState() countState {
-	out := countState{State: "off", View: counts.View{Routes: map[string][5]int{}}}
+	out := countState{State: "off", View: counts.View{Routes: map[string][5]int{}, Failed: map[string][5]int{}}}
 	if s.Counts == nil {
 		return out
 	}

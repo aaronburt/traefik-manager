@@ -681,7 +681,9 @@ document.addEventListener('change', ev => {
 });
 const pickBar = i => {
   const bars = [...document.querySelectorAll('#chart i')];
-  S.bar = Math.max(0, Math.min(bars.length - 1, i));
+  const k = Math.max(0, Math.min(bars.length - 1, i));
+  if (!bars[k] || bars[k].hasAttribute('data-off')) return;
+  S.bar = k;
   bars.forEach((b, k) => b.classList.toggle('on', k === S.bar));
   $('#read').textContent = bars[S.bar].dataset.t;
 };
@@ -694,7 +696,7 @@ document.addEventListener('keydown', ev => {
   if (ev.target.id !== 'chart' || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) return;
   ev.preventDefault();
   const n = document.querySelectorAll('#chart i').length, at = S.bar < 0 ? n : S.bar;
-  pickBar(ev.key === 'Home' ? 0 : ev.key === 'End' ? n - 1 : at + (ev.key === 'ArrowLeft' ? -1 : 1));
+  pickBar(ev.key === 'Home' ? [...document.querySelectorAll('#chart i')].findIndex(b => !b.hasAttribute('data-off')) : ev.key === 'End' ? n - 1 : at + (ev.key === 'ArrowLeft' ? -1 : 1));
 });
 document.addEventListener('mouseover', ev => trace(ev.target));
 document.addEventListener('focusin', ev => trace(ev.target));

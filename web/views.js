@@ -106,22 +106,26 @@ export const redirects = () => S.D.overview.entryPoints.flatMap(p => { const to 
 
 const RANK = { bad: 0, warn: 1, wait: 2, ok: 3 };
 const dayHits = r => counting() ? hitsOf(r, 1) : null;
-const brief = n => n < 10000 ? num(n) : n < 1e6 ? Math.round(n / 1000) + 'k' : (n / 1e6).toFixed(1) + 'M';
 export const trafficOrder = () => all('routers', S.D.live).sort((a, b) => RANK[a.status.level] - RANK[b.status.level] || (protoOf(a) !== 'http') - (protoOf(b) !== 'http') || (dayHits(b) || 0) - (dayHits(a) || 0));
 export const trafficShare = () => { const l = all('routers', S.D.live), top = Math.max(1, ...l.map(r => dayHits(r) || 0)); return new Map(counting() ? l.map(r => [routeKey(r), 1.5 + 6 * Math.sqrt((dayHits(r) || 0) / top)]) : []); };
 const through = r => `<span class="vh">Middlewares: </span>${mwOf(r).map(e).join(', ')}`;
 
 const BARS = [['5 minutes', 1 / 12], ['hour', 1], ['3 hours', 3], ['6 hours', 6], ['day', 24]];
 const agoText = h => h === 0 ? 'now' : h < 1 ? `${Math.round(h * 60)} minutes ago` : h < 48 ? `${many(Math.round(h), 'hour')} ago` : `${Math.round(h / 24)} days ago`;
-const nice = v => { const b = 10 ** Math.floor(Math.log10(v)); return [1, 2, 2.5, 5, 10].map(k => k * b).find(x => x >= v); };
+const nice = v => { const b = 10 ** Math.floor(Math.log10(v)); return [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map(k => k * b).find(x => x >= v); };
 const barText = (n, ago, each) => n < 0 ? `${cap(agoText(ago))}: not counted yet` : `${ago === 0 ? 'Latest ' + each : cap(agoText(ago))}: ${num(n)} ${n === 1 ? 'request' : 'requests'}`;
 const share = x => x ? x < .001 ? '<0.1%' : (x * 100).toFixed(1) + '%' : '0%';
 const chart = i => {
   const list = S.D.counts.series[i], [each, hours] = BARS[i], top = nice(Math.max(4, ...list)), at = S.bar;
   const texts = list.map((n, k) => barText(n, (list.length - 1 - k) * hours, each));
   return `<p id="read" class="soft" aria-live="polite">${e(texts[at] ?? 'Requests per ' + each)}</p>
- <div id="chart" tabindex="0" role="application" aria-label="Requests per ${each}. Use left and right arrows to read each bar."><span class="ymax" aria-hidden="true">${brief(top)}</span><div class="bars">${list.map((n, k) => `<i${k === at ? ' class="on"' : ''} data-t="${e(texts[k])}"><b data-h="${n > 0 ? Math.max(2, n / top * 100) : 0}"></b></i>`).join('')}</div></div>
+ <div id="chart" tabindex="0" role="application" aria-label="Requests per ${each}. Use left and right arrows to read each bar."><span class="ymax" aria-hidden="true">${num(top)}</span><div class="bars">${list.map((n, k) => `<i${k === at ? ' class="on"' : ''}${n < 0 ? ' data-off' : ''} data-t="${e(texts[k])}"><b data-h="${n > 0 ? Math.max(2, n / top * 100) : 0}"></b></i>`).join('')}</div></div>
  <div class="axis" aria-hidden="true"><span>${agoText(list.length * hours)}</span><span>now</span></div>`;
+};
+const failures = (rows, i) => {
+  const list = rows.map(([r, n]) => [r, S.D.counts.failed[r.name]?.[i] ?? 0, n]).filter(x => x[1]).sort((a, b) => b[1] - a[1]), most = list[0]?.[1];
+  if (!list.length) return S.D.counts.errors[i] ? '<h2>Server errors by route</h2><p class="soft">Not recorded by route for these errors.</p>' : '';
+  return `<h2>Server errors by route</h2><ol class="top failed">${list.map(([r, bad, n]) => `<li><a href="#${id('route', r)}"><span>${e(bare(r.name))}</span><span>${num(bad)}<span class="vh"> server errors,</span> <span class="soft">(${share(bad / n)})</span></span><i aria-hidden="true"><b data-w="${Math.max(1, bad / most * 100)}"></b></i></a></li>`).join('')}</ol>`;
 };
 const metrics = (routes, eps) => {
   const bad = routes.filter(r => r.status.level === 'bad' || r.status.level === 'warn');
@@ -135,7 +139,8 @@ const metrics = (routes, eps) => {
  <dl class="figs"><div class="big"><dt>Requests</dt><dd>${num(total)}</dd></div><div><dt>Server errors</dt><dd>${share(c.errors[i])}</dd></div><div><dt>Average response</dt><dd>${c.ms[i] < 0 ? 'No data' : num(c.ms[i]) + ' ms'}</dd></div></dl>
  ${short(i) ? `<p class="hint">Counting began ${began()} ago.</p>` : ''}
  ${chart(i)}
- ${rows.length ? `<h2>Busiest routes</h2><ol class="top">${rows.map(([r, n]) => `<li><a href="#${isAdmin() ? 'visitors/' + encodeURIComponent(r.name) : id('route', r)}"><span>${e(bare(r.name))}</span><span>${brief(n)}<span class="vh"> requests</span></span><i aria-hidden="true"><b data-w="${n ? Math.max(1, n / most * 100) : 0}"></b></i></a></li>`).join('')}</ol>` : ''}
+ ${failures(rows, i)}
+ ${rows.length ? `<h2>Busiest routes</h2><ol class="top">${rows.map(([r, n]) => `<li><a href="#${isAdmin() ? 'visitors/' + encodeURIComponent(r.name) : id('route', r)}"><span>${e(bare(r.name))}</span><span>${num(n)}<span class="vh"> requests</span></span><i aria-hidden="true"><b data-w="${n ? Math.max(1, n / most * 100) : 0}"></b></i></a></li>`).join('')}</ol>` : ''}
  ${points}</div>`;
 };
 
@@ -146,7 +151,7 @@ V.overview = () => {
   if (!routes.length) return h + `<div class="empty"><h2>No routes yet</h2>${add('new-route', 'Add route')}</div>`;
   const node = r => {
     const k = e(routeKey(r)), [c, t] = stOf(r), n = dayHits(r);
-    return `<li><a class="node s-${c}" data-n="r-${k}" data-route="${k}" href="#${id('route', r)}"><span class="what"><b>${e(bare(r.name))}</b><small${r.addresses || !get(r.definition, 'rule') ? '' : ' class="mono"'}>${e(shown(r))}</small>${mwOf(r).length ? `<small class="inmw">${through(r)}</small>` : ''}${c === 'ok' ? `<span class="vh">${e(t)}. Goes to ${e(svcOf(r))}.</span>` : `${st(stOf(r))}<span class="vh">. Goes to ${e(svcOf(r))}.</span>`}</span>${n == null ? '' : `<span class="rate">${brief(n)}<span class="vh"> requests in the last 24 hours</span></span>`}</a></li>`;
+    return `<li><a class="node s-${c}" data-n="r-${k}" data-route="${k}" href="#${id('route', r)}"><span class="what"><b>${e(bare(r.name))}</b><small${r.addresses || !get(r.definition, 'rule') ? '' : ' class="mono"'}>${e(shown(r))}</small>${mwOf(r).length ? `<small class="inmw">${through(r)}</small>` : ''}${c === 'ok' ? `<span class="vh">${e(t)}. Goes to ${e(svcOf(r))}.</span>` : `${st(stOf(r))}<span class="vh">. Goes to ${e(svcOf(r))}.</span>`}</span>${n == null ? '' : `<span class="rate">${num(n)}<span class="vh"> requests in the last 24 hours</span></span>`}</a></li>`;
   };
   const chain = r => {
     const k = e(routeKey(r)), mw = mwOf(r);
