@@ -24,38 +24,6 @@ import (
 	"github.com/aaronburt/traefik-manager/internal/yamledit"
 )
 
-const hidden = "(hidden)"
-
-// redact hides credentials from viewers.
-func redact(role string, v map[string]any) map[string]any {
-	if v == nil || rank[role] >= rank[store.Admin] {
-		return v
-	}
-	return hide(v, "").(map[string]any)
-}
-
-func hide(v any, key string) any {
-	switch strings.ToLower(key) {
-	case "users", "password", "customrequestheaders", "customresponseheaders", "keyfile", "plugin", "snippet", "key":
-		return hidden
-	}
-	switch x := v.(type) {
-	case map[string]any:
-		out := map[string]any{}
-		for k, c := range x {
-			out[k] = hide(c, k)
-		}
-		return out
-	case []any:
-		out := make([]any, len(x))
-		for i, c := range x {
-			out[i] = hide(c, "")
-		}
-		return out
-	}
-	return v
-}
-
 type status struct {
 	Level   string   `json:"level"` // ok, warn, bad or wait
 	Text    string   `json:"text"`
@@ -103,13 +71,15 @@ func (v view) items(p store.Person, kind string) []item {
 	out := []item{}
 	proto, what, _ := strings.Cut(kind, "/")
 	finish := func(it item) {
-		it.Def = redact(p.Role, it.Def)
-		it.YAML = config.YAML(it.Def)
 		if it.UsedBy == nil {
 			it.UsedBy = []string{}
 		}
 		if rule, ok := it.Def["rule"].(string); ok && what == "routers" {
 			it.Rule = traefik.ParseRule(proto, rule)
+		}
+		it.Def, it.YAML = shown(p, kind, it.Def)
+		if !full(p) { // Traefik's reasons can quote the settings
+			it.Status.Details, it.Servers = nil, places(it.Servers)
 		}
 		out = append(out, it)
 	}
@@ -439,8 +409,8 @@ func (s *Server) pending(p store.Person) (pending, error) {
 				x.Certificate = &i
 			}
 		}
-		x.Before, x.After = redact(p.Role, c.Before), redact(p.Role, c.After)
-		x.BeforeYAML, x.AfterYAML = config.YAML(x.Before), config.YAML(x.After)
+		x.Before, x.BeforeYAML = shown(p, c.Kind, c.Before)
+		x.After, x.AfterYAML = shown(p, c.Kind, c.After)
 		if proto, what, _ := strings.Cut(c.Kind, "/"); what == "routers" && proto != "udp" {
 			parse := func(v map[string]any) []traefik.Address {
 				r, _ := v["rule"].(string)
@@ -503,7 +473,7 @@ func (s *Server) undo(w http.ResponseWriter, r *http.Request, _ store.Person) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) testAddress(w http.ResponseWriter, r *http.Request, _ store.Person) {
+func (s *Server) testAddress(w http.ResponseWriter, r *http.Request, p store.Person) {
 	var in struct {
 		URL string
 		// An edit that isn't saved yet, to test it as well.
@@ -546,6 +516,11 @@ func (s *Server) testAddress(w http.ResponseWriter, r *http.Request, _ store.Per
 	hits := traefik.Match(u, cs)
 	if hits == nil {
 		hits = []traefik.Candidate{}
+	}
+	if !full(p) {
+		for i := range hits {
+			hits[i].Rule = outlineRule("http", hits[i].Rule)
+		}
 	}
 	reply(w, 200, map[string]any{"matches": hits})
 }
@@ -605,7 +580,19 @@ func sameNames(a, b []string) bool {
 	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
 }
 
-func (s *Server) certs(v view) []cert {
+// certs lists the certificates. Why one failed is for admins, because it can
+// hold what a DNS provider or a file said.
+func (s *Server) certs(v view, p store.Person) []cert {
+	out := s.allCerts(v)
+	for i := range out {
+		if out[i].Error != "" && !full(p) {
+			out[i].Error = askAdmin
+		}
+	}
+	return out
+}
+
+func (s *Server) allCerts(v view) []cert {
 	draft, drafts, live := v.draft, v.drafts, v.live
 	out := []cert{}
 	for _, e := range draft.Entries(config.Certificates) {
@@ -712,13 +699,13 @@ func (s *Server) certs(v view) []cert {
 	return out
 }
 
-func (s *Server) certificates(w http.ResponseWriter, r *http.Request, _ store.Person) {
+func (s *Server) certificates(w http.ResponseWriter, r *http.Request, p store.Person) {
 	v, err := s.look(r)
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	reply(w, 200, s.certs(v))
+	reply(w, 200, s.certs(v, p))
 }
 
 type resolver struct {
@@ -840,7 +827,7 @@ func (s *Server) snapshot(r *http.Request, p store.Person) (map[string]any, erro
 	}
 	return map[string]any{
 		"me": map[string]string{"id": p.ID, "name": p.Name, "role": p.Role}, "overview": s.summary(v), "live": live, "draft": draft,
-		"certificates": s.certs(v), "changes": ch.Changes, "lastApplied": ch.Last, "notifications": s.notes(v, p), "canRestart": s.RestartSocket != "",
+		"certificates": s.certs(v, p), "changes": ch.Changes, "lastApplied": ch.Last, "notifications": s.notes(v, p), "canRestart": s.RestartSocket != "",
 	}, nil
 }
 
@@ -883,28 +870,36 @@ func (s *Server) notes(v view, p store.Person) []note {
 		out = append(out, note{Level: "warn", Title: title, Text: "Traefik serves " + strings.Join(names, ", ") + ", which the manager doesn't show. Turn that provider off in traefik.yml, or move the routes into the files.", Kind: "overview"})
 	}
 	for _, x := range files.FileProblems(minor) {
-		out = append(out, note{"bad", x.File + " is broken", x.Message + ". Traefik ignores every change until this is fixed, and would lose all file routes if it restarted.", "file", x.File})
+		why := x.Message + "."
+		if !full(p) {
+			why = askAdmin
+		}
+		out = append(out, note{"bad", x.File + " is broken", why + " Traefik ignores every change until this is fixed, and would lose all file routes if it restarted.", "file", x.File})
 	}
 	if live != nil {
 		for _, kind := range []string{"http/routers", "tcp/routers", "udp/routers", "http/services", "tcp/services"} {
-			for _, it := range v.items(p, kind) {
+			for _, it := range v.items(store.Person{Role: store.Admin}, kind) {
 				if it.Status.Level != "bad" && it.Status.Level != "warn" {
 					continue
 				}
 				if strings.HasSuffix(kind, "/services") {
 					var down []string
-					for u, v := range it.Servers {
+					servers := it.Servers
+					if !full(p) {
+						servers = places(servers)
+					}
+					for u, v := range servers {
 						if v != "UP" {
 							down = append(down, u)
 						}
 					}
 					if len(down) > 0 {
 						sort.Strings(down)
-						out = append(out, note{it.Status.Level, fmt.Sprintf("%d of %d %s servers down", len(down), len(it.Servers), it.Name), strings.Join(down, ", ") + " is failing its health check.", kind, it.Name})
+						out = append(out, note{it.Status.Level, fmt.Sprintf("%d of %d %s servers down", len(down), len(servers), it.Name), strings.Join(down, ", ") + " is failing its health check.", kind, it.Name})
 					}
 				} else if len(it.Status.Details) > 0 || it.Status.Text == "Traefik has not loaded this" {
 					text := strings.Join(it.Status.Details, " ")
-					if text == "" {
+					if text == "" || !full(p) {
 						text = it.Status.Text + "."
 					}
 					out = append(out, note{it.Status.Level, it.Name + " is not working properly", text, kind, it.Name})
@@ -912,7 +907,7 @@ func (s *Server) notes(v view, p store.Person) []note {
 			}
 		}
 	}
-	for _, c := range s.certs(v) {
+	for _, c := range s.certs(v, p) {
 		if c.Until.IsZero() {
 			if c.Error != "" {
 				out = append(out, note{"bad", "No certificate for " + strings.Join(c.Domains, ", "), c.Error, config.Certificates, c.ID})

@@ -97,7 +97,7 @@ Password and a TOTP code. Single sign-on comes from a plugin.
 
 | Role | Can |
 | --- | --- |
-| `viewer` | Look. Credentials in the configuration are hidden |
+| `viewer` | Look at names, addresses, what is connected to what, and status. Other settings, the YAML and the reasons for errors are for admins, because they can hold credentials |
 | `admin` | Everything: change, apply and undo, manage people and settings, and restart Traefik |
 
 Locked out:

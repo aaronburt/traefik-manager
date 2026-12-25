@@ -82,7 +82,7 @@ const diffHtml = (a, b) => `<div class="diff">${diff(a, b).map(([s, l]) => `<div
 const factsOf = (c, side) => {
   const v = c[side];
   if (v && c.certificate) return { Covers: c.certificate.domains, Issuer: c.certificate.issuer, Expires: day(c.certificate.notAfter) };
-  return facts(c.kind, v, c[side + 'Addresses'], resolver);
+  return facts(c.kind, v, c[side + 'Addresses'], resolver, isAdmin());
 };
 const none = v => v == null || v === '' || Array.isArray(v) && !v.length;
 const val = (v, o, tag) => {
@@ -96,8 +96,9 @@ const factList = (f, cls = '') => `<dl class="all ${cls}">${Object.entries(f).fi
 const compare = c => {
   const A = factsOf(c, 'before'), B = factsOf(c, 'after');
   const rows = [...new Set([...Object.keys(A), ...Object.keys(B)])].filter(f => JSON.stringify(A[f] ?? '') !== JSON.stringify(B[f] ?? '') && !(none(A[f]) && none(B[f])));
+  if (c.before && c.after && !rows.length && !isAdmin()) return '<p class="soft">Only admins can see what changed.</p>';
   return (c.before && c.after ? `<ul class="vis">${rows.map(f => `<li${codeCls(f)}><p class="fh">${e(f)}</p><div class="ba"><div class="was"><span class="cap">Before</span>${val(A[f], B[f], 'del')}</div>${ic('right')}<div class="now"><span class="cap">After</span>${val(B[f], A[f], 'ins')}</div></div></li>`).join('')}</ul>`
-    : factList(c.after ? B : A, c.after ? 'now' : 'was')) + `<details><summary>Show as YAML</summary>${diffHtml(c.beforeYaml, c.afterYaml)}</details>`;
+    : factList(c.after ? B : A, c.after ? 'now' : 'was')) + (isAdmin() ? `<details><summary>Show as YAML</summary>${diffHtml(c.beforeYaml, c.afterYaml)}</details>` : '');
 };
 const KINDS = { routers: 'Route', services: 'Service', middlewares: 'Middleware', serversTransports: 'Server transport', options: 'TLS rules', stores: 'TLS store', certificates: 'Certificate' };
 
@@ -168,7 +169,7 @@ const mwSum = it => {
 };
 V.middlewares = () => {
   const l = all('middlewares').filter(m => m.source !== 'internal');
-  return head('Middlewares', '', add('new-middleware', 'Add middleware')) + (l.length ? table('Middlewares', ['Name', 'What it does', 'Settings', 'Used by', act], l.map(m => [`<b class="any">${label(m)}</b> ${source(m)} ${proto(m)} ${changed(m.change)}`, e(mwLabel(m)), `<span class="any">${mwSum(m)}</span>`, usedBy(m), open('middleware', m)])) : '<div class="empty"><h2>No middlewares yet</h2></div>');
+  return head('Middlewares', '', add('new-middleware', 'Add middleware')) + (l.length ? table('Middlewares', ['Name', 'What it does', ...(isAdmin() ? ['Settings'] : []), 'Used by', act], l.map(m => [`<b class="any">${label(m)}</b> ${source(m)} ${proto(m)} ${changed(m.change)}`, e(mwLabel(m)), ...(isAdmin() ? [`<span class="any">${mwSum(m)}</span>`] : []), usedBy(m), open('middleware', m)])) : '<div class="empty"><h2>No middlewares yet</h2></div>');
 };
 
 const FROM = c => c.source === 'file' ? 'Uploaded certificate' : c.source === 'unknown' ? e(c.issuer || 'Traefik') : e(resolver(c.source));
@@ -219,7 +220,7 @@ export const tryResult = (r, me) => {
 };
 const side = d => `<section><h2 class="gap-b">Path of a request</h2><div id="flow">${routeFlow(d)}</div></section>
  ${d.proto === 'http' ? `<section class="stackv"><h2>Test an address</h2>${fld('try', 'Web address', `<input id="try" inputmode="url" ${plain} value="${e(tryUrl(d))}">`)}<div class="result" id="tryout" role="status"></div></section>` : ''}
- <section><details><summary>Traefik configuration</summary><pre class="rule" id="yml" tabindex="0" aria-label="Generated YAML">${e(routeYaml(d))}</pre><button type="button" class="gap-s" data-a="copy" data-from="yml">Copy YAML</button></details></section>`;
+ ${isAdmin() ? `<section><details><summary>Traefik configuration</summary><pre class="rule" id="yml" tabindex="0" aria-label="Generated YAML">${e(routeYaml(d))}</pre><button type="button" class="gap-s" data-a="copy" data-from="yml">Copy YAML</button></details></section>` : ''}`;
 
 const routeBody = d => {
   const E = d.err, tcp = d.proto === 'tcp', udp = d.proto === 'udp', svcs = (S.D.draft[d.proto + '/services'] || []).map(s => s.name), avail = (S.D.draft[d.proto + '/middlewares'] || []).filter(m => !d.mw.includes(m.name)), eps = entryPoints(d);
@@ -271,7 +272,7 @@ const personBody = d => `<form id="form" class="form" novalidate>${fld('name', '
 
 const readOnly = (it, extra = '') => {
   const why = it.readOnly || '';
-  const body = `<div class="changes">${why ? noteBox('', `<p>${e(why)}</p>`) : ''}${factList(facts(it.kind, it.definition, it.addresses, resolver))}<details><summary>Show as YAML</summary><pre class="rule">${e(it.yaml)}</pre></details></div>`;
+  const body = `<div class="changes">${why ? noteBox('', `<p>${e(why)}</p>`) : ''}${factList(facts(it.kind, it.definition, it.addresses, resolver, isAdmin()))}${isAdmin() ? `<details><summary>Show as YAML</summary><pre class="rule">${e(it.yaml)}</pre></details>` : ''}</div>`;
   return extra ? `<div class="edit"><div>${body}</div><aside aria-label="Route preview">${extra}</aside></div>` : body;
 };
 const editing = (what, form) => (proto, name) => {
