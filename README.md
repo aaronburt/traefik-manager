@@ -178,7 +178,7 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `POST /api/applied/{id}/confirm`, `/undo` | |
 | `POST`, `GET /api/restart` | Start a restart, then ask how it went |
 | `GET`, `POST /api/people`, `PATCH`, `DELETE /api/people/{id}` | |
-| `POST /api/people/{id}/reset` | A new setup link |
+| `POST /api/people/{id}/reset` | A new setup link. It signs them out everywhere |
 | `GET /api/settings`, `PUT /api/settings/idle` | |
 | `GET /api/plugins`, `GET`, `PUT /api/plugins/{id}` | `PUT` takes `{on, settings}` |
 
