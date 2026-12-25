@@ -65,6 +65,7 @@ services:
     healthcheck: {disable: true}
     environment:
       TRAEFIK_CONTAINER: traefik-manager-try-traefik
+      UPDATES: "true"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - restarter:/run/restarter

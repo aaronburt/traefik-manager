@@ -115,8 +115,10 @@ const poll = wait => {
   }, wait ?? 3000);
 };
 const update = () => {
+  if (running && S.D.version !== running) return location.reload();
+  running = S.D.version;
   frame();
-  if (screenOf(S.view) || pluginId(S.view) || ['access', 'plugins', 'restart', 'preferences'].includes(S.view)) return;
+  if (screenOf(S.view) || pluginId(S.view) || ['access', 'plugins', 'updates', 'restart', 'preferences'].includes(S.view)) return;
   const a = document.activeElement, inside = $('#main')?.contains(a) && a !== $('#main');
   const same = !inside ? '' : a.id ? '#' + CSS.escape(a.id) : a.getAttribute('href') ? `#main a[href="${CSS.escape(a.getAttribute('href'))}"]` : a.dataset.a ? `#main [data-a="${a.dataset.a}"]${a.dataset.id ? `[data-id="${CSS.escape(a.dataset.id)}"]` : ''}` : '#main h1';
   if (S.view === 'routes') { $('#rows').innerHTML = routeRows(); if (inside && !document.contains(a)) $(same)?.focus({ preventScroll: true }); return; }
@@ -127,7 +129,7 @@ const update = () => {
   scrollTo(0, y);
 };
 
-let undoFn = null;
+let undoFn = null, running = '';
 const toast = (msg, label, fn) => { undoFn = fn; $('#toasts').innerHTML = `<div class="toast"><span>${e(msg)}</span>${label ? `<button data-a="toastgo">${e(label)}</button>` : ''}<button class="icon bare" data-a="toastx" aria-label="Dismiss message">${ic('x')}</button></div>`; };
 const say = t => { $('#say').textContent = ''; setTimeout(() => { $('#say').textContent = t; }, 30); };
 let busy = false;
@@ -180,7 +182,7 @@ const render = focus => {
   const sc = screenOf(S.view);
   const plug = pluginId(S.view);
   $('#main').innerHTML = sc ? screen(sc) : plug ? pluginPage(plug) : V[S.view]();
-  const list = sc ? sc.list : plug ? 'plugins' : S.view, sec = ['access', 'plugins', 'restart'].includes(list) ? 'preferences' : list;
+  const list = sc ? sc.list : plug ? 'plugins' : S.view, sec = ['access', 'plugins', 'updates', 'restart'].includes(list) ? 'preferences' : list;
   document.querySelectorAll('[data-nav]').forEach(a => a.dataset.nav === sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   document.querySelectorAll('[data-w]').forEach(x => { x.style.width = x.dataset.w + '%'; });
   frame();
@@ -227,6 +229,7 @@ const nav = first => {
     S.applyError = null; S.sure = '';
     if (pluginId(old)) S.plugin = S.pform = null;
     if (old === 'access' && h !== 'access') S.link = null;
+    if (old === 'updates') S.updates = null;
     if (old === 'restart' && S.restart?.state !== 'restarting') S.restart = null;
     if (S.forms[old]) {
       if (S.forms[old].dirty) { const n = S.forms[old].id; toast(`Your unsaved edits${n ? ' to ' + bare(n) : ''} are kept.`, 'Go back', () => { location.hash = old; }); } else delete S.forms[old];
@@ -239,6 +242,7 @@ const nav = first => {
   if (h === 'access' && isAdmin()) loadPeople();
   if (h === 'plugins' && isAdmin()) loadPlugins();
   if (pluginId(h) && isAdmin()) loadPlugin(pluginId(h));
+  if (h === 'updates' && isAdmin() && S.D.canUpdate) watchUpdates();
   if (h === 'restart' && isAdmin() && S.D.canRestart) watchRestart();
 };
 const loadPeople = async focus => {
@@ -257,7 +261,7 @@ const loadPlugin = async id => {
 
 const toGate = async (g = {}) => {
   clearTimeout(timer);
-  Object.assign(S, { D: null, view: '', forms: {}, people: null, settings: null, plugins: null, plugin: null, pform: null, link: null, restart: null, gate: { step: 'password', ...g } });
+  Object.assign(S, { D: null, view: '', forms: {}, people: null, settings: null, plugins: null, plugin: null, updates: null, pform: null, link: null, restart: null, gate: { step: 'password', ...g } });
   stream?.end(); offline = false; noteHtml = ''; $('#toasts').innerHTML = ''; if ($('#pal').open) $('#pal').close();
   const mine = S.gate;
   render();
@@ -271,7 +275,7 @@ const startSetup = async token => {
   history.replaceState(null, '', '#overview');
   render();
 };
-const enter = async () => { await load(); S.gate = null; $('#root').innerHTML = ''; S.view = ''; nav(true); $('#main h1')?.focus(); poll(); };
+const enter = async () => { await load(); running = S.D.version; S.gate = null; $('#root').innerHTML = ''; S.view = ''; nav(true); $('#main h1')?.focus(); poll(); };
 const gateErr = field => x => { $('#gerr').innerHTML = gerr(x.message); $(field)?.focus(); };
 
 const payload = (kind, d) => {
@@ -402,6 +406,23 @@ const watchRestart = async () => {
   if (on) setTimeout(watchRestart, 1000);
 };
 
+let updateTimer = 0;
+const showUpdates = u => {
+  const a = document.activeElement, at = a?.dataset.a ? `[data-a="${a.dataset.a}"]${a.dataset.id ? `[data-id="${a.dataset.id}"]` : ''}` : '';
+  const same = JSON.stringify(u) === JSON.stringify(S.updates);
+  S.updates = u;
+  if (same || S.view !== 'updates') return;
+  render();
+  if (at) ($(at + ':not(:disabled)') || $('#main h1'))?.focus({ preventScroll: true });
+};
+const watchUpdates = async () => {
+  clearTimeout(updateTimer);
+  try { showUpdates(await api('GET', '/api/updates', null, true)); }
+  catch (x) { if (x.status === 401 || x.status === 403) return; if (!S.updates?.busy) showUpdates({ error: x.message }); }
+  if (S.view === 'updates' && S.updates?.busy) updateTimer = setTimeout(watchUpdates, 1500);
+};
+const startUpdates = (t, path) => run(t, async () => { showUpdates(await api('POST', path)); updateTimer = setTimeout(watchUpdates, 1000); }, x => showUpdates({ error: x.message, problems: x.problems }));
+
 const copy = async (from, done) => {
   try { await navigator.clipboard.writeText(from.value ?? from.textContent); toast(done); }
   catch { if (from.select) from.select(); else getSelection().selectAllChildren(from); toast('Your browser blocked copying. The text is selected, so copy it yourself.'); }
@@ -468,6 +489,12 @@ const ACT = {
     run(t, async () => { const p = S.people.find(p => p.id === i); await api('DELETE', '/api/people/' + enc(i)); S.sure = ''; if (S.link?.name === p.name) S.link = null; toast(p.name + ' removed.'); await loadPeople(); });
   },
   restart: t => run(t, async () => { S.restart = await api('POST', '/api/restart'); render('#main h1'); setTimeout(watchRestart, 1000); }, x => { S.restart = { error: x.message, problems: x.problems }; render('#errs'); }),
+  checkupdates: t => { S.sure = ''; startUpdates(t, '/api/updates/check'); },
+  doupdate: t => {
+    const i = t.dataset.id;
+    if (S.sure !== 'update-' + i) { S.sure = 'update-' + i; render(`[data-a=doupdate][data-id="${i}"]`); say('Press again to update'); return; }
+    S.sure = ''; startUpdates(t, '/api/updates/' + i);
+  },
   find: () => palette(), pick: t => pick(t.dataset.h), palx: () => $('#pal').close(),
 };
 const code = () => $('#code').value.replace(/\s/g, '');
@@ -495,7 +522,7 @@ const SUBMIT = {
 
 let pi = 0, pl = [];
 const palList = q => {
-  const l = [...NAV.map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ...(isAdmin() ? [['People and sign-in', 'Page', 'access'], ['Plugins', 'Page', 'plugins'], ['Restart Traefik', 'Page', 'restart']] : []),
+  const l = [...NAV.map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ...(isAdmin() ? [['People and sign-in', 'Page', 'access'], ['Plugins', 'Page', 'plugins'], ...(S.D.canUpdate ? [['Updates', 'Page', 'updates']] : []), ['Restart Traefik', 'Page', 'restart']] : []),
     ...all('routers').map(r => [r.name + ' ' + (r.addresses?.[0]?.host || ''), 'Route', id('route', r)]), ...all('services').map(r => [r.name, 'Service', id('service', r)]), ...all('middlewares').map(r => [r.name, 'Middleware', id('middleware', r)]), ...(isAdmin() ? [['Add route', 'Action', 'new-route']] : [])];
   pl = l.filter(x => x.join(' ').toLowerCase().includes(q.toLowerCase())).slice(0, 8); pi = 0; palDraw();
 };

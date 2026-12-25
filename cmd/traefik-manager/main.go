@@ -40,7 +40,10 @@ func main() {
 	case "":
 		err = serve()
 	case "restarter":
-		err = restart.Serve(env("LISTEN_SOCKET", "/run/restarter/restarter.sock"), env("DOCKER_SOCKET", "/var/run/docker.sock"), os.Getenv("TRAEFIK_CONTAINER"))
+		err = restart.Serve(env("LISTEN_SOCKET", "/run/restarter/restarter.sock"), restart.Options{
+			Docker: env("DOCKER_SOCKET", "/var/run/docker.sock"), Traefik: os.Getenv("TRAEFIK_CONTAINER"),
+			Manager: os.Getenv("MANAGER_CONTAINER"), Updates: os.Getenv("UPDATES") == "true",
+		})
 	case "reset-access":
 		err = resetAccess()
 	case "healthcheck":
