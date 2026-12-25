@@ -3,7 +3,7 @@ import { TYPES, MATCH, STRATEGIES, get, bare, yaml, rule, showAddr, routeForm, r
 export const S = {
   vis: { period: '24h', by: 'address', domain: '' }, visits: null,
   D: null, view: '', from: '', forms: {}, f: { q: '', st: '', sort: 'name', dir: 1, per: '1' }, setup: null, bar: -1,
-  gate: null, people: null, hooks: null, settings: null, plugins: null, plugin: null, updates: null, link: null, restart: null, sure: '',
+  quiet: false, mwOpen: {}, gate: null, people: null, hooks: null, settings: null, plugins: null, plugin: null, updates: null, link: null, restart: null, sure: '',
   prefs: { zoom: '90', contrast: '', motion: '' },
 };
 
@@ -97,17 +97,14 @@ const compare = c => {
 const KINDS = { routers: 'Route', services: 'Service', middlewares: 'Middleware', serversTransports: 'Server transport', options: 'TLS rules', stores: 'TLS store', certificates: 'Certificate' };
 
 export const V = {};
-export const routeKey = it => `${protoOf(it)}/${it.name}`;
+const routeKey = it => `${protoOf(it)}/${it.name}`;
 const shown = it => it.addresses?.length ? showAddr(it.addresses[0], protoOf(it)) + (it.addresses.length > 1 ? ` and ${it.addresses.length - 1} more` : '') : String(get(it.definition, 'rule') ?? (protoOf(it) === 'udp' ? 'All UDP traffic' : ''));
-export const epsOf = it => { const l = get(it.definition, 'entryPoints'); return l?.length ? l : S.D.overview.entryPoints.filter(p => p.name !== 'traefik' && (p.protocol === 'udp') === (protoOf(it) === 'udp')).map(p => p.name); };
-export const svcKey = it => `${protoOf(it)}/${svcOf(it)}`;
-export const hasMw = it => mwOf(it).length > 0;
-export const redirects = () => S.D.overview.entryPoints.flatMap(p => { const to = S.D.overview.entryPoints.find(q => q.name === p.redirectsTo || p.redirectsTo === ':' + q.port); return to ? [[p.name, to.name]] : []; });
+const epsOf = it => { const l = get(it.definition, 'entryPoints'); return l?.length ? l : S.D.overview.entryPoints.filter(p => p.name !== 'traefik' && (p.protocol === 'udp') === (protoOf(it) === 'udp')).map(p => p.name); };
+const redirects = () => S.D.overview.entryPoints.flatMap(p => { const to = S.D.overview.entryPoints.find(q => q.name === p.redirectsTo || p.redirectsTo === ':' + q.port); return to ? [[p.name, to.name]] : []; });
 
 const RANK = { bad: 0, warn: 1, wait: 2, ok: 3 };
-const dayHits = r => counting() ? hitsOf(r, 1) : null;
-export const trafficOrder = () => all('routers', S.D.live).sort((a, b) => RANK[a.status.level] - RANK[b.status.level] || (protoOf(a) !== 'http') - (protoOf(b) !== 'http') || (dayHits(b) || 0) - (dayHits(a) || 0));
-export const trafficShare = () => { const l = all('routers', S.D.live), top = Math.max(1, ...l.map(r => dayHits(r) || 0)); return new Map(counting() ? l.map(r => [routeKey(r), 1.5 + 6 * Math.sqrt((dayHits(r) || 0) / top)]) : []); };
+const picked = r => counting() ? hitsOf(r, +S.f.per) : null;
+const trafficOrder = () => all('routers', S.D.live).sort((a, b) => RANK[a.status.level] - RANK[b.status.level] || (protoOf(a) !== 'http') - (protoOf(b) !== 'http') || (picked(b) || 0) - (picked(a) || 0));
 const through = r => `<span class="vh">Middlewares: </span>${mwOf(r).map(e).join(', ')}`;
 
 const BARS = [['5 minutes', 1 / 12], ['hour', 1], ['3 hours', 3], ['6 hours', 6], ['day', 24]];
@@ -127,47 +124,75 @@ const failures = (rows, i) => {
   if (!list.length) return S.D.counts.errors[i] ? '<h2>Server errors by route</h2><p class="soft">Not recorded by route for these errors.</p>' : '';
   return `<h2>Server errors by route</h2><ol class="top failed">${list.map(([r, bad, n]) => `<li><a href="#${id('route', r)}"><span>${e(bare(r.name))}</span><span>${num(bad)}<span class="vh"> server errors,</span> <span class="soft">(${share(bad / n)})</span></span><i aria-hidden="true"><b data-w="${Math.max(1, bad / most * 100)}"></b></i></a></li>`).join('')}</ol>`;
 };
-const metrics = (routes, eps) => {
-  const bad = routes.filter(r => r.status.level === 'bad' || r.status.level === 'warn');
-  const problems = bad.length ? `<h2>Needs attention</h2><ul class="plist">${bad.map(r => `<li><a class="node s-${r.status.level}" href="#${id('route', r)}"><span class="what"><b>${e(bare(r.name))}</b>${st(stOf(r))}</span></a></li>`).join('')}</ul>` : '';
-  const points = `<h2>Entry points</h2><ul class="chips">${eps.map(p => `<li class="node"><b>${e(p.name)}</b> <small>${p.port}${p.protocol === 'udp' ? ' UDP' : ''}${p.redirectsTo ? ` ${ic('chev')}<span class="vh">redirects to </span>${e(p.redirectsTo.replace(/^:/, ''))}` : ''}</small></li>`).join('')}</ul>`;
-  if (!counting()) return `<div class="pm">${problems}<h2>Requests</h2>${countsNote()}${points}</div>`;
+const epText = p => `${p.port}${p.protocol === 'udp' ? ' UDP' : ''}`;
+const metrics = () => {
+  if (!counting()) return `<div class="off">${countsNote()}</div>`;
   const i = +S.f.per, c = S.D.counts, total = c.series[i].reduce((a, n) => a + Math.max(0, n), 0);
-  const rows = routes.map(r => [r, hitsOf(r, i)]).filter(x => x[1] != null).sort((a, b) => b[1] - a[1]), most = Math.max(1, rows[0]?.[1] || 0);
-  return `<div class="pm">${problems}
- <fieldset class="seg"><legend class="vh">Time shown</legend>${PERIODS.map(([l], k) => `<label><input type="radio" id="mper${k}" name="mper" value="${k}"${i === k ? ' checked' : ''}><span aria-hidden="true">${['1h', '24h', '72h', '7d', '30d'][k]}</span><span class="vh">Last ${l}</span></label>`).join('')}</fieldset>
+  const errs = failures(all('routers', S.D.live).map(r => [r, hitsOf(r, i)]).filter(x => x[1] != null), i);
+  return `<div class="dash">
+ <div><fieldset class="seg"><legend class="vh">Time shown</legend>${PERIODS.map(([l], k) => `<label><input type="radio" id="mper${k}" name="mper" value="${k}"${i === k ? ' checked' : ''}><span aria-hidden="true">${['1h', '24h', '72h', '7d', '30d'][k]}</span><span class="vh">Last ${l}</span></label>`).join('')}</fieldset>
  <dl class="figs"><div class="big"><dt>Requests</dt><dd>${num(total)}</dd></div><div><dt>Server errors</dt><dd>${share(c.errors[i])}</dd></div><div><dt>Average response</dt><dd>${c.ms[i] < 0 ? 'No data' : num(c.ms[i]) + ' ms'}</dd></div></dl>
- ${short(i) ? `<p class="hint">Counting began ${began()} ago.</p>` : ''}
- ${chart(i)}
- ${failures(rows, i)}
- ${rows.length ? `<h2>Busiest routes</h2><ol class="top">${rows.map(([r, n]) => `<li><a href="#${isAdmin() ? 'visitors/' + encodeURIComponent(r.name) : id('route', r)}"><span>${e(bare(r.name))}</span><span>${num(n)}<span class="vh"> requests</span></span><i aria-hidden="true"><b data-w="${n ? Math.max(1, n / most * 100) : 0}"></b></i></a></li>`).join('')}</ol>` : ''}
- ${points}</div>`;
+ ${short(i) ? `<p class="hint">Counting began ${began()} ago.</p>` : ''}</div>
+ <div>${chart(i)}</div>
+ ${errs ? `<div class="errs">${errs}</div>` : ''}</div>`;
+};
+const attention = routes => {
+  const bad = routes.filter(r => r.status.level === 'bad' || r.status.level === 'warn');
+  return bad.length ? `<div class="attention"><h2>Needs attention</h2><ul class="plist">${bad.map(r => `<li><a class="node s-${r.status.level}" href="#${id('route', r)}"><span class="what"><b>${e(bare(r.name))}</b>${st(stOf(r))}</span></a></li>`).join('')}</ul></div>` : '';
+};
+const phone = (routes, eps) => {
+  const i = +S.f.per, rows = counting() ? routes.map(r => [r, hitsOf(r, i)]).filter(x => x[1] != null).sort((a, b) => b[1] - a[1]) : [], most = Math.max(1, rows[0]?.[1] || 0);
+  return `<div class="pm">${rows.length ? `<h2>Busiest routes</h2><ol class="top">${rows.map(([r, n]) => `<li><a href="#${isAdmin() ? 'visitors/' + encodeURIComponent(r.name) : id('route', r)}"><span>${e(bare(r.name))}</span><span>${num(n)}<span class="vh"> requests</span></span><i aria-hidden="true"><b data-w="${n ? Math.max(1, n / most * 100) : 0}"></b></i></a></li>`).join('')}</ol>` : ''}
+ <h2>Entry points</h2><ul class="chips">${eps.map(p => `<li class="node"><b>${e(p.name)}</b> <small>${epText(p)}${p.redirectsTo ? ` ${ic('chev')}<span class="vh">redirects to </span>${e(p.redirectsTo.replace(/^:/, ''))}` : ''}</small></li>`).join('')}</ul></div>`;
+};
+
+const mwList = (key, routes) => {
+  const r = routes[0], p = protoOf(r), mw = mwOf(r), open = S.mwOpen[key], cut = mw.length > 3 && !open, who = routes.map(x => bare(x.name)).join(', ');
+  return `<ol aria-label="Middlewares for ${e(who)}, in order">${(cut ? mw.slice(0, 2) : mw).map((m, i) => `<li>${i ? ic('chev') : ''}${find(p, 'middlewares', m) ? `<a href="#${linkTo(`${p}/middlewares`, m)}">${e(m)}</a>` : e(m)}</li>`).join('')}${mw.length > 3 ? `<li><button class="more" data-a="mwmore" data-id="${e(key)}" aria-expanded="${!!open}">${open ? 'Less' : `+${mw.length - 2}`}<span class="vh"> middlewares for ${e(who)}</span></button></li>` : ''}</ol>`;
+};
+const flow = (routes, eps) => {
+  const i = +S.f.per, n = r => counting() ? hitsOf(r, i) : null;
+  const still = age() >= 24 ? routes.filter(r => r.status.level === 'ok' && n(r) === 0) : [];
+  const quiet = still.length < routes.length ? still : [], visible = S.quiet ? routes : routes.filter(r => !quiet.includes(r));
+  const redirected = redirects(), names = new Map(eps.map((p, k) => [p.name, k]));
+  const on = r => [...epsOf(r)].sort((a, b) => (names.get(a) ?? eps.length) - (names.get(b) ?? eps.length));
+  const groups = new Map();
+  for (const r of visible) {
+    const key = JSON.stringify([protoOf(r), on(r), mwOf(r)]);
+    (groups.get(key) || groups.set(key, []).get(key)).push(r);
+  }
+  const worst = l => Math.min(...l.map(r => RANK[r.status.level])), sum = l => l.reduce((a, r) => a + (n(r) || 0), 0);
+  const list = [...groups].sort(([, a], [, b]) => (protoOf(a[0]) !== 'http') - (protoOf(b[0]) !== 'http') || worst(a) - worst(b) || sum(b) - sum(a));
+  const used = new Set(routes.flatMap(on)), folded = new Set(redirected.filter(([from, to]) => from !== to && !used.has(from)).map(([from]) => from)), drawn = new Set();
+  const entry = name => {
+    if (drawn.has(name)) return '';
+    drawn.add(name);
+    const p = eps[names.get(name)];
+    return `<div class="node${p ? '' : ' bad'}" data-n="e-${e(name)}"><div><b>${e(name)}</b><small>${p ? `Port ${epText(p)}` : 'Missing'}</small></div></div>${redirected.filter(([from, to]) => to === name && from !== name).map(([from]) => `<p class="also">${folded.has(from) ? `${e(from)} ${eps[names.get(from)]?.port ?? ''} redirects here` : `Also receives redirects from ${e(from)}`}</p>`).join('')}`;
+  };
+  const node = r => {
+    const k = e(routeKey(r)), [c, t] = stOf(r), v = n(r), s = svcOf(r);
+    return `<li><a class="node s-${c}" data-route="${k}" data-c="${c}" data-ep="${e(JSON.stringify(on(r)))}"${s ? ` data-s="s-${e(s)}"` : ''} href="#${id('route', r)}"><span class="what"><b>${e(bare(r.name))}</b><small${r.addresses || !get(r.definition, 'rule') ? '' : ' class="mono"'}>${e(shown(r))}</small>${mwOf(r).length ? `<small class="inmw">${through(r)}</small>` : ''}${c === 'ok' ? `<span class="vh">${e(t)}.</span>` : st(stOf(r))}<span class="vh">${s ? ` Goes to ${e(s)}.` : ''}</span></span>${v == null ? '' : `<span class="rate">${num(v)}<span class="vh"> requests in the last ${PERIODS[i][0]}</span></span>`}</a></li>`;
+  };
+  const svc = (p, name) => {
+    const s = find(p, 'services', name, S.D.live), l = s ? serversOf(s).length : 0, level = s?.status.level, sick = level === 'warn' || level === 'bad';
+    const note = !s ? builtIn(name) ? elsewhere(name) : 'Missing' : sick ? s.status.text : get(s.definition, 'loadBalancer') ? many(l, 'server') : cap(Object.keys(s.definition)[0] || '');
+    return `<li><div class="node${s ? sick ? ' s-' + level : '' : builtIn(name) ? '' : ' bad'}" data-n="s-${e(name)}"><div><b>${e(name)}</b><small>${e(note)}</small></div></div></li>`;
+  };
+  const rows = list.map(([key, g]) => `<div class="grp"><div class="cep">${on(g[0]).map(entry).join('')}</div><ul class="crt">${g.map(node).join('')}</ul><div class="cmw">${mwOf(g[0]).length ? `<div class="node chain">${mwList(key, g)}</div>` : ''}</div><ul class="csv">${[...new Set(g.map(svcOf))].filter(Boolean).map(s => svc(protoOf(g[0]), s)).join('')}</ul></div>`).join('');
+  const rest = eps.filter(p => !drawn.has(p.name) && !folded.has(p.name)).map(p => entry(p.name)).join('');
+  return `<section class="wide" aria-labelledby="mh"><h2 id="mh" class="vh">Where traffic goes</h2>
+ <div id="fm"><svg aria-hidden="true"></svg>
+ <div class="fhead" aria-hidden="true"><span>Entry point</span><span class="rh">Route${counting() ? `<span>Requests, ${['1h', '24h', '72h', '7d', '30d'][i]}</span>` : ''}</span><span class="cmw">Middlewares</span><span>Service</span></div>
+ ${rows}${rest ? `<div class="grp"><div class="cep">${rest}</div></div>` : ''}</div>
+ ${quiet.length ? `<button class="quietb" data-a="quiet" aria-expanded="${!!S.quiet}">${S.quiet ? 'Hide' : 'Show'} ${many(quiet.length, 'quiet route')}</button>` : ''}</section>`;
 };
 
 V.overview = () => {
-  const L = S.D.live, routes = trafficOrder(), eps = S.D.overview.entryPoints.filter(p => p.name !== 'traefik' || routes.some(r => (get(r.definition, 'entryPoints') || []).includes(p.name)));
-  const svcs = [...new Map(routes.map(r => [svcKey(r), [protoOf(r), svcOf(r)]])).values()].filter(s => s[1]);
+  const routes = trafficOrder(), eps = S.D.overview.entryPoints.filter(p => p.name !== 'traefik' || routes.some(r => (get(r.definition, 'entryPoints') || []).includes(p.name)));
   const h = '<h1 class="vh" tabindex="-1">Overview</h1>';
   if (!routes.length) return h + `<div class="empty"><h2>No routes yet</h2>${add('new-route', 'Add route')}</div>`;
-  const node = r => {
-    const k = e(routeKey(r)), [c, t] = stOf(r), n = dayHits(r);
-    return `<li><a class="node s-${c}" data-n="r-${k}" data-route="${k}" href="#${id('route', r)}"><span class="what"><b>${e(bare(r.name))}</b><small${r.addresses || !get(r.definition, 'rule') ? '' : ' class="mono"'}>${e(shown(r))}</small>${mwOf(r).length ? `<small class="inmw">${through(r)}</small>` : ''}${c === 'ok' ? `<span class="vh">${e(t)}. Goes to ${e(svcOf(r))}.</span>` : `${st(stOf(r))}<span class="vh">. Goes to ${e(svcOf(r))}.</span>`}</span>${n == null ? '' : `<span class="rate">${num(n)}<span class="vh"> requests in the last 24 hours</span></span>`}</a></li>`;
-  };
-  const chain = r => {
-    const k = e(routeKey(r)), mw = mwOf(r);
-    return `<li><div class="slot${mw.length ? ' node' : ''}" data-n="m-${k}" data-route="${k}">${mw.length ? `<ol aria-label="Middlewares for ${e(r.name)}, in order">${mw.map((m, i) => `<li>${i ? ic('chev') : ''}${find(protoOf(r), 'middlewares', m) ? `<a href="#${linkTo(`${protoOf(r)}/middlewares`, m)}">${e(m)}</a>` : e(m)}</li>`).join('')}</ol>` : `<span class="vh">${e(r.name)} has no middlewares</span>`}</div></li>`;
-  };
-  const svc = ([p, n]) => {
-    const s = find(p, 'services', n, L), l = s ? serversOf(s).length : 0, level = s?.status.level;
-    const note = !s ? builtIn(n) ? elsewhere(n) : 'Missing' : level === 'warn' || level === 'bad' ? s.status.text : get(s.definition, 'loadBalancer') ? many(l, 'server') : cap(Object.keys(s.definition)[0] || '');
-    return `<li><div class="node${s ? level === 'warn' || level === 'bad' ? ' s-' + level : '' : builtIn(n) ? '' : ' bad'}" data-n="s-${e(p + '/' + n)}"><div><b>${e(n)}</b><small>${e(note)}</small></div></div></li>`;
-  };
-  return h + metrics(routes, eps) + `<section class="mapsec" aria-labelledby="mh"><h2 id="mh" class="vh">Where traffic goes</h2>
- <div id="map"><svg aria-hidden="true"></svg>
- <div class="ep"><h3>Entry points</h3><ul>${eps.map(p => `<li><div class="node" data-n="e-${e(p.name)}"><div><b>${e(p.name)}</b><small>Port ${p.port}${p.protocol === 'udp' ? ' UDP' : ''}${p.redirectsTo ? ` ${ic('chev')}<span class="vh">redirects to </span>${e(p.redirectsTo.replace(/^:/, ''))}` : ''}</small></div></div></li>`).join('')}</ul></div>
- <div><h3 class="rh">Routes${counting() ? '<span aria-hidden="true">Requests, 24 h</span>' : ''}</h3><ul>${routes.map(node).join('')}</ul></div>
- <div class="mws"><h3>Middlewares</h3><ul>${routes.map(chain).join('')}</ul></div>
- <div class="sv"><h3>Services</h3><ul>${svcs.map(svc).join('')}</ul></div></div></section>`;
+  return h + `<div class="ov">${attention(routes)}${metrics()}${flow(routes, eps)}${phone(routes, eps)}</div>`;
 };
 
 export const PERIODS = [['1 hour', 1], ['24 hours', 24], ['72 hours', 72], ['7 days', 168], ['30 days', 720]];
