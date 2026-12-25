@@ -153,6 +153,27 @@ stored.
 Counting starts when it is turned on. Requests in the few seconds before Traefik
 restarts can be missed.
 
+## Alerts
+
+Admins can add webhooks under Settings, Alerts: Discord, [ntfy](https://ntfy.sh),
+or any address that takes JSON. A message is sent when:
+
+- a certificate expires within 14 days, has expired, or fails to renew
+- a route stops working
+- a server fails its health check (Traefik only checks services that have one)
+- the manager can't reach Traefik
+
+A second message follows when it is fixed. A problem has to last a minute before
+anything is sent, and it is sent once, also across restarts of the manager.
+Nothing is checked until a webhook is added, and then every 30 seconds, whether
+or not the page is open. The manager needs to be able to reach the address.
+
+The JSON has `source`, `status` (`problem`, `resolved` or `test`), `severity`
+(`warning` or `critical`, for problems), `title`, `message`, `time` and `panel`.
+
+The manager runs beside Traefik, so it can't tell you that the whole machine is
+off.
+
 ## Signing in
 
 Password and a TOTP code. Single sign-on comes from a plugin.
@@ -170,7 +191,8 @@ docker compose run --rm manager reset-access you@example.com
 docker compose start manager
 ```
 
-The data folder holds TOTP secrets and plugin settings, with their secrets. Protect its
+The data folder holds TOTP secrets, webhook addresses and plugin settings, with
+their secrets. Protect its
 backups.
 
 ## Plugins

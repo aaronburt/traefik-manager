@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aaronburt/traefik-manager/internal/alerts"
 	"github.com/aaronburt/traefik-manager/internal/auth"
 	"github.com/aaronburt/traefik-manager/internal/config"
 	"github.com/aaronburt/traefik-manager/internal/counts"
@@ -35,6 +36,7 @@ type Server struct {
 	RestartSocket string
 	Counts        *counts.Recorder
 	Backup        string
+	Alerts        *alerts.Monitor
 	Now           func() time.Time
 
 	limit *auth.Limiter
@@ -174,6 +176,10 @@ func (s *Server) Handler() http.Handler {
 	as(store.Admin, "GET /api/plugins", s.listPlugins)
 	as(store.Admin, "GET /api/plugins/{id}", s.getPlugin)
 	as(store.Admin, "PUT /api/plugins/{id}", s.setPlugin)
+	as(store.Admin, "GET /api/webhooks", s.listWebhooks)
+	as(store.Admin, "POST /api/webhooks", s.addWebhook)
+	as(store.Admin, "POST /api/webhooks/{id}/test", s.testWebhook)
+	as(store.Admin, "DELETE /api/webhooks/{id}", s.removeWebhook)
 	as(store.Admin, "POST /api/restart", s.restart)
 	as(store.Admin, "GET /api/restart", s.restartStatus)
 	as(store.Admin, "GET /api/counts/setup", s.countsPlan)

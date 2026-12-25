@@ -170,28 +170,48 @@ func (c *Client) read(ctx context.Context) (*State, error) {
 		s.EntryPoints = append(s.EntryPoints, EntryPoint{e.Name, port, proto, e.HTTP.Redirections.EntryPoint.To, e.HTTP.TLS != nil})
 	}
 
-	for _, k := range ItemKinds {
+	if err := c.fill(ctx, s, ItemKinds); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+var healthKinds = []string{"http/routers", "http/services", "tcp/routers", "tcp/services", "udp/routers"}
+
+func (c *Client) Health(ctx context.Context) (*State, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	s := &State{Items: map[string][]Item{}}
+	if err := c.fill(ctx, s, healthKinds); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (c *Client) fill(ctx context.Context, s *State, kinds []string) error {
+	for _, k := range kinds {
 		raws, err := list[json.RawMessage](ctx, c, k)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		for _, r := range raws {
 			var it Item
 			if err := json.Unmarshal(r, &it); err != nil {
-				return nil, err
+				return err
 			}
 			if err := json.Unmarshal(r, &it.Raw); err != nil {
-				return nil, err
+				return err
 			}
 			s.Items[k] = append(s.Items[k], it)
 		}
 	}
+	var err error
 	s.Certificates, err = list[Certificate](ctx, c, "certificates")
 	s.HasCerts = err == nil
 	if err != nil && !errors.Is(err, errNotFound) {
-		return nil, err
+		return err
 	}
-	return s, nil
+	return nil
 }
 
 func (s *State) Live(kind, name string) []Item {

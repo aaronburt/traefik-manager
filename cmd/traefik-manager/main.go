@@ -17,6 +17,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/aaronburt/traefik-manager/internal/alerts"
 	"github.com/aaronburt/traefik-manager/internal/auth"
 	"github.com/aaronburt/traefik-manager/internal/config"
 	"github.com/aaronburt/traefik-manager/internal/counts"
@@ -121,6 +122,9 @@ func serve() error {
 		return err
 	}
 	s.Backup = filepath.Join(data, "traefik.yml.before")
+	if s.Alerts, err = alerts.Open(filepath.Join(data, "alerts.json"), public.String(), func() []store.Webhook { return st.Get().Webhooks }); err != nil {
+		return err
+	}
 	h := &http.Server{Addr: env("LISTEN", ":9000"), Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
 	h.RegisterOnShutdown(s.Stop)
 	if l := s.FirstSetup(); l != "" {
@@ -134,6 +138,11 @@ func serve() error {
 		defer close(counted)
 		s.Count(ctx)
 	}()
+	watched := make(chan struct{})
+	go func() {
+		defer close(watched)
+		s.Watch(ctx)
+	}()
 	done := make(chan error, 1)
 	go func() { done <- h.ListenAndServe() }()
 	slog.Info("listening", "version", version.Version, "address", h.Addr, "traefik", redactedURL(m.Traefik.Base))
@@ -144,6 +153,7 @@ func serve() error {
 		c, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		<-counted
+		<-watched
 		return h.Shutdown(c)
 	}
 }
