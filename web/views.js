@@ -1,6 +1,7 @@
 import { TYPES, MATCH, STRATEGIES, get, bare, yaml, rule, showAddr, routeForm, routeYaml, serviceForm, serversOf, middlewareForm, middlewareDef, serviceDef, typeOf, lines, facts, tlsName, tlsForm, diff } from './model.js';
 
 export const S = {
+  vis: { period: '24h', by: 'address', domain: '' }, visits: null,
   D: null, view: '', from: '', forms: {}, f: { q: '', st: '', sort: 'name', dir: 1, per: '1' }, setup: null, bar: -1,
   gate: null, people: null, hooks: null, settings: null, plugins: null, plugin: null, updates: null, link: null, restart: null, sure: '',
   prefs: { zoom: '90', contrast: '', motion: '' },
@@ -139,7 +140,7 @@ const metrics = (routes, eps) => {
  ${short(i) ? `<p class="hint">Counting began ${began()} ago.</p>` : ''}
  ${chart(i)}
  ${failures(rows, i)}
- ${rows.length ? `<h2>Busiest routes</h2><ol class="top">${rows.map(([r, n]) => `<li><a href="#${id('route', r)}"><span>${e(bare(r.name))}</span><span>${num(n)}<span class="vh"> requests</span></span><i aria-hidden="true"><b data-w="${n ? Math.max(1, n / most * 100) : 0}"></b></i></a></li>`).join('')}</ol>` : ''}
+ ${rows.length ? `<h2>Busiest routes</h2><ol class="top">${rows.map(([r, n]) => `<li><a href="#${isAdmin() ? 'visitors/' + encodeURIComponent(r.name) : id('route', r)}"><span>${e(bare(r.name))}</span><span>${num(n)}<span class="vh"> requests</span></span><i aria-hidden="true"><b data-w="${n ? Math.max(1, n / most * 100) : 0}"></b></i></a></li>`).join('')}</ol>` : ''}
  ${points}</div>`;
 };
 
@@ -366,7 +367,8 @@ export const screen = c => {
   if (d.loading) { delete S.forms[S.view]; return crumbs(trail, bare(d.loading.name)) + head(bare(d.loading.name)) + '<p class="soft" role="status">Loading</p>'; }
   if (d.readOnly) { delete S.forms[S.view]; const r = c.kind === 'routers' && protoOf(d.it) === 'http' ? side(asRoute(d.it)) : ''; return crumbs(trail, bare(d.it.name)) + head(bare(d.it.name)) + readOnly(d.it, r); }
   const t = c.title(d), own = d.id && c.kind === 'routers' && d.id === S.D.overview.self && d.proto === 'http';
-  const h = crumbs(trail, t) + head(d.id && d.id === t ? 'Edit ' + bare(t) : t) + (own ? noteBox('warn', '<p><b>This route serves this page.</b> If you lose access, the change is undone after 60 seconds.</p>') : '') + errors(d) + c.body(d);
+  const seen = d.id && c.kind === 'routers' && d.proto === 'http' && isAdmin() ? `<a class="btn" href="#visitors/${encodeURIComponent(d.id)}">Who's requesting</a>` : '';
+  const h = crumbs(trail, t) + head(d.id && d.id === t ? 'Edit ' + bare(t) : t, '', seen) + (own ? noteBox('warn', '<p><b>This route serves this page.</b> If you lose access, the change is undone after 60 seconds.</p>') : '') + errors(d) + c.body(d);
   return h;
 };
 export const asRoute = it => { const d = routeForm(it); return { ...d, svc: svcOf(it), mw: mwOf(it), id: it.name }; };
@@ -434,6 +436,49 @@ V['request-counts'] = () => {
     : !p ? '<p class="soft" role="status">Loading</p>' : p.error ? problems(p.error)
       : `<h2>Changes to Traefik's main config file</h2>${diffHtml(p.before, p.after)}<p>Traefik restarts, so your sites stop answering for a few seconds.</p><div class="save"><button class="go" data-a="countson">Apply and restart Traefik</button><a class="btn" href="#routes">Cancel</a></div>`;
   return trail + `<div class="form"><div id="rstate" role="status">${state}</div>${r.state === 'failed' ? problems(r.error) : ''}${body}</div>`;
+};
+
+export const visitsOf = v => { const m = (v || '').match(/^visitors(?:\/(.*))?$/); if (!m) return null; try { return decodeURIComponent(m[1] || ''); } catch { return m[1]; } };
+const APPS = [[/forgejo-runner|act_runner/i, 'Forgejo or Gitea runner'], [/^git\//i, 'git'], [/netbird/i, 'NetBird'], [/immich.*android/i, 'Immich on Android'], [/immich.*ios/i, 'Immich on iOS'], [/^curl\//i, 'curl'], [/^wget/i, 'Wget'], [/^grpc-go/i, 'gRPC client'], [/^go-http-client/i, 'Go program'], [/^python/i, 'Python script'], [/bot|crawler|spider/i, 'Bot']];
+const BROWSERS = [[/Edg(e|A|iOS)?\//, 'Edge'], [/OPR\//, 'Opera'], [/Vivaldi\//, 'Vivaldi'], [/(Firefox|FxiOS)\//, 'Firefox'], [/(Chrome|CriOS)\//, 'Chrome'], [/Safari\//, 'Safari']];
+const SYSTEMS = [[/Android/, 'Android'], [/iPhone|iPad/, 'iOS'], [/Windows/, 'Windows'], [/Mac OS X/, 'macOS'], [/Linux/, 'Linux']];
+const appOf = ua => {
+  if (!ua) return 'No app name';
+  if (/^Mozilla\//.test(ua) && !/bot|crawler|spider/i.test(ua)) { const b = BROWSERS.find(x => x[0].test(ua)), o = SYSTEMS.find(x => x[0].test(ua)); if (b) return b[1] + (o ? ' on ' + o[1] : ''); }
+  return APPS.find(x => x[0].test(ua))?.[1] || ua.split(/[\/ ]/)[0];
+};
+const seg = (name, legend, list, cur) => `<fieldset class="seg"><legend class="vh">${legend}</legend>${list.map(([v, l]) => `<label><input type="radio" id="${name}-${v}" name="${name}" value="${v}"${v === cur ? ' checked' : ''}><span>${l}</span></label>`).join('')}</fieldset>`;
+const visitRows = v => {
+  const byApp = S.vis.by === 'app', groups = new Map();
+  for (const r of v.rows) {
+    const app = appOf(r.agent), key = byApp ? app : r.address + ' ' + r.agent;
+    const g = groups.get(key) || { key, title: byApp ? app : r.address, sub: byApp ? '' : app + (r.local ? ' · your network' : ''), n: 0, errors: 0, agent: r.agent, paths: new Map(), from: new Map() };
+    g.n += r.n; g.errors += r.errors; g.from.set(r.address, (g.from.get(r.address) || 0) + r.n);
+    for (const p of r.paths) { const k = p.status + ' ' + p.path; g.paths.set(k, { ...p, n: (g.paths.get(k)?.n || 0) + p.n }); }
+    groups.set(key, g);
+  }
+  const list = [...groups.values()].sort((a, b) => b.n - a.n), most = Math.max(1, list[0]?.n || 0);
+  const line = (a, b, n) => `<div class="hit"><span class="mono any">${e(a)}</span><span>${b}</span><span>${num(n)}</span></div>`;
+  return `<ol class="vl">${list.map(g => `<li><details data-k="${e(g.key)}"><summary><b class="any">${e(g.title)}</b><span class="n">${num(g.n)}<span class="vh"> requests</span></span><small>${e(byApp ? many(g.from.size, 'address', 'addresses') : g.sub)}</small><small>${g.errors ? many(g.errors, 'error') : ''}</small><i aria-hidden="true"><b data-w="${Math.max(1, g.n / most * 100)}"></b></i></summary><div class="more">${byApp ? `<h3>Addresses</h3>${[...g.from].sort((a, b) => b[1] - a[1]).map(([a, n]) => line(a, '', n)).join('')}` : `<h3>Sent as</h3><p class="mono any">${e(g.agent || 'Nothing')}</p>`}<h3>Most requested</h3>${[...g.paths.values()].sort((a, b) => b.n - a.n).slice(0, 5).map(p => line(p.path, p.status, p.n)).join('')}</div></details></li>`).join('')}</ol>${v.more ? `<p class="hint">${many(v.more, 'quieter visitor')} not listed.</p>` : ''}`;
+};
+V.visitors = route => {
+  const v = S.visits, shownRoute = v?.route || route, it = shownRoute && find('http', 'routers', shownRoute);
+  const trail = crumbs(['overview'], shownRoute || 'Visitors');
+  if (!isAdmin()) return trail + head('Visitors') + '<p class="soft">Only admins can see this.</p>';
+  const r = S.restart || {};
+  if (r.state === 'restarting') return trail + head('Turn on visitor details') + `<div id="rstate" role="status">${st(['wait', 'Restarting Traefik'])}</div>`;
+  if (!v) return trail + head('Visitors') + '<p class="soft" role="status">Loading</p>';
+  if (v.state === 'broken') return trail + head('Visitors') + problems(v.error);
+  if (v.state === 'off') {
+    const p = S.setup || {};
+    return trail + head('Turn on visitor details') + `<div class="form"><div id="rstate" role="status"></div>${r.state === 'failed' ? problems(r.error) : ''}<p>Keeps each visitor's address, app and paths for 7 days. Only admins see it.</p>${p.error ? problems(p.error) : `<h2>Changes to Traefik's main config file</h2>${diffHtml(p.before, p.after)}<p>Traefik restarts, so your sites stop answering for a few seconds.</p><div class="save"><button class="go" data-a="visitson">Apply and restart Traefik</button><a class="btn" href="#overview">Cancel</a></div>`}</div>`;
+  }
+  const pick = v.domains.some(d => d.name === v.domain) || !v.domain ? v.domains : [...v.domains, { name: v.domain }];
+  return trail + `<div class="head"><div><h1 tabindex="-1">Who's requesting</h1></div>${it ? `<div class="row acts"><a class="btn" href="#${id('route', it)}">Edit route</a></div>` : ''}</div><div class="visits">
+ ${v.broken ? noteBox('warn', `<p><b>Visitor details can't be read.</b> ${e(v.broken[0].toUpperCase() + v.broken.slice(1))}.</p>`) : ''}${v.unable ? noteBox('warn', `<p><b>The access log isn't being emptied, so it keeps growing.</b> ${e(v.unable)}</p>`) : ''}
+ ${pick.length ? `<div class="f"><label for="vdom">Domain</label><select id="vdom">${v.domain ? '' : '<option value="">Choose a domain</option>'}${pick.map(d => `<option${d.name === v.domain ? ' selected' : ''}>${e(d.name)}</option>`).join('')}</select></div>` : ''}
+ ${seg('vper', 'Time shown', [['1h', '1 hour'], ['24h', '24 hours'], ['7d', '7 days']], S.vis.period)}
+ ${v.n ? `${seg('vby', 'Group by', [['address', 'Address'], ['app', 'App']], S.vis.by)}<dl class="figs"><div><dt>Requests</dt><dd>${num(v.n)}</dd></div><div><dt>Errors</dt><dd>${share(v.errors / v.n)}</dd></div></dl>${visitRows(v)}` : '<p class="soft" role="status">No requests in this time.</p>'}</div>`;
 };
 
 const UPDATE_OF = { traefik: 'Traefik', manager: 'Traefik Manager' };

@@ -59,6 +59,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - restarter:/run/restarter
+      # Lets the restarter empty the access log that visitor details come from.
+      - logs:/traefik/logs
     depends_on: [manager]
 
 volumes:

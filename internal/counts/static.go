@@ -47,26 +47,34 @@ func Enabled(b []byte) bool {
 }
 
 func Enable(b []byte) ([]byte, error) {
+	return add(b, "metrics", block, Enabled, "Traefik's main config file already has a metrics section, so the manager leaves it alone. Add addRoutersLabels: true under metrics.prometheus yourself")
+}
+
+func add(b []byte, section, lines string, took func([]byte) bool, taken string) ([]byte, error) {
 	before, err := read(b)
 	if err != nil {
 		return nil, err
 	}
-	if _, ok := key(before, "metrics"); ok {
-		return nil, errors.New("Traefik's main config file already has a metrics section, so the manager leaves it alone. Add addRoutersLabels: true under metrics.prometheus yourself")
+	if _, ok := key(before, section); ok {
+		return nil, errors.New(taken)
 	}
 	out := bytes.Clone(b)
 	if len(out) > 0 && out[len(out)-1] != '\n' {
 		out = append(out, '\n')
 	}
 	if bytes.Contains(b, []byte("\r\n")) {
-		out = append(out, "\r\n"+strings.ReplaceAll(block, "\n", "\r\n")...)
+		out = append(out, "\r\n"+strings.ReplaceAll(lines, "\n", "\r\n")...)
 	} else {
-		out = append(out, "\n"+block...)
+		out = append(out, "\n"+lines...)
 	}
 	after, err := read(out)
 	if err == nil {
-		delete(after, "metrics")
-		if !Enabled(out) || !reflect.DeepEqual(before, after) {
+		for k := range after {
+			if strings.EqualFold(k, section) {
+				delete(after, k)
+			}
+		}
+		if !took(out) || !reflect.DeepEqual(before, after) {
 			err = errors.New("changed")
 		}
 	}

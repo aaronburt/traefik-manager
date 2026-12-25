@@ -161,6 +161,30 @@ time and a chart over time.
 Counting starts when it is turned on. Requests in the few seconds before Traefik
 restarts can be missed.
 
+## Who's requesting
+
+An admin can see which addresses and apps requested each domain over the last
+hour, day or week, with the paths they asked for. Open a route and press
+**Who's requesting**, or tap a busy route on the phone overview.
+
+The first time, the panel shows the lines it will add to `traefik.yml` to turn on
+Traefik's access log, then restarts Traefik. It needs:
+
+- `TRAEFIK_STATIC_FILE`, `TRAEFIK_LOG_FILE` and `RESTARTER_SOCKET`, as in
+  `example/compose.yml`, with Traefik's own log written to a file.
+- `logs:/traefik/logs` in the `restarter` service's volumes, which lets it empty
+  the access log once the manager has read it. Older compose files don't have
+  this line. Add it, then run `docker compose pull` and `docker compose up -d`.
+
+The manager keeps a week of totals. Query strings are not kept. The log is
+`manager-access.log`, and it is the only file that gets emptied. If `traefik.yml`
+already has a JSON access log in the same folder, the manager reads it and leaves
+it alone. Behind a proxy such as Cloudflare you see the proxy's addresses unless
+the entry point trusts it (`forwardedHeaders.trustedIPs`).
+
+To turn it off, remove the `accessLog` section from `traefik.yml` and restart
+Traefik. What was kept is deleted within a week.
+
 ## Alerts
 
 Admins can add webhooks under Settings, Alerts: Discord, [ntfy](https://ntfy.sh),
