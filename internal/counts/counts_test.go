@@ -55,9 +55,39 @@ func TestCounting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	v := r.View()
+	if len(v.Series[1]) != 24 || v.Series[1][23] != 5 || v.Series[1][21] != 30 || v.Series[1][20] != -1 || v.Millis[1] != -1 {
+		t.Fatal(v.Series[1], v.Millis)
+	}
 	again.Now = func() time.Time { return now.Add(40 * time.Hour) }
 	again.Collect(context.Background(), true)
 	if got := again.View().Routes["shop"]; got != [5]int{0, 0, 35, 35, 35} {
 		t.Fatal(got)
+	}
+}
+
+func TestErrorsAndTiming(t *testing.T) {
+	ok, bad, sum, count := 10.0, 0.0, 100.0, 1000.0
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, "traefik_router_requests_total{code=\"200\",router=\"shop@file\"} %g\n", ok)
+		fmt.Fprintf(w, "traefik_router_requests_total{code=\"502\",router=\"shop@file\"} %g\n", bad)
+		fmt.Fprintf(w, "traefik_router_request_duration_seconds_sum{code=\"200\",router=\"shop@file\"} %g\n", sum)
+		fmt.Fprintf(w, "traefik_router_request_duration_seconds_count{code=\"200\",router=\"shop@file\"} %g\n", count)
+	}))
+	defer web.Close()
+	r, err := Open(filepath.Join(t.TempDir(), "counts.json"), web.URL, web.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.d.Since, r.d.Last = time.Now(), map[string]float64{}
+	r.Collect(context.Background(), true)
+	if v := r.View(); v.Millis[0] != -1 {
+		t.Fatal("totals from before timing began were counted", v.Millis)
+	}
+	ok, bad, sum, count = ok+3, bad+1, sum+0.2, count+4
+	r.Collect(context.Background(), true)
+	v := r.View()
+	if v.Millis[0] != 50 || v.Errors[0] <= 0 || v.Errors[0] >= 0.5 {
+		t.Fatal(v.Millis, v.Errors)
 	}
 }

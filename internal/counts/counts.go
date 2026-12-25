@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -29,11 +30,38 @@ const (
 
 var Periods = [5]time.Duration{time.Hour, 24 * time.Hour, 72 * time.Hour, 7 * 24 * time.Hour, keep}
 
+var bars = [5]struct {
+	n    int
+	each time.Duration
+}{{12, step}, {24, time.Hour}, {24, 3 * time.Hour}, {28, 6 * time.Hour}, {30, 24 * time.Hour}}
+
+const (
+	requests = "traefik_router_requests_total{"
+	seconds  = "traefik_router_request_duration_seconds_sum{"
+	timed    = "traefik_router_request_duration_seconds_count{"
+)
+
+type detail struct {
+	Requests float64 `json:"n,omitempty"`
+	Errors   float64 `json:"e,omitempty"`
+	Seconds  float64 `json:"s,omitempty"`
+	Timed    float64 `json:"c,omitempty"`
+}
+
+func (d *detail) add(o detail) {
+	d.Requests += o.Requests
+	d.Errors += o.Errors
+	d.Seconds += o.Seconds
+	d.Timed += o.Timed
+}
+
 type data struct {
 	Since   time.Time                    `json:"since,omitzero"`
 	Started float64                      `json:"started,omitempty"`
 	Last    map[string]float64           `json:"last,omitempty"`
 	Buckets map[int64]map[string]float64 `json:"buckets,omitempty"`
+	Details map[int64]detail             `json:"details,omitempty"`
+	Timing  bool                         `json:"timing,omitempty"`
 }
 
 type Recorder struct {
@@ -52,6 +80,9 @@ type Recorder struct {
 type View struct {
 	Since  time.Time         `json:"since,omitzero"`
 	Routes map[string][5]int `json:"routes"`
+	Errors [5]float64        `json:"errors"`
+	Millis [5]int            `json:"ms"`
+	Series [5][]int          `json:"series"`
 }
 
 func Open(path, metrics string, client *http.Client) (*Recorder, error) {
@@ -101,7 +132,7 @@ func parse(in io.Reader) (sample, error) {
 		}
 		name, value := line[:i], line[i+1:]
 		isStart := name == "process_start_time_seconds"
-		if !isStart && !strings.HasPrefix(name, "traefik_router_requests_total{") {
+		if !isStart && !strings.HasPrefix(name, requests) && !strings.HasPrefix(name, seconds) && !strings.HasPrefix(name, timed) {
 			continue
 		}
 		v, err := strconv.ParseFloat(value, 64)
@@ -162,21 +193,35 @@ func (r *Recorder) Collect(ctx context.Context, enabled bool) {
 	}
 	now := r.Now().UTC()
 	if r.d.Since.IsZero() {
-		r.d.Since, r.d.Started, r.d.Last = now, s.started, s.series
+		r.d.Since, r.d.Started, r.d.Last, r.d.Timing = now, s.started, s.series, true
 		r.write(now)
 		return
 	}
 	if s.started != r.d.Started {
 		r.d.Last = nil
 	}
-	added := map[string]float64{}
+	added, total := map[string]float64{}, detail{}
 	for series, v := range s.series {
 		was := r.d.Last[series]
 		if v < was {
 			was = 0
 		}
-		if name, _ := route(series); v > was {
-			added[name] += v - was
+		if v <= was {
+			continue
+		}
+		switch n := v - was; {
+		case strings.HasPrefix(series, requests):
+			name, _ := route(series)
+			added[name] += n
+			total.Requests += n
+			if strings.Contains(series, `code="5`) {
+				total.Errors += n
+			}
+		case !r.d.Timing:
+		case strings.HasPrefix(series, seconds):
+			total.Seconds += n
+		default:
+			total.Timed += n
 		}
 	}
 	next := maps.Clone(r.d.Last)
@@ -184,9 +229,17 @@ func (r *Recorder) Collect(ctx context.Context, enabled bool) {
 		next = map[string]float64{}
 	}
 	maps.Copy(next, s.series)
-	r.d.Started, r.d.Last = s.started, next
+	r.d.Started, r.d.Last, r.d.Timing = s.started, next, true
+	at := now.Truncate(step).Unix()
+	if total != (detail{}) {
+		if r.d.Details == nil {
+			r.d.Details = map[int64]detail{}
+		}
+		sum := r.d.Details[at]
+		sum.add(total)
+		r.d.Details[at] = sum
+	}
 	if len(added) > 0 {
-		at := now.Truncate(step).Unix()
 		if r.d.Buckets == nil {
 			r.d.Buckets = map[int64]map[string]float64{}
 		}
@@ -199,6 +252,7 @@ func (r *Recorder) Collect(ctx context.Context, enabled bool) {
 	}
 	if now.Sub(r.saved) >= save {
 		r.compact(now)
+		r.compactDetails(now)
 		r.write(now)
 	}
 }
@@ -217,6 +271,21 @@ func (r *Recorder) compact(now time.Time) {
 				r.d.Buckets[hour][name] += n
 			}
 			delete(r.d.Buckets, at)
+		}
+	}
+}
+
+func (r *Recorder) compactDetails(now time.Time) {
+	for at, d := range r.d.Details {
+		t := time.Unix(at, 0)
+		switch hour := t.Truncate(time.Hour).Unix(); {
+		case now.Sub(t) > keep:
+			delete(r.d.Details, at)
+		case now.Sub(t) > fine && hour != at:
+			sum := r.d.Details[hour]
+			sum.add(d)
+			r.d.Details[hour] = sum
+			delete(r.d.Details, at)
 		}
 	}
 }
@@ -252,6 +321,10 @@ func (r *Recorder) View() View {
 	defer r.mu.Unlock()
 	now := r.Now().UTC()
 	sums := map[string]*[5]float64{}
+	var series [5][]float64
+	for i, b := range bars {
+		series[i] = make([]float64, b.n)
+	}
 	for at, routes := range r.d.Buckets {
 		age := now.Sub(time.Unix(at, 0))
 		for name, n := range routes {
@@ -262,10 +335,38 @@ func (r *Recorder) View() View {
 				if age < p {
 					sums[name][i] += n
 				}
+				if back := int(max(age, 0) / bars[i].each); back < bars[i].n {
+					series[i][bars[i].n-1-back] += n
+				}
 			}
 		}
 	}
 	out := View{Since: r.d.Since, Routes: map[string][5]int{}}
+	var details [5]detail
+	for at, d := range r.d.Details {
+		age := now.Sub(time.Unix(at, 0))
+		for i, p := range Periods {
+			if age < p {
+				details[i].add(d)
+			}
+		}
+	}
+	for i, d := range details {
+		out.Millis[i] = -1
+		if d.Requests > 0 {
+			out.Errors[i] = d.Errors / d.Requests
+		}
+		if d.Timed > 0 {
+			out.Millis[i] = int(math.Round(1000 * d.Seconds / d.Timed))
+		}
+		out.Series[i] = make([]int, bars[i].n)
+		for j, v := range series[i] {
+			out.Series[i][j] = int(v)
+			if time.Duration(bars[i].n-1-j)*bars[i].each > now.Sub(r.d.Since) {
+				out.Series[i][j] = -1
+			}
+		}
+	}
 	for name, s := range sums {
 		var n [5]int
 		for i, v := range s {
