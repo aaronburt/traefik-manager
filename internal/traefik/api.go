@@ -35,11 +35,14 @@ type Item struct {
 }
 
 type EntryPoint struct {
-	Name     string `json:"name"`
-	Port     int    `json:"port"`
-	Protocol string `json:"protocol"`
-	Redirect string `json:"redirectsTo,omitempty"`
-	TLS      bool   `json:"tls"`
+	Name         string `json:"name"`
+	Port         int    `json:"port"`
+	Protocol     string `json:"protocol"`
+	Redirect     string `json:"redirectsTo,omitempty"`
+	TLS          bool   `json:"tls"`
+	CertResolver string `json:"certResolver,omitempty"`
+	TLSOptions   string `json:"tlsOptions,omitempty"`
+	AsDefault    bool   `json:"asDefault,omitempty"`
 }
 
 type Certificate struct {
@@ -149,10 +152,11 @@ func (c *Client) read(ctx context.Context) (*State, error) {
 	}
 
 	eps, err := list[struct {
-		Name    string
-		Address string
-		HTTP    struct {
-			TLS          *struct{}
+		Name      string
+		Address   string
+		AsDefault bool
+		HTTP      struct {
+			TLS          *struct{ CertResolver, Options string }
 			Redirections struct {
 				EntryPoint struct{ To string }
 			}
@@ -167,7 +171,11 @@ func (c *Client) read(ctx context.Context) (*State, error) {
 			proto = "tcp"
 		}
 		port, _ := strconv.Atoi(addr[strings.LastIndex(addr, ":")+1:])
-		s.EntryPoints = append(s.EntryPoints, EntryPoint{e.Name, port, proto, e.HTTP.Redirections.EntryPoint.To, e.HTTP.TLS != nil})
+		ep := EntryPoint{Name: e.Name, Port: port, Protocol: proto, Redirect: e.HTTP.Redirections.EntryPoint.To, AsDefault: e.AsDefault}
+		if t := e.HTTP.TLS; t != nil {
+			ep.TLS, ep.CertResolver, ep.TLSOptions = true, t.CertResolver, t.Options
+		}
+		s.EntryPoints = append(s.EntryPoints, ep)
 	}
 
 	if err := c.fill(ctx, s, ItemKinds); err != nil {
