@@ -105,14 +105,14 @@ jobs:
       - name: Scan the manager image
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
-          image: traefik-manager
+          image: oci-archive:${{ runner.temp }}/images/manager.tar
           severity-cutoff: medium
           only-fixed: true
           output-format: table
       - name: Scan the OAuth plugin image
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
-          image: traefik-manager-oauth
+          image: oci-archive:${{ runner.temp }}/images/oauth.tar
           severity-cutoff: medium
           only-fixed: true
           output-format: table
