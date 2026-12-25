@@ -153,6 +153,11 @@ yourself. The manager reads the counts from `/metrics` at `TRAEFIK_API_URL`;
 set `TRAEFIK_METRICS_URL` if yours are elsewhere. No visitor addresses are
 stored.
 
+Once on, the overview puts problem routes first, then the busiest, with their
+requests over the last 24 hours. On a phone the overview shows totals instead of
+the map: requests, the share answered with a 5xx status, the average response
+time and a chart over time.
+
 Counting starts when it is turned on. Requests in the few seconds before Traefik
 restarts can be missed.
 

@@ -1,5 +1,5 @@
 import { TYPES, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, showAddr } from './model.js';
-import { S, V, NAV, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, routeRows, shortText, routeFlow, tryUrl, tryResult, routeKey, epsOf, svcKey, hasMw, redirects, asRoute, asYaml, tlsRules, gutter, isAdmin } from './views.js';
+import { S, V, NAV, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, routeRows, shortText, trafficOrder, trafficShare, routeFlow, tryUrl, tryResult, routeKey, epsOf, svcKey, hasMw, redirects, asRoute, asYaml, tlsRules, gutter, isAdmin } from './views.js';
 
 const $ = s => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -156,14 +156,15 @@ const drawMap = () => {
   const m = $('#map'); if (!m) return;
   const b = m.getBoundingClientRect(), rect = n => m.querySelector(`[data-n="${CSS.escape(n)}"]`)?.getBoundingClientRect();
   const pt = (n, side) => { const x = rect(n); return x && [x[side] - b.left, x.top + x.height / 2 - b.top]; };
-  const P = (k, a, z, c) => { if (!a || !z) return ''; const h = (z[0] - a[0]) / 2; return `<path data-r="${e(k)}" class="${c}" d="M${a} C${a[0] + h},${a[1]} ${z[0] - h},${z[1]} ${z}"/>`; };
-  const mid = m.querySelector('.mws').offsetParent;
+  const P = (k, a, z, c) => { if (!a || !z) return ''; const h = (z[0] - a[0]) / 2; return `<path data-r="${e(k)}"${wide.has(k) ? ` data-sw="${wide.get(k).toFixed(1)}"` : ''} class="${c}" d="M${a} C${a[0] + h},${a[1]} ${z[0] - h},${z[1]} ${z}"/>`; };
+  const mid = m.querySelector('.mws').offsetParent, wide = trafficShare();
   m.querySelector('svg').innerHTML = redirects().map(([x, y]) => { let a = rect('e-' + x), z = rect('e-' + y); if (!a || !z) return ''; if (a.top > z.top) [a, z] = [z, a]; const cx = a.left - b.left + a.width / 2; return `<path d="M${cx} ${a.bottom - b.top}V${z.top - b.top}"/>`; }).join('') +
-    all('routers', S.D.live).map(r => {
+    trafficOrder().reverse().map(r => {
       const k = routeKey(r), c = r.status.level, s = 's-' + svcKey(r);
       return epsOf(r).map(p => P(k, pt('e-' + p, 'right'), pt('r-' + k, 'left'), '')).join('') +
         (mid ? P(k, pt('r-' + k, 'right'), pt('m-' + k, 'left'), c) + (hasMw(r) ? '' : P(k, pt('m-' + k, 'left'), pt('m-' + k, 'right'), c)) + P(k, pt('m-' + k, 'right'), pt(s, 'left'), c) : P(k, pt('r-' + k, 'right'), pt(s, 'left'), c));
     }).join('');
+  m.querySelectorAll('[data-sw]').forEach(p => { p.style.strokeWidth = p.dataset.sw + 'px'; });
 };
 const trace = t => { const m = $('#map'); if (!m) return; const k = t?.closest?.('#map [data-route]')?.dataset.route; m.classList.toggle('on', !!k); m.querySelectorAll('path').forEach(p => p.classList.toggle('hot', !!k && p.dataset.r === k)); };
 
@@ -185,6 +186,7 @@ const render = focus => {
   const list = sc ? sc.list : plug ? 'plugins' : S.view, sec = list === 'request-counts' ? 'routes' : ['access', 'alerts', 'plugins', 'updates', 'restart'].includes(list) ? 'preferences' : list;
   document.querySelectorAll('[data-nav]').forEach(a => a.dataset.nav === sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   document.querySelectorAll('[data-w]').forEach(x => { x.style.width = x.dataset.w + '%'; });
+  document.querySelectorAll('[data-h]').forEach(x => { x.style.height = x.dataset.h + '%'; });
   frame();
   if (sc) loadFull(sc);
   if ($('#try')) testAddress();
@@ -635,12 +637,30 @@ document.addEventListener('input', ev => {
 });
 document.addEventListener('change', ev => {
   const t = ev.target;
+  if (t.name === 'mper') { S.f.per = t.value; S.bar = -1; render('#' + t.id); }
   if (t.id === 'fper') { S.f.per = t.value; $('#rows').innerHTML = routeRows(); $('#short').textContent = shortText(); say($('#short').textContent || 'Counts updated'); }
   if (t.id === 'fst') { S.f.st = t.value; $('#rows').innerHTML = routeRows(); say(many(document.querySelectorAll('#rows tbody tr').length, 'route') + ' shown'); }
   if (t.name === 'zoom') { S.prefs.zoom = t.value; applyPrefs(); }
   if (t.id === 'contrast' || t.id === 'motion') { S.prefs[t.id] = t.checked ? (t.id === 'contrast' ? 'more' : 'less') : ''; applyPrefs(); }
   if (t.dataset.role) run(t, async () => { await api('PATCH', '/api/people/' + enc(t.dataset.role), { role: t.value }); S.people.find(p => p.id === t.dataset.role).role = t.value; toast('Role changed.'); }, x => { toast(x.message); render('#' + CSS.escape(t.id)); });
   if (t.id === 'idle') run(t, async () => { await api('PUT', '/api/settings/idle', { minutes: +t.value }); S.settings.idleMinutes = +t.value; toast('Sign-in rules saved.'); });
+});
+const pickBar = i => {
+  const bars = [...document.querySelectorAll('#chart i')];
+  S.bar = Math.max(0, Math.min(bars.length - 1, i));
+  bars.forEach((b, k) => b.classList.toggle('on', k === S.bar));
+  $('#read').textContent = bars[S.bar].dataset.t;
+};
+for (const type of ['pointerdown', 'pointermove']) document.addEventListener(type, ev => {
+  const box = ev.target.closest?.('#chart .bars'); if (!box) return;
+  const r = box.getBoundingClientRect();
+  pickBar(Math.floor((ev.clientX - r.left) / r.width * box.children.length));
+});
+document.addEventListener('keydown', ev => {
+  if (ev.target.id !== 'chart' || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) return;
+  ev.preventDefault();
+  const n = document.querySelectorAll('#chart i').length, at = S.bar < 0 ? n : S.bar;
+  pickBar(ev.key === 'Home' ? 0 : ev.key === 'End' ? n - 1 : at + (ev.key === 'ArrowLeft' ? -1 : 1));
 });
 document.addEventListener('mouseover', ev => trace(ev.target));
 document.addEventListener('focusin', ev => trace(ev.target));
