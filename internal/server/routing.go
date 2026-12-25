@@ -806,10 +806,19 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, _ store.Person
 
 // state is everything the web page shows, in one answer.
 func (s *Server) state(w http.ResponseWriter, r *http.Request, p store.Person) {
-	v, err := s.look(r)
+	out, err := s.snapshot(r, p)
 	if err != nil {
 		fail(w, err)
 		return
+	}
+	reply(w, 200, out)
+}
+
+// snapshot is everything the web page shows to p.
+func (s *Server) snapshot(r *http.Request, p store.Person) (map[string]any, error) {
+	v, err := s.look(r)
+	if err != nil {
+		return nil, err
 	}
 	all := func(v view) map[string][]item {
 		out := map[string][]item{}
@@ -822,18 +831,17 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request, p store.Person) {
 	}
 	ch, err := s.pending(p)
 	if err != nil {
-		fail(w, err)
-		return
+		return nil, err
 	}
 	draft := all(v)
 	live := draft
 	if len(v.drafts) > 0 {
 		live = all(v.applied())
 	}
-	reply(w, 200, map[string]any{
+	return map[string]any{
 		"me": map[string]string{"id": p.ID, "name": p.Name, "role": p.Role}, "overview": s.summary(v), "live": live, "draft": draft,
 		"certificates": s.certs(v), "changes": ch.Changes, "lastApplied": ch.Last, "notifications": s.notes(v, p), "canRestart": s.RestartSocket != "",
-	})
+	}, nil
 }
 
 type note struct {

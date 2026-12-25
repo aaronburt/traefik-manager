@@ -43,6 +43,10 @@ type Server struct {
 	sso   map[string]ssoState
 	totp  map[string]string // new TOTP secrets, by setup token digest
 	again restartState
+
+	streams  map[string]*stream
+	done     chan struct{}
+	stopping sync.Once
 }
 
 type half struct {
@@ -98,6 +102,7 @@ var rank = map[string]int{store.Viewer: 1, store.Editor: 2, store.Admin: 3}
 func (s *Server) Handler() http.Handler {
 	s.limit = auth.NewLimiter()
 	s.halfs, s.sso, s.totp = map[string]*half{}, map[string]ssoState{}, map[string]string{}
+	s.streams, s.done = map[string]*stream{}, make(chan struct{})
 	if s.Now == nil {
 		s.Now = time.Now
 	}
@@ -130,6 +135,8 @@ func (s *Server) Handler() http.Handler {
 
 	as(store.Viewer, "GET /api/me", s.me)
 	as(store.Viewer, "GET /api/state", s.state)
+	as(store.Viewer, "GET /api/events", s.events)
+	as(store.Viewer, "POST /api/events/{id}/sync", s.syncEvents)
 	as(store.Viewer, "GET /api/overview", s.overview)
 	as(store.Viewer, "GET /api/notifications", s.notifications)
 	as(store.Viewer, "GET /api/certificates", s.certificates)

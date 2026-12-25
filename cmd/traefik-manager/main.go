@@ -111,6 +111,7 @@ func serve() error {
 		StaticFile: os.Getenv("TRAEFIK_STATIC_FILE"), LogFile: os.Getenv("TRAEFIK_LOG_FILE"), RestartSocket: os.Getenv("RESTARTER_SOCKET"),
 	}
 	h := &http.Server{Addr: env("LISTEN", ":9000"), Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
+	h.RegisterOnShutdown(s.Stop)
 	if l := s.FirstSetup(); l != "" {
 		slog.Info("nobody can sign in yet; open this link to create the first admin", "link", l)
 	}

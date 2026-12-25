@@ -25,22 +25,103 @@ const api = async (method, path, body, background) => {
 };
 const at = (kind, name) => `/api/config/${kind}/${enc(name)}`;
 
-let seen = '', timer = 0, offline = false, lost = false;
-const load = async background => {
-  let D;
-  try { D = await api('GET', '/api/state', null, background); }
-  catch (x) { if (S.D && x.status !== 401) { offline = true; keepBar(); } throw x; }
-  const text = JSON.stringify(D), fresh = text !== seen || offline;
-  seen = text; offline = false; S.D = D;
-  return fresh;
+/* The page is filled once. After that the server sends only what changed. */
+let stream = null, syncs = 0, timer = 0, offline = false, lost = false;
+const unreachable = () => new Failed(0, "The panel can't be reached. Check your connection and try again.");
+
+const byName = (a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+const merge = (D, m) => {
+  const out = { ...D, ...m.set };
+  for (const [part, kinds] of Object.entries(m.items || {})) {
+    out[part] = { ...out[part] };
+    for (const [kind, c] of Object.entries(kinds)) {
+      const l = new Map(out[part][kind].map(i => [i.name, i]));
+      (c.remove || []).forEach(n => l.delete(n));
+      (c.set || []).forEach(i => l.set(i.name, i));
+      out[part][kind] = c.all || [...l.values()].sort(byName);
+    }
+  }
+  return out;
 };
+
+const connect = () => {
+  const cut = new AbortController(), s = { id: '', synced: -1, waits: [], over: null };
+  let quiet = 0;
+  /* end(x) drops the stream, and says why to whoever is waiting. */
+  s.end = x => {
+    if (s.over) return;
+    s.over = x || unreachable(); clearTimeout(quiet); cut.abort();
+    if (stream === s) stream = null;
+    s.waits.splice(0).forEach(w => w.no(s.over));
+  };
+  s.wait = n => new Promise((ok, no) => n <= s.synced ? ok() : s.over ? no(s.over) : s.waits.push({ n, ok, no }));
+  const dropped = x => {
+    if (s.over) return;
+    const was = s.synced >= 0;
+    s.end(x);
+    if (!was || !S.D) return; // whoever is waiting hears about it
+    if (s.over.status === 401) return toGate({ error: 'You were signed out. Sign in again.' });
+    offline = true; keepBar(); poll(3000);
+  };
+  const hear = m => {
+    if (m.gone) return dropped(new Failed(401, 'Sign in first.'));
+    if (m.error) return dropped(new Failed(500, m.error));
+    const shown = !S.gate && $('#app'), news = m.set || m.items;
+    if (m.state) { s.id = m.id; S.D = m.state; s.synced = 0; }
+    else { if (news) S.D = merge(S.D, m); if (m.sync) s.synced = m.sync; }
+    if ((m.state || news) && shown) update();
+    s.waits = s.waits.filter(w => w.n > s.synced || w.ok());
+  };
+  /* The server speaks every 2 seconds, so silence means the line is dead. */
+  const beat = () => { clearTimeout(quiet); quiet = setTimeout(() => dropped(unreachable()), 10000); };
+  (async () => {
+    beat();
+    const r = await fetch('/api/events', { headers: { 'X-Background': '1' }, signal: cut.signal });
+    if (!r.ok) return dropped(r.status === 401 ? new Failed(401, 'Sign in first.') : unreachable());
+    const read = r.body.pipeThrough(new TextDecoderStream()).getReader();
+    for (let text = '';;) {
+      const { value, done } = await read.read();
+      if (done || s.over) break;
+      beat(); text += value;
+      for (let end; (end = text.indexOf('\n\n')) >= 0; text = text.slice(end + 2)) if (text.startsWith('data: ')) hear(JSON.parse(text.slice(6, end)));
+    }
+    dropped(unreachable());
+  })().catch(() => dropped(unreachable()));
+  return s;
+};
+
+/* Brings S.D up to date now, connecting first if need be. */
+const load = async () => {
+  let s = stream;
+  try {
+    if (!s) await (s = stream = connect()).wait(0);
+    else {
+      await s.wait(0);
+      const n = ++syncs;
+      await api('POST', `/api/events/${s.id}/sync`, { n }, true);
+      await s.wait(n);
+    }
+  } catch (x) {
+    s.end(x);
+    if (x.status === 404) return load(); // the server restarted: connect again
+    if (S.D && x.status !== 401) { offline = true; keepBar(); }
+    throw x;
+  }
+  if (offline) {
+    offline = false;
+    if (!S.gate && $('#app')) update();
+    if (lost) { lost = false; if (!S.D.lastApplied) toast('The panel is back. The change was undone.'); }
+  }
+};
+/* Reconnects after a break. While a change waits to be kept, it also makes a
+   new request, to find out whether the panel can still be reached. */
 const poll = wait => {
   clearTimeout(timer);
   timer = setTimeout(async () => {
     if (!S.D) return;
-    if (!document.hidden) try { if (await load(true) && S.D) { update(); if (lost) { lost = false; if (!S.D.lastApplied) toast('The panel is back. The change was undone.'); } } } catch { /* shown by load */ }
+    if (!document.hidden && (!stream || offline || S.D.lastApplied?.confirmBy)) try { await load(); } catch { /* shown by load */ }
     if (S.D) poll();
-  }, wait ?? (offline || S.D?.lastApplied?.confirmBy ? 3000 : 15000));
+  }, wait ?? 3000);
 };
 /* Fresh data arrived while someone may be typing: leave forms alone. */
 const update = () => {
@@ -194,7 +275,7 @@ const loadPlugin = async id => {
 const toGate = async (g = {}) => {
   clearTimeout(timer);
   Object.assign(S, { D: null, view: '', forms: {}, people: null, settings: null, plugins: null, plugin: null, pform: null, link: null, restart: null, gate: { step: 'password', ...g } });
-  seen = ''; offline = false; noteHtml = ''; $('#toasts').innerHTML = ''; if ($('#pal').open) $('#pal').close();
+  stream?.end(); offline = false; noteHtml = ''; $('#toasts').innerHTML = ''; if ($('#pal').open) $('#pal').close();
   const mine = S.gate;
   render();
   try { const o = await api('GET', '/api/sign-in'); if (S.gate !== mine) return; Object.assign(mine, o); if ((o.plugins.length || o.needsFirstAdmin) && mine.step === 'password' && !$('#user')?.value) render(); }
@@ -393,7 +474,7 @@ const ACT = {
     if (x.status && !offline) { S.applyError = x; await load().catch(() => {}); if (S.D) render('#errs'); return; }
     offline = lost = true; keepBar(); poll(1000); toast("The connection dropped while applying. If the panel doesn't come back, the change is undone after 60 seconds.");
   }),
-  out: () => run(null, async () => { await api('POST', '/api/sign-out'); history.replaceState(null, '', '#overview'); toGate(); }),
+  out: () => run(null, async () => { stream?.end(); await api('POST', '/api/sign-out'); history.replaceState(null, '', '#overview'); toGate(); }),
   gate: () => toGate(),
   peek: t => { const p = $('#pass'), s = p.type === 'password'; p.type = s ? 'text' : 'password'; t.textContent = s ? 'Hide' : 'Show'; t.setAttribute('aria-pressed', s); },
   reset: t => run(t, async () => { const p = S.people.find(p => p.id === t.dataset.id), r = await api('POST', `/api/people/${enc(p.id)}/reset`); S.link = { name: p.name, url: r.setupLink }; render('#link'); }),
@@ -501,7 +582,8 @@ document.addEventListener('change', ev => {
 });
 document.addEventListener('mouseover', ev => trace(ev.target));
 document.addEventListener('focusin', ev => trace(ev.target));
-document.addEventListener('visibilitychange', () => { if (!document.hidden && S.D) poll(0); });
+/* A hidden tab needs no news. It asks again when it is looked at. */
+document.addEventListener('visibilitychange', () => { if (document.hidden) stream?.end(); else if (S.D) poll(0); });
 addEventListener('hashchange', () => nav());
 addEventListener('beforeunload', ev => { if (Object.values(S.forms).some(d => d.dirty)) ev.preventDefault(); });
 new ResizeObserver(() => S.D && drawMap()).observe($('#root'));

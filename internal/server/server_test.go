@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -293,6 +294,73 @@ func TestMiddlewareCode(t *testing.T) {
 		if _, err := (input{YAML: y}).value("http/middlewares"); (err == nil) != ok {
 			t.Errorf("%q: %v", y, err)
 		}
+	}
+}
+
+func TestEvents(t *testing.T) {
+	s, h, c := setup(t)
+	defer s.Stop()
+	rules := func(name, host string) {
+		y := "http:\n  routers:\n    " + name + ": {rule: Host(`" + host + "`), service: s}\n    z: {rule: Host(`z.example`), service: s}\n  services:\n    s: {loadBalancer: {servers: [{url: 'http://x'}]}}\n"
+		if err := os.WriteFile(filepath.Join(s.Config.Dir, "a.yml"), []byte(y), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rules("a", "a.example")
+	w := httptest.NewRecorder()
+	if err := s.start(w, "1"); err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(h.URL)
+	c.Jar.SetCookies(u, w.Result().Cookies())
+
+	res, err := c.Get(h.URL + "/api/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	lines := bufio.NewScanner(res.Body)
+	lines.Buffer(nil, 1<<20)
+	next := func() string {
+		for lines.Scan() {
+			if d, ok := strings.CutPrefix(lines.Text(), "data: "); ok {
+				return d
+			}
+		}
+		t.Fatal("the stream ended:", lines.Err())
+		return ""
+	}
+	first := next()
+	var hello struct {
+		ID    string
+		State map[string]any
+	}
+	if err := json.Unmarshal([]byte(first), &hello); err != nil || hello.ID == "" || hello.State["draft"] == nil {
+		t.Fatal(err, first)
+	}
+	ask := func(n int) string {
+		if code := post(t, c, h.URL+"/api/events/"+hello.ID+"/sync", map[string]int{"n": n}); code != 204 {
+			t.Fatal("sync:", code)
+		}
+		for {
+			if m := next(); strings.Contains(m, fmt.Sprintf(`"sync":%d`, n)) {
+				return m
+			}
+		}
+	}
+	if m := ask(1); strings.Contains(m, "a.example") {
+		t.Error("sent again what had not changed:", m)
+	}
+	rules("a", "b.example")
+	if m := ask(2); !strings.Contains(m, "b.example") || strings.Contains(m, "z.example") {
+		t.Error("an edit:", m)
+	}
+	rules("renamed", "b.example")
+	if m := ask(3); !strings.Contains(m, `"remove":["a"]`) || !strings.Contains(m, `"name":"renamed"`) || strings.Contains(m, "z.example") {
+		t.Error("a rename:", m)
+	}
+	_ = s.Store.Update(func(d *store.Data) error { d.Sessions = map[string]store.Session{}; return nil })
+	for next() != `{"gone":true}` {
 	}
 }
 

@@ -162,6 +162,8 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `POST /api/setup/finish` | `{token, password, code}`, plus `{name, email}` for the first admin |
 | `GET /api/me` | |
 | `GET /api/state` | Everything the web page shows, in one answer |
+| `GET /api/events` | The same, as server-sent events: everything once, then only what changed |
+| `POST /api/events/{id}/sync` | `{n}`, sends that stream its changes now, marked `sync: n` |
 | `GET /api/overview` | Version, entry points, certificate resolvers |
 | `GET /api/notifications` | What needs fixing |
 | `GET /api/config/{section}` | Entries with live status |
@@ -190,6 +192,10 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 
 Requests that a page makes on a timer should send `X-Background: 1`, so that
 they don't keep an idle session alive.
+
+The page is filled from `/api/events` and stays connected while it is in view.
+A proxy in front of the manager has to pass the stream through as it arrives, so
+don't put a buffering middleware on the panel's route.
 
 ## Working on it
 
