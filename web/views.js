@@ -46,7 +46,7 @@ const opt = (o, v) => Object.entries(o).map(([k, t]) => `<option value="${e(k)}"
 const plain = 'autocomplete="off" autocapitalize="none" spellcheck="false"';
 const input = (i, f, v, err, more = '') => `<input id="${i}" data-f="${f}" value="${e(v)}" ${plain}${desc(i, 0, err)} ${more}>`;
 const check = (i, f, v, label) => `<label class="chk"><input type="checkbox" id="${i}" data-f="${f}"${v ? ' checked' : ''}><b>${label}</b></label>`;
-const table = (caption, cols, rows) => `<table role="table"><caption class="vh">${caption}</caption><thead role="rowgroup"><tr role="row">${cols.map(c => `<th role="columnheader" scope="col"${c.sort ? ` aria-sort="${c.sort}"` : ''}>${c.h || c}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.map(r => `<tr role="row">${r.map((c, i) => i ? `<td role="cell"${i === r.length - 1 && cols[i].act ? ' class="act"' : ` data-l="${e(cols[i].l || cols[i])}"`}>${c}</td>` : `<th role="rowheader" scope="row">${c}</th>`).join('')}</tr>`).join('')}</tbody></table>`;
+const table = (caption, cols, rows, cls = []) => `<table role="table"><caption class="vh">${caption}</caption><thead role="rowgroup"><tr role="row">${cols.map(c => `<th role="columnheader" scope="col"${c.sort ? ` aria-sort="${c.sort}"` : ''}>${c.h || c}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.map((r, n) => `<tr role="row"${cls[n] ? ` class="${cls[n]}"` : ''}>${r.map((c, i) => i ? `<td role="cell"${i === r.length - 1 && cols[i].act ? ' class="act"' : ` data-l="${e(cols[i].l || cols[i])}"`}>${c}</td>` : `<th role="rowheader" scope="row">${c}</th>`).join('')}</tr>`).join('')}</tbody></table>`;
 const act = { act: 1, h: '<span class="vh">Actions</span>' };
 const PAGE = { 'request-counts': 'Turn on request counts', overview: 'Overview', routes: 'Routes', services: 'Services', middlewares: 'Middlewares', certificates: 'Certificates', preferences: 'Settings', access: 'People and sign-in', plugins: 'Plugins', restart: 'Restart Traefik' };
 const crumbs = (trail, here) => `<nav class="crumbs" aria-label="Breadcrumb"><ol>${trail.map(h => `<li><a href="#${h}">${PAGE[h]}</a>${ic('chev')}</li>`).join('')}<li aria-current="page">${e(here)}</li></ol></nav>`;
@@ -148,17 +148,16 @@ const hitSide = it => {
   const some = PERIODS.some((_, i) => short(i));
   return `<section>${h}<dl class="hits">${PERIODS.map(([l], i) => `<div><dt>Last ${l}${short(i) ? '<sup aria-hidden="true">*</sup><span class="vh">, incomplete</span>' : ''}</dt><dd class="num">${num(hitsOf(it, i))}</dd></div>`).join('')}</dl>${some ? `<p class="hint">* Counting began ${began()} ago.</p>` : ''}</section>`;
 };
-const httpsOf = r => { const t = get(r.definition, 'tls'); return !t ? 'Off' : get(t, 'certResolver') ? 'Automatic' : 'Uploaded'; };
 export const routeRows = () => {
   const f = S.f, q = f.q.toLowerCase();
   const l = all('routers').filter(r => (!q || (r.name + ' ' + shown(r) + ' ' + String(get(r.definition, 'rule')) + ' ' + svcOf(r)).toLowerCase().includes(q)) && (!f.st || r.status.level === f.st));
-  const key = { name: r => r.name, addr: shown, svc: svcOf, st: r => ({ bad: 0, warn: 1, wait: 2, ok: 3 })[r.status.level], hits: r => hitsOf(r, +f.per) ?? -1 }[f.sort === 'hits' && !counting() ? 'name' : f.sort];
+  const key = { name: r => r.name, addr: shown, svc: svcOf, hits: r => hitsOf(r, +f.per) ?? -1 }[f.sort === 'hits' && !counting() ? 'name' : f.sort];
   l.sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * f.dir; });
   const sh = (k, l) => ({ l, h: `<button data-a="sort" data-k="${k}" id="sort-${k}">${l}${f.sort === k ? ic(f.dir > 0 ? 'up' : 'down') : ''}</button>`, sort: f.sort === k ? (f.dir > 0 ? 'ascending' : 'descending') : '' });
-  if (l.length) return table('Routes', [sh('name', 'Route'), sh('addr', 'Address'), sh('svc', 'Service'), 'HTTPS', ...(counting() ? [sh('hits', 'Requests')] : []), sh('st', 'Status'), act], l.map(r => [
-    `<a href="#${id('route', r)}">${label(r)}</a> ${source(r)} ${proto(r)} ${changed(r.change)}`,
+  if (l.length) return table('Routes', [sh('name', 'Route'), sh('addr', 'Address'), sh('svc', 'Service'), ...(counting() ? [sh('hits', 'Requests')] : []), act], l.map(r => [
+    `<a href="#${id('route', r)}">${label(r)}</a> ${source(r)} ${proto(r)} ${changed(r.change)} ${protoOf(r) !== 'udp' && !get(r.definition, 'tls') ? '<span class="tag">No HTTPS</span>' : ''}${r.status.level === 'ok' ? `<span class="vh">${e(r.status.text)}</span>` : `<span class="under">${st(stOf(r))}</span>`}`,
     r.addresses ? r.addresses.map(a => `<div class="any">${e(showAddr(a, protoOf(r)))}</div>`).join('') : `<code>${e(shown(r))}</code>`,
-    `<span class="any">${e(svcOf(r))}</span>`, protoOf(r) === 'udp' ? '<span class="soft">None</span>' : httpsOf(r), ...(counting() ? [hitCell(r)] : []), st(stOf(r)), open('route', r)]));
+    `<span class="any">${e(svcOf(r))}</span>`, ...(counting() ? [hitCell(r)] : []), open('route', r)]), l.map(r => 'r-' + r.status.level));
   return all('routers').length ? '<div class="empty"><h2>No routes match</h2><button data-a="clear">Clear filters</button></div>' : `<div class="empty"><h2>No routes yet</h2></div>`;
 };
 V.routes = () => `<div class="bar"><h1 tabindex="-1">Routes</h1><div class="tools" role="search"><div class="f"><label class="vh" for="q">Search routes</label><input id="q" type="search" placeholder="Search routes" value="${e(S.f.q)}" autocomplete="off"></div><div class="f"><label class="vh" for="fst">Status</label><select id="fst">${opt({ '': 'Any status', ok: 'Working', warn: 'Warning', bad: 'Not working', wait: 'Not checked yet' }, S.f.st)}</select></div>${counting() ? `<div class="f"><label class="vh" for="fper">Count requests over</label><select id="fper">${opt(Object.fromEntries(PERIODS.map(([l], i) => [i, 'Last ' + l])), S.f.per)}</select></div>` : ''}</div>${add('new-route', 'Add route')}</div>${countsNote()}<div id="rows">${routeRows()}</div>`;
