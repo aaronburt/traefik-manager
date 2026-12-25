@@ -1,0 +1,366 @@
+// The HTML of every screen. Nothing here changes data: app.js does that.
+import { TYPES, MATCH, STRATEGIES, get, bare, yaml, rule, showAddr, routeForm, routeYaml, serviceForm, serversOf, middlewareForm, middlewareDef, serviceDef, typeOf, lines, facts, tlsName, tlsForm, diff } from './model.js';
+
+/* D is the server's latest answer to /api/state. The rest is what this page keeps. */
+export const S = {
+  D: null, view: '', from: '', forms: {}, f: { q: '', st: '', src: '', sort: 'name', dir: 1 },
+  gate: null, people: null, settings: null, link: null, restart: null, sure: '',
+  prefs: { zoom: '90', contrast: '', motion: '' },
+};
+
+export const e = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+export const ic = n => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+export const many = (n, w, p) => `${n} ${n === 1 ? w : p || w + 's'}`;
+export const canEdit = () => S.D.me.role !== 'viewer';
+export const isAdmin = () => S.D.me.role === 'admin';
+const cap = s => s[0].toUpperCase() + s.slice(1);
+
+/* ---------- looking things up ---------- */
+const PROTOS = ['http', 'tcp', 'udp'];
+export const all = (what, set = S.D.draft) => PROTOS.flatMap(p => set[`${p}/${what}`] || []);
+export const find = (proto, what, name, set = S.D.draft) => (set[`${proto}/${what}`] || []).find(i => i.name === bare(name));
+/* A name inside a Docker entry means another Docker entry, unless it says otherwise. */
+const full = (it, n) => { n = String(n ?? ''); return it.source === 'file' || n.includes('@') ? bare(n) : `${n}@${it.source}`; };
+const protoOf = it => it.kind.split('/')[0];
+const builtIn = n => n.endsWith('@internal');
+const svcOf = it => full(it, get(it.definition, 'service'));
+const mwOf = it => (get(it.definition, 'middlewares') || []).map(m => full(it, m));
+export const id = (screen, it) => `${screen}/${protoOf(it)}/${encodeURIComponent(it.name)}`;
+const SCREEN = { routers: 'route', services: 'service', middlewares: 'middleware' };
+export const linkTo = (kind, name) => { const [p, w] = kind.split('/'); return SCREEN[w] ? `${SCREEN[w]}/${p}/${encodeURIComponent(name)}` : w === 'options' ? 'tls-rules/' + encodeURIComponent(name) : 'certificates'; };
+const covers = (d, h) => d === h || (d.startsWith('*.') && h.split('.').slice(1).join('.') === d.slice(2));
+const resolver = n => { const r = S.D.overview.resolvers.find(r => r.name === n); return `Automatic, ${n}` + (r?.challenge ? ` (${r.challenge.toUpperCase()} challenge)` : ''); };
+const entryPoints = d => {
+  const known = S.D.overview.entryPoints.filter(p => (p.protocol === 'udp') === (d.proto === 'udp') && (p.name !== 'traefik' || d.ep.includes(p.name)));
+  return [...known, ...d.ep.filter(n => !known.some(p => p.name === n)).map(name => ({ name, port: 0 }))];
+};
+const port = n => { const p = S.D.overview.entryPoints.find(p => p.name === n); return p ? `${n}, port ${p.port}` : n; };
+const mwLabel = it => { const t = it && (typeOf(it.definition) || Object.keys(it.definition)[0]); return !it ? 'Missing' : TYPES[t]?.[0] || t || 'Empty'; };
+export const blankRoute = () => {
+  const o = S.D.overview, eps = o.entryPoints.filter(p => p.protocol !== 'udp' && p.name !== 'traefik'), ep = eps.find(p => p.port === 443) || eps.find(p => p.tls) || eps.find(p => !p.redirectsTo) || eps[0];
+  const r = o.resolvers.find(r => r.challenge === 'dns') || o.resolvers[0];
+  return { isNew: true, name: '', proto: 'http', addr: [{ host: '', match: 'all', path: '' }], custom: null, ep: ep ? [ep.name] : [], svc: '', mw: [], tls: r ? 'r:' + r.name : ep && (ep.tls || ep.port === 443) ? 'file' : 'off', tlsRest: {}, opt: 'default', prio: '', extra: '', err: {} };
+};
+
+/* ---------- small pieces ---------- */
+const st = ([c, t]) => `<span class="st ${c}">${ic(c)}${e(t)}</span>`;
+const stOf = it => [it.status.level, it.status.text];
+export const fld = (i, label, html, hint, err) => `<div class="f"><label for="${i}">${label}</label>${hint ? `<span class="hint" id="${i}-h">${hint}</span>` : ''}${html}${err ? `<span class="err" id="${i}-e">${ic('bad')}${e(err)}</span>` : ''}</div>`;
+const desc = (i, hint, err) => { const d = [hint && i + '-h', err && i + '-e'].filter(Boolean).join(' '); return (d ? ` aria-describedby="${d}"` : '') + (err ? ' aria-invalid="true"' : ''); };
+const opt = (o, v) => Object.entries(o).map(([k, t]) => `<option value="${e(k)}"${k === String(v) ? ' selected' : ''}>${e(t)}</option>`).join('');
+const plain = 'autocomplete="off" autocapitalize="none" spellcheck="false"';
+const input = (i, f, v, err, more = '') => `<input id="${i}" data-f="${f}" value="${e(v)}" ${plain}${desc(i, 0, err)} ${more}>`;
+const check = (i, f, v, label) => `<label class="chk"><input type="checkbox" id="${i}" data-f="${f}"${v ? ' checked' : ''}><b>${label}</b></label>`;
+const table = (caption, cols, rows) => `<table role="table"><caption class="vh">${caption}</caption><thead role="rowgroup"><tr role="row">${cols.map(c => `<th role="columnheader" scope="col"${c.sort ? ` aria-sort="${c.sort}"` : ''}>${c.h || c}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.map(r => `<tr role="row">${r.map((c, i) => i ? `<td role="cell"${i === r.length - 1 && cols[i].act ? ' class="act"' : ` data-l="${e(cols[i].l || cols[i])}"`}>${c}</td>` : `<th role="rowheader" scope="row">${c}</th>`).join('')}</tr>`).join('')}</tbody></table>`;
+const act = { act: 1, h: '<span class="vh">Actions</span>' };
+const PAGE = { overview: 'Overview', routes: 'Routes', services: 'Services', middlewares: 'Middlewares', certificates: 'Certificates', preferences: 'Settings', access: 'People and sign-in', restart: 'Restart Traefik' };
+const crumbs = (trail, here) => `<nav class="crumbs" aria-label="Breadcrumb"><ol>${trail.map(h => `<li><a href="#${h}">${PAGE[h]}</a>${ic('chev')}</li>`).join('')}<li aria-current="page">${e(here)}</li></ol></nav>`;
+const head = (t, p, b = '') => `<div class="head"><div><h1 tabindex="-1">${e(t)}</h1>${p ? `<p class="soft">${e(p)}</p>` : ''}</div>${b ? `<div class="row acts">${b}</div>` : ''}</div>`;
+const add = (h, t) => canEdit() ? `<a class="btn go" href="#${h}">${ic('plus')}${t}</a>` : '';
+const changed = c => c ? `<span class="tag new">${c === 'added' ? 'New' : 'Edited'}, not applied</span>` : '';
+const source = it => it.source !== 'file' ? `<span class="tag">${ic('lock')}${e(cap(it.source))}</span>` : it.readOnly ? `<span class="tag">${ic('lock')}Read-only</span>` : '';
+const label = it => e(it.source === 'file' ? it.name : it.name.replace(/@[^@]*$/, ''));
+const proto = it => protoOf(it) === 'http' ? '' : `<span class="tag">${protoOf(it).toUpperCase()}</span>`;
+const open = (screen, it) => { const w = canEdit() && !it.readOnly ? 'Edit' : 'View'; return `<a class="btn" href="#${id(screen, it)}" aria-label="${w} ${e(it.name)}">${w}</a>`; };
+const usedBy = it => it.usedBy.length ? e(it.usedBy.map(bare).join(', ')) : '<span class="soft">No routes</span>';
+const noteBox = (c, html) => `<div class="note ${c}">${ic(c || 'lock')}<div>${html}</div></div>`;
+export const problems = (msg, list = []) => `<div class="note bad" id="errs" tabindex="-1" role="alert">${ic('bad')}<div><b>${e(msg)}</b>${list.length ? `<ul>${list.map(p => `<li>${p.field ? `<a href="#${p.field}" data-a="jump" data-id="${p.field}">${e(p.message)}</a>` : e((p.file ? p.file + ': ' : '') + p.message)}</li>`).join('')}</ul>` : ''}</div></div>`;
+const errors = d => {
+  const l = Object.entries(d.err || {}).filter(([k]) => k !== 'all').map(([field, message]) => ({ field, message }));
+  return d.err?.all ? problems(d.err.all.message, d.err.all.problems) : l.length ? problems(many(l.length, 'field needs', 'fields need') + ' fixing', l) : '';
+};
+export const gutter = t => t.split('\n').map((_, i) => i + 1).join('\n');
+const codeBox = (i, f, t, label, err) => `<label for="${i}">${label}</label><div class="code"><pre aria-hidden="true">${gutter(t)}</pre><textarea id="${i}" data-f="${f}" wrap="off" ${plain}${desc(i, 0, err)}>${e(t)}</textarea></div>${err ? `<span class="err" id="${i}-e">${ic('bad')}${e(err)}</span>` : ''}`;
+const extraBox = (d, label) => `<details class="adv"${d.extra || d.err.extra ? ' open' : ''}><summary>Advanced YAML</summary><div class="yaml">${codeBox('extra', 'extra', d.extra || '', label, d.err.extra)}</div></details>`;
+const buttons = (save, del) => `<div class="save"><button class="go" type="submit">${save}</button><button type="button" data-a="cancel">Cancel</button>${del ? `<button type="button" class="bare end" data-a="del">${del}</button>` : ''}</div>`;
+const day = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+const daysTo = t => Math.floor((new Date(t) - Date.now()) / 864e5);
+
+/* ---------- before and after ---------- */
+const diffHtml = (a, b) => `<div class="diff">${diff(a, b).map(([s, l]) => `<div class="${{ '+': 'a', '-': 'd', ' ': '' }[s]}">${s === '+' ? '<span class="vh">Added: </span>' : s === '-' ? '<span class="vh">Removed: </span>' : ''}<span aria-hidden="true">${s} </span>${e(l)}</div>`).join('')}</div>`;
+const factsOf = (c, side) => {
+  const v = c[side];
+  if (v && c.certificate) return { Covers: c.certificate.domains, Issuer: c.certificate.issuer, Expires: day(c.certificate.notAfter) };
+  return facts(c.kind, v, c[side + 'Addresses'], resolver);
+};
+const none = v => v == null || v === '' || Array.isArray(v) && !v.length;
+const val = (v, o, tag) => {
+  if (none(v)) return '<span class="soft">None</span>';
+  const l = [].concat(v), ol = [].concat(o ?? []), moved = l.length > 1 && l.length === ol.length && l.every(i => ol.includes(i));
+  return `<ul>${l.map((i, n) => `<li>${moved ? `<span class="soft">${n + 1}.</span> ` : ''}${tag && !ol.includes(i) ? `<${tag}>${e(i)}</${tag}>` : e(i)}</li>`).join('')}</ul>`;
+};
+const CODE = new Set(['Hand-written rule', 'Other settings', 'Settings']);
+const codeCls = f => CODE.has(f) ? ' class="mono"' : '';
+const factList = (f, cls = '') => `<dl class="all ${cls}">${Object.entries(f).filter(([, v]) => !none(v)).map(([k, v]) => `<div><dt>${e(k)}</dt><dd${codeCls(k)}>${val(v)}</dd></div>`).join('')}</dl>`;
+const compare = c => {
+  const A = factsOf(c, 'before'), B = factsOf(c, 'after');
+  const rows = [...new Set([...Object.keys(A), ...Object.keys(B)])].filter(f => JSON.stringify(A[f] ?? '') !== JSON.stringify(B[f] ?? '') && !(none(A[f]) && none(B[f])));
+  return (c.before && c.after ? `<ul class="vis">${rows.map(f => `<li${codeCls(f)}><p class="fh">${e(f)}</p><div class="ba"><div class="was"><span class="cap">Before</span>${val(A[f], B[f], 'del')}</div>${ic('right')}<div class="now"><span class="cap">After</span>${val(B[f], A[f], 'ins')}</div></div></li>`).join('')}</ul>`
+    : factList(c.after ? B : A, c.after ? 'now' : 'was')) + `<details><summary>Show as YAML</summary>${diffHtml(c.beforeYaml, c.afterYaml)}</details>`;
+};
+const KINDS = { routers: 'Route', services: 'Service', middlewares: 'Middleware', serversTransports: 'Server transport', options: 'TLS rules', stores: 'TLS store', certificates: 'Certificate' };
+
+/* ---------- lists ---------- */
+export const V = {};
+export const routeKey = it => `${protoOf(it)}/${it.name}`;
+const shown = it => it.addresses?.length ? showAddr(it.addresses[0], protoOf(it)) + (it.addresses.length > 1 ? ` and ${it.addresses.length - 1} more` : '') : String(get(it.definition, 'rule') ?? (protoOf(it) === 'udp' ? 'All UDP traffic' : ''));
+export const epsOf = it => { const l = get(it.definition, 'entryPoints'); return l?.length ? l : S.D.overview.entryPoints.filter(p => p.name !== 'traefik' && (p.protocol === 'udp') === (protoOf(it) === 'udp')).map(p => p.name); };
+export const svcKey = it => `${protoOf(it)}/${svcOf(it)}`;
+export const hasMw = it => mwOf(it).length > 0;
+export const redirects = () => S.D.overview.entryPoints.flatMap(p => { const to = S.D.overview.entryPoints.find(q => q.name === p.redirectsTo || p.redirectsTo === ':' + q.port); return to ? [[p.name, to.name]] : []; });
+
+V.overview = () => {
+  const L = S.D.live, routes = all('routers', L), eps = S.D.overview.entryPoints.filter(p => p.name !== 'traefik' || routes.some(r => (get(r.definition, 'entryPoints') || []).includes(p.name)));
+  const svcs = [...new Map(routes.map(r => [svcKey(r), [protoOf(r), svcOf(r)]])).values()].filter(s => s[1]);
+  const h = '<h1 class="vh" tabindex="-1">Overview</h1>';
+  if (!routes.length) return h + `<div class="empty"><h2>No routes yet</h2>${add('new-route', 'Add route')}</div>`;
+  const node = r => {
+    const k = e(routeKey(r)), [c, t] = stOf(r), mw = mwOf(r);
+    return `<li><a class="node s-${c}" data-n="r-${k}" data-route="${k}" href="#${id('route', r)}"><span><b>${e(bare(r.name))}</b><small${r.addresses || !get(r.definition, 'rule') ? '' : ' class="mono"'}>${e(shown(r))}</small>${mw.length ? `<small class="inmw"><span class="vh">Middlewares: </span>${mw.map(e).join(', ')}</small>` : ''}</span><span class="st ${c}">${c === 'warn' || c === 'bad' ? `${e(t)}<span class="vh">.` : `${ic(c)}<span class="vh">${e(t)}.`} Goes to ${e(svcOf(r))}.</span></span></a></li>`;
+  };
+  const chain = r => {
+    const k = e(routeKey(r)), mw = mwOf(r);
+    return `<li><div class="slot${mw.length ? ' node' : ''}" data-n="m-${k}" data-route="${k}">${mw.length ? `<ol aria-label="Middlewares for ${e(r.name)}, in order">${mw.map((m, i) => `<li>${i ? ic('chev') : ''}${find(protoOf(r), 'middlewares', m) ? `<a href="#${linkTo(`${protoOf(r)}/middlewares`, m)}">${e(m)}</a>` : e(m)}</li>`).join('')}</ol>` : `<span class="vh">${e(r.name)} has no middlewares</span>`}</div></li>`;
+  };
+  const svc = ([p, n]) => { const s = find(p, 'services', n, L), l = s ? serversOf(s).length : 0; return `<li><div class="node${s || builtIn(n) ? '' : ' bad'}" data-n="s-${e(p + '/' + n)}"><div><b>${e(n)}</b><small>${s ? get(s.definition, 'loadBalancer') ? many(l, 'server') : e(cap(Object.keys(s.definition)[0] || '')) : builtIn(n) ? 'Part of Traefik' : 'Missing'}</small></div></div></li>`; };
+  return h + `<section aria-labelledby="mh"><h2 id="mh" class="vh">Where traffic goes</h2>
+ <div id="map"><svg aria-hidden="true"></svg>
+ <div class="ep"><h3>Entry points</h3><ul>${eps.map(p => `<li><div class="node" data-n="e-${e(p.name)}"><div><b>${e(p.name)}</b><small>Port ${p.port}${p.protocol === 'udp' ? ' UDP' : ''}${p.redirectsTo ? '. Redirects to ' + e(p.redirectsTo.replace(/^:/, '')) : ''}</small></div></div></li>`).join('')}</ul></div>
+ <div><h3>Routes</h3><ul>${routes.map(node).join('')}</ul></div>
+ <div class="mws"><h3>Middlewares</h3><ul>${routes.map(chain).join('')}</ul></div>
+ <div class="sv"><h3>Services</h3><ul>${svcs.map(svc).join('')}</ul></div></div></section>`;
+};
+
+const httpsOf = r => { const t = get(r.definition, 'tls'); return !t ? 'Off' : get(t, 'certResolver') ? 'Automatic' : 'Uploaded'; };
+export const routeRows = () => {
+  const f = S.f, q = f.q.toLowerCase();
+  const l = all('routers').filter(r => (!q || (r.name + ' ' + shown(r) + ' ' + String(get(r.definition, 'rule')) + ' ' + svcOf(r)).toLowerCase().includes(q)) && (!f.st || r.status.level === f.st) && (!f.src || (r.source === 'file') === (f.src === 'file')));
+  const key = { name: r => r.name, addr: shown, svc: svcOf, st: r => ({ bad: 0, warn: 1, wait: 2, ok: 3 })[r.status.level] }[f.sort];
+  l.sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * f.dir; });
+  const sh = (k, l) => ({ l, h: `<button data-a="sort" data-k="${k}" id="sort-${k}">${l}${f.sort === k ? ic(f.dir > 0 ? 'up' : 'down') : ''}</button>`, sort: f.sort === k ? (f.dir > 0 ? 'ascending' : 'descending') : '' });
+  if (l.length) return table('Routes', [sh('name', 'Route'), sh('addr', 'Address'), sh('svc', 'Service'), 'HTTPS', sh('st', 'Status'), act], l.map(r => [
+    `<a href="#${id('route', r)}">${label(r)}</a> ${source(r)} ${proto(r)} ${changed(r.change)}`,
+    r.addresses ? r.addresses.map(a => `<div class="any">${e(showAddr(a, protoOf(r)))}</div>`).join('') : `<code>${e(shown(r))}</code>`,
+    `<span class="any">${e(svcOf(r))}</span>`, protoOf(r) === 'udp' ? '<span class="soft">None</span>' : httpsOf(r), st(stOf(r)), open('route', r)]));
+  return all('routers').length ? '<div class="empty"><h2>No routes match</h2><button data-a="clear">Clear filters</button></div>' : `<div class="empty"><h2>No routes yet</h2></div>`;
+};
+V.routes = () => `<div class="bar"><h1 tabindex="-1">Routes</h1><div class="tools" role="search"><div class="f"><label class="vh" for="q">Search routes</label><input id="q" type="search" placeholder="Search routes" value="${e(S.f.q)}" autocomplete="off"></div><div class="f"><label class="vh" for="fst">Status</label><select id="fst">${opt({ '': 'Any status', ok: 'Working', warn: 'Warning', bad: 'Not working', wait: 'Not checked yet' }, S.f.st)}</select></div><div class="f"><label class="vh" for="fsrc">Managed by</label><select id="fsrc">${opt({ '': 'Any source', file: 'Managed here', other: 'Set elsewhere' }, S.f.src)}</select></div></div>${add('new-route', 'Add route')}</div><div id="rows">${routeRows()}</div>`;
+
+const serverState = (s, u) => { const v = s.serverStatus?.[u]; return !get(get(s.definition, 'loadBalancer'), 'healthCheck') ? ['wait', 'Not checked'] : !v ? ['wait', 'First check pending'] : v === 'UP' ? ['ok', 'Up'] : ['bad', 'Down']; };
+V.services = () => {
+  const l = all('services').filter(s => s.source !== 'internal');
+  return head('Services', '', add('new-service', 'Add service')) + (l.length ? `<ul class="items">${l.map(s => {
+    const u = serversOf(s);
+    return `<li><div><h2 class="any">${label(s)}</h2><p class="soft">${s.usedBy.length ? 'Used by ' + usedBy(s) : 'Not used by any route'}</p><div class="row">${source(s)}${proto(s)}${changed(s.change)}</div></div>${get(s.definition, 'loadBalancer') ? `<ul class="srv" aria-label="Servers">${u.map(x => `<li><span class="mono">${e(x)}</span>${st(serverState(s, x))}</li>`).join('')}</ul>` : `<p class="soft">${e(cap(Object.keys(s.definition)[0] || 'Empty'))}</p>`}<div class="row">${open('service', s)}</div></li>`;
+  }).join('')}</ul>` : '<div class="empty"><h2>No services yet</h2></div>');
+};
+
+const mwSum = it => {
+  const d = middlewareForm(it), v = d.v;
+  if (d.type === 'yaml') return `<code>${e(yaml(Object.values(it.definition)[0] || {}).trim().split('\n').slice(0, 2).join(', '))}</code>`;
+  return e({
+    headers: () => [v.stsSeconds && 'HTTPS enforced', v.frameDeny && 'no framing', v.contentTypeNosniff && 'no type guessing', d.extra && 'custom headers'].filter(Boolean).join(', '),
+    compress: () => 'Gzip, Brotli and Zstandard', rateLimit: () => `${v.average || 'No limit'} a second${v.burst ? ', bursts of ' + v.burst : ''}`,
+    stripPrefix: () => lines(v.prefixes).join(', '), ipAllowList: () => lines(v.sourceRange).join(', '),
+    redirectScheme: () => v.permanent ? 'Permanent' : 'Temporary', basicAuth: () => many(lines(v.users).length, 'user'),
+  }[d.type]());
+};
+V.middlewares = () => {
+  const l = all('middlewares').filter(m => m.source !== 'internal');
+  return head('Middlewares', '', add('new-middleware', 'Add middleware')) + (l.length ? table('Middlewares', ['Name', 'What it does', 'Settings', 'Used by', act], l.map(m => [`<b class="any">${label(m)}</b> ${source(m)} ${proto(m)} ${changed(m.change)}`, e(mwLabel(m)), `<span class="any">${mwSum(m)}</span>`, usedBy(m), open('middleware', m)])) : '<div class="empty"><h2>No middlewares yet</h2></div>');
+};
+
+const FROM = c => c.source === 'file' ? 'Uploaded certificate' : c.source === 'unknown' ? e(c.issuer || 'Traefik') : e(resolver(c.source));
+const expiry = c => {
+  if (!c.notAfter) return st(c.error ? ['bad', c.source === 'file' ? "Can't be read" : 'Not issued'] : ['wait', 'Not issued yet']);
+  const n = daysTo(c.notAfter), life = (new Date(c.notAfter) - new Date(c.notBefore)) / 864e5, bad = n < 0, warn = c.error || n < 14;
+  return st([bad ? 'bad' : warn ? 'warn' : 'ok', bad ? 'Expired' : 'In ' + many(n, 'day')]) + `<span class="hint blk">${day(c.notAfter)}</span><div class="life${warn || bad ? ' warn' : ''}" aria-hidden="true"><i data-w="${Math.round(Math.max(3, Math.min(100, n / life * 100)))}"></i></div>`;
+};
+export const tlsRules = () => { const l = S.D.draft['tls/options'] || []; return l.some(o => o.name === 'default') ? l : [{ name: 'default', kind: 'tls/options', definition: {}, usedBy: [], unset: true }, ...l]; };
+V.certificates = () => {
+  const l = S.D.certificates, edit = canEdit();
+  return head('Certificates', '', add('upload-certificate', 'Upload certificate')) +
+    l.filter(c => c.error).map(c => noteBox('warn', `<p class="any"><b>${e(c.domains.join(', ') || c.id)}</b><br>${e(c.error)}</p>`)).join('') +
+    (l.length ? table('Certificates', ['Covers', 'Comes from', 'Expires', 'Used by', act], l.map(c => [
+      `<b class="any">${c.domains.map(e).join('<br>') || e(c.id)}</b> ${changed(c.change)}`, FROM(c), expiry(c), c.usedBy.length ? e(c.usedBy.map(bare).join(', ')) : '<span class="soft">No routes</span>',
+      c.source === 'file' ? edit && !c.readOnly ? `<a class="btn" href="#replace-certificate/${encodeURIComponent(c.id)}" aria-label="Replace certificate for ${e(c.domains[0] || c.id)}">Replace</a>` : '<span class="soft">Read-only</span>' : `<span class="soft">${!c.notAfter ? '' : c.error ? 'Renewal failing' : c.source === 'unknown' ? '' : 'Renews itself'}</span>`])) : '<div class="empty"><h2>No certificates yet</h2></div>') +
+    `<section class="gap stackv"><div class="row"><h2>TLS rules</h2>${edit ? `<a class="btn end" href="#new-tls-rules">${ic('plus')}Add TLS rules</a>` : ''}</div>${table('TLS rules', ['Name', { l: 'Minimum', h: 'Oldest version allowed' }, { l: 'Unknown', h: 'Unknown domains' }, 'Used by', act], tlsRules().map(o => { const f = tlsForm(o.name, o.definition); return [`<b>${e(o.name)}</b> ${changed(o.change)}`, tlsName(f.min), f.sni ? 'Refused' : 'Get the default certificate', usedBy(o), edit && !o.readOnly ? `<a class="btn" href="#tls-rules/${encodeURIComponent(o.name)}" aria-label="Edit ${e(o.name)} TLS rules">Edit</a>` : '']; }))}</section>`;
+};
+
+V.changes = () => {
+  const { changes: p, lastApplied: last } = S.D, from = PAGE[S.from] ? S.from : 'overview', edit = canEdit();
+  return crumbs([from], 'Review changes') + head(p.length ? `Review ${many(p.length, 'change')}` : 'No pending changes') + `<div class="changes">${S.applyError ? problems(S.applyError.message, S.applyError.problems) : ''}${p.map(c => {
+    const name = c.certificate ? c.certificate.domains[0] || c.name : c.name;
+    return `<div class="chg"><div><div><h2 class="any">${KINDS[c.kind.split('/')[1]]} ${e(name)}: ${c.action}</h2><p class="soft">By ${e(c.by)}</p></div>${edit ? `<button data-a="drop" data-kind="${e(c.kind)}" data-id="${e(c.name)}" aria-label="Discard change to ${e(name)}">Discard</button>` : ''}</div>${c.conflict ? noteBox('warn', `<p>${e(c.conflict)}</p>`) : ''}${compare(c)}</div>`;
+  }).join('')}<div class="save">${p.length && edit ? `<button class="go" data-a="apply">Apply ${many(p.length, 'change')}</button>` : ''}<button data-a="leave">${p.length ? 'Keep for later' : 'Back'}</button>${!p.length && last && edit ? `<button data-a="undo" data-id="${e(last.id)}">Undo last apply</button><span class="soft">${e(last.by)}, ${new Date(last.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>` : ''}</div></div>`;
+};
+
+/* ---------- editing screens ---------- */
+const certsFor = d => d.tls === 'off' ? [] : [...new Set(d.addr.flatMap(a => { const m = S.D.certificates.filter(c => c.notAfter && c.domains.some(x => covers(x, a.host))); return m.slice(0, 1); }))];
+export const routeFlow = d => {
+  const c = d.custom == null ? certsFor(d) : [], svc = find(d.proto, 'services', d.svc), known = svc || builtIn(d.svc), udp = d.proto === 'udp';
+  return `<ol class="line">${[
+    [d.ep.length ? d.ep.map(port).join(' and ') : 'Any entry point', 'Arrives on'],
+    ...(udp ? [] : [[d.custom != null ? d.custom || 'No rule yet' : d.addr.map(a => showAddr(a, d.proto) || 'No address yet').join(' or '), 'Matches', d.custom != null ? !d.custom : d.addr.some(a => !a.host), d.custom != null]]),
+    ...(d.tls === 'off' || udp ? [] : [[c.length ? 'Certificate for ' + c.flatMap(x => x.domains).join(', ') : d.custom != null ? 'The certificate that fits the address' : get(d.tlsRest, 'passthrough') ? 'The service itself' : d.tls === 'file' ? 'No uploaded certificate covers this address' : 'A new certificate, requested on apply', 'Secured by', !c.length && d.tls === 'file' && d.custom == null && !get(d.tlsRest, 'passthrough')]]),
+    ...d.mw.map(m => { const it = find(d.proto, 'middlewares', m); return [m, it || builtIn(m) ? it ? mwLabel(it) : 'Part of Traefik' : 'This middleware is missing', !it && !builtIn(m)]; }),
+    [d.svc || 'No service chosen', svc ? get(svc.definition, 'loadBalancer') ? 'Answered by ' + many(serversOf(svc).length, 'server') : 'Answered by' : known ? 'Part of Traefik' : d.svc ? 'This service does not exist' : 'Choose where visitors go', !known],
+  ].map(([b, s, bad, mono]) => `<li class="${bad ? 'bad' : ''}"><div><span>${e(s)}</span><b${mono ? ' class="mono"' : ''}>${bad ? '<span class="vh">Problem: </span>' : ''}${e(b)}</b></div></li>`).join('')}</ol>`;
+};
+export const tryUrl = d => d.tryv ?? (d.custom == null && d.addr[0].host ? 'https://' + d.addr[0].host.replace('*', 'any') + (['prefix', 'exact'].includes(d.addr[0].match) ? d.addr[0].path : '/') : '');
+export const tryResult = (r, me) => {
+  if (!r) return '<p class="soft">Enter an address.</p>';
+  if (r.error) return st(['bad', r.error]);
+  const [a, b] = r.matches;
+  if (!a) return st(['bad', 'No route matches']) + '<p class="soft">Visitors would see a 404 page.</p>';
+  if (a.name === me) return st(['ok', 'This route answers']) + (b ? `<p class="soft">${e(b.name)} also matches, but its priority is lower (${b.priority} against ${a.priority}).</p>` : '');
+  return st(['warn', bare(a.name) + ' answers instead']) + (r.matches.some(h => h.name === me) ? `<p class="soft">Both match, and ${e(a.name)} has the higher priority (${a.priority}).</p>` : '<p class="soft">This route does not match that address.</p>');
+};
+const side = d => `<section><h2 class="gap-b">Path of a request</h2><div id="flow">${routeFlow(d)}</div></section>
+ ${d.proto === 'http' ? `<section class="stackv"><h2>Test an address</h2>${fld('try', 'Web address', `<input id="try" inputmode="url" ${plain} value="${e(tryUrl(d))}">`)}<div class="result" id="tryout" role="status"></div></section>` : ''}
+ <section><details><summary>Traefik configuration</summary><pre class="rule" id="yml" tabindex="0" aria-label="Generated YAML">${e(routeYaml(d))}</pre><button type="button" class="gap-s" data-a="copy" data-from="yml">Copy YAML</button></details></section>`;
+
+const routeBody = d => {
+  const E = d.err, tcp = d.proto === 'tcp', udp = d.proto === 'udp', svcs = (S.D.draft[d.proto + '/services'] || []).map(s => s.name), avail = (S.D.draft[d.proto + '/middlewares'] || []).filter(m => !d.mw.includes(m.name)), eps = entryPoints(d);
+  const lostSvc = d.svc && !svcs.includes(d.svc);
+  return `<div class="edit"><form id="form" novalidate>
+ ${d.isNew ? `<section class="two">${fld('name', 'Route name', input('name', 'name', d.name, E.name), '', E.name)}${fld('proto', 'Traffic type', `<select id="proto" data-f="proto" data-r>${opt({ http: 'Web (HTTP)', tcp: 'Other (TCP)', udp: 'Other (UDP)' }, d.proto)}</select>`)}</section>` : ''}
+ ${udp ? '' : `<fieldset><legend><h2>Addresses</h2></legend>
+ ${d.custom != null ? fld('custom', 'Rule', `<textarea id="custom" data-f="custom" rows="4" class="mono" spellcheck="false"${desc('custom', 0, E.custom)}>${e(d.custom)}</textarea>`, '', E.custom) + '<div class="row"><button type="button" data-a="simple">Back to address fields</button></div>'
+    : `${d.addr.map((a, i) => `<div class="addr${tcp ? ' tcp' : ''}" role="group" aria-label="Address ${i + 1}">
+ ${fld('h' + i, 'Domain', input('h' + i, `addr.${i}.host`, a.host, E['h' + i], `inputmode="url" placeholder="${tcp && d.tls === 'off' ? '*' : 'app.example.com'}"`))}
+ ${tcp ? '' : fld('m' + i, 'Paths', `<select id="m${i}" data-f="addr.${i}.match" data-r>${opt(MATCH, a.match)}</select>`) + (a.match === 'all' ? '<div></div>' : fld('p' + i, a.match === 'regex' ? 'Pattern' : 'Path', input('p' + i, `addr.${i}.path`, a.path, E['p' + i], `placeholder="${a.match === 'regex' ? '^/item/[0-9]+$' : '/shop'}"`)))}
+ ${d.addr.length > 1 ? `<button type="button" class="icon bare" data-a="deladdr" data-i="${i}">${ic('x')}<span class="vh">Remove address ${i + 1}</span></button>` : '<span></span>'}
+ ${['h', 'p'].map(x => E[x + i] ? `<span class="err" id="${x + i}-e">${ic('bad')}${e(E[x + i])}</span>` : '').join('')}</div>`).join('')}
+ <div class="row"><button type="button" data-a="addaddr" id="addaddr">${ic('plus')}Add address</button><button type="button" class="bare" data-a="custom">Write the rule by hand</button></div>
+ <div><h3 class="gap-b">Resulting rule</h3><p class="rule mono" id="rulep">${e(rule(d))}</p></div>`}</fieldset>`}
+ <section><h2>Destination</h2>${fld('svc', 'Service', `<select id="svc" data-f="svc"${desc('svc', 0, E.svc)}><option value="">Choose a service</option>${lostSvc ? `<option value="${e(d.svc)}" selected>${e(d.svc)}${builtIn(d.svc) ? '' : ' (missing)'}</option>` : ''}${opt(Object.fromEntries(svcs.map(s => [s, s])), d.svc)}</select>`, '', E.svc)}</section>
+ ${udp ? '' : `<fieldset id="tls"><legend><h2>HTTPS</h2></legend><div>${[...new Set([...S.D.overview.resolvers.map(r => 'r:' + r.name), ...(d.tls.startsWith('r:') ? [d.tls] : []), 'file', 'off'])].map((v, i) => `<label class="chk"><input type="radio" name="tls" data-f="tls" data-r id="tls-${i}" value="${e(v)}"${d.tls === v ? ' checked' : ''}><b>${v === 'file' ? 'Uploaded certificate' : v === 'off' ? 'Off' : e(resolver(v.slice(2)))}</b></label>`).join('')}</div>
+ ${d.tls === 'off' ? '' : fld('opt', 'TLS rules', `<select id="opt" data-f="opt">${opt(Object.fromEntries([...tlsRules().map(o => [o.name, `${o.name}: ${tlsName(get(o.definition, 'minVersion'))} or newer`]), ...(tlsRules().some(o => o.name === d.opt) ? [] : [[d.opt, d.opt]])]), d.opt)}</select>`)}</fieldset>
+ <section><h2>Middlewares</h2>${d.mw.length ? `<ol class="chain">${d.mw.map((m, i) => `<li><div><b>${e(m)}</b> <span class="hint">${e(builtIn(m) ? 'Part of Traefik' : mwLabel(find(d.proto, 'middlewares', m)))}</span></div>
+ <button type="button" class="icon bare" id="up${i}" data-a="mv" data-i="${i}" data-d="-1" aria-label="Move ${e(m)} earlier" aria-disabled="${!i}">${ic('up')}</button><button type="button" class="icon bare" id="dn${i}" data-a="mv" data-i="${i}" data-d="1" aria-label="Move ${e(m)} later" aria-disabled="${i === d.mw.length - 1}">${ic('down')}</button><button type="button" class="icon bare" data-a="delmw" data-i="${i}" aria-label="Remove ${e(m)}">${ic('x')}</button></li>`).join('')}</ol>` : ''}
+ ${avail.length ? `<div class="f"><label for="addmw">Add a middleware</label><div class="srow"><select id="addmw">${opt(Object.fromEntries(avail.map(m => [m.name, `${m.name} (${mwLabel(m)})`])))}</select><button type="button" data-a="addmw">Add</button></div></div>` : `<p class="soft">${d.mw.length ? 'All middlewares added.' : 'No middlewares yet.'}</p>`}</section>`}
+ <fieldset id="ep"><legend><h2>Entry points</h2></legend><div>${eps.map((p, i) => `<label class="chk"><input type="checkbox" id="ep-${i}" data-f="ep" value="${e(p.name)}"${d.ep.includes(p.name) ? ' checked' : ''}><span><b>${e(p.name)}</b> ${p.port ? `<span class="hint">Port ${p.port}</span>` : ''}</span></label>`).join('') || `<p class="soft">${S.D.overview.connected ? `Traefik has no ${d.proto.toUpperCase()} entry points.` : "Traefik can't be reached, so its entry points aren't listed."}</p>`}</div>${E['ep-0'] ? `<span class="err">${ic('bad')}${e(E['ep-0'])}</span>` : ''}</fieldset>
+ ${udp ? '' : `<section>${fld('prio', 'Priority', input('prio', 'prio', d.prio, E.prio, `inputmode="numeric" class="short" placeholder="Automatic (${rule(d).length})"`), '', E.prio)}</section>`}
+ ${extraBox(d, 'Extra router settings')}
+ ${buttons('Save route', d.isNew ? '' : 'Delete route')}</form><aside aria-label="Route preview">${side(d)}</aside></div>`;
+};
+
+const PROTO = { http: 'Web (HTTP)', tcp: 'Other (TCP)', udp: 'Other (UDP)' };
+const serviceBody = d => {
+  const E = d.err, http = d.proto === 'http', lb = d.yaml == null;
+  return `<form id="form" class="form" novalidate>${d.isNew ? `<div class="two">${fld('name', 'Service name', input('name', 'name', d.name, E.name), '', E.name)}${fld('proto', 'Traffic type', `<select id="proto" data-f="proto" data-r>${opt(PROTO, d.proto)}</select>`)}</div>` : ''}
+ ${lb ? `<fieldset class="stackv"><legend><h2>Servers</h2></legend>${d.servers.map((s, i) => `<div class="f"><label for="u${i}">Server ${i + 1}</label><div class="srow">${input('u' + i, `servers.${i}.url`, s.url, E['u' + i], `class="mono" placeholder="${http ? 'http://10.0.0.5:8080' : '10.0.0.5:5432'}"`)}${d.servers.length > 1 ? `<button type="button" class="icon" data-a="delurl" data-i="${i}" aria-label="Remove server ${i + 1}">${ic('x')}</button>` : ''}</div>${E['u' + i] ? `<span class="err" id="u${i}-e">${ic('bad')}${e(E['u' + i])}</span>` : ''}</div>`).join('')}<div class="row"><button type="button" data-a="addurl">${ic('plus')}Add server</button></div></fieldset>
+ ${http ? fld('sc', 'Health check path', input('sc', 'check', d.check, E.sc, 'placeholder="/healthz"'), '', E.sc) + fld('ss', 'Share requests by', `<select id="ss" data-f="strategy">${opt(STRATEGIES[d.strategy] ? STRATEGIES : { ...STRATEGIES, [d.strategy]: d.strategy }, d.strategy)}</select>`) + check('sk', 'sticky', d.sticky, 'Keep each visitor on the same server') : ''}
+ ${extraBox(d, 'Extra loadBalancer settings')}${d.isNew ? '<div class="row"><button type="button" class="bare" data-a="asyaml">Write it as YAML</button></div>' : ''}` : `<div class="yaml">${codeBox('yaml', 'yaml', d.yaml, 'Service settings', E.yaml)}</div>`}
+ ${buttons('Save service', d.isNew ? '' : 'Delete service')}</form>`;
+};
+const middlewareBody = d => {
+  const E = d.err, T = TYPES[d.type];
+  return `<form id="form" class="form" novalidate>${d.isNew ? `<div class="two">${fld('name', 'Middleware name', input('name', 'name', d.name, E.name), '', E.name)}${fld('proto', 'Traffic type', `<select id="proto" data-f="proto" data-r>${opt({ http: PROTO.http, tcp: PROTO.tcp }, d.proto)}</select>`)}</div>${d.proto === 'http' ? fld('type', 'What it does', `<select id="type" data-f="type" data-r>${opt({ ...Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [k, v[0]])), yaml: 'Something else, as YAML' }, d.type)}</select>`) : ''}` : ''}
+ ${T ? (T[1].map(([k, l, t]) => { const i = 'v-' + k, f = 'v.' + k; return t === 'bool' ? check(i, f, d.v[k], l) : fld(i, l, t === 'list' ? `<textarea id="${i}" data-f="${f}" rows="4" class="mono" spellcheck="false"${desc(i, k === 'users', E[i])}>${e(d.v[k])}</textarea>` : input(i, f, d.v[k], E[i], 'inputmode="numeric" class="short"'), k === 'users' ? 'New passwords are stored scrambled.' : '', E[i]); }).join('') || '<p class="soft">Nothing to set up.</p>') + extraBox(d, `Extra ${d.type} settings`)
+    : `<div class="yaml">${codeBox('yaml', 'yaml', d.yaml || '', 'Middleware settings', E.yaml)}</div>`}
+ ${buttons('Save middleware', d.isNew ? '' : 'Delete middleware')}</form>`;
+};
+const certBody = d => `<form id="form" class="form" novalidate>${d.id ? `<p class="soft">Now covers ${e(d.domains.join(', '))}</p>` : ''}${fld('cc', 'Certificate file', `<input type="file" id="cc" accept=".pem,.crt,.cer"${desc('cc', 0, d.err.cc)}>`, '', d.err.cc)}${fld('ck', 'Private key file', `<input type="file" id="ck" accept=".pem,.key"${desc('ck', 0, d.err.ck)}>`, '', d.err.ck)}${buttons('Save certificate', d.id ? 'Delete certificate' : '')}</form>`;
+const tlsBody = d => `<form id="form" class="form" novalidate>${d.isNew ? fld('name', 'Name', input('name', 'name', d.name, d.err.name), '', d.err.name) : ''}${fld('om', 'Oldest version allowed', `<select id="om" data-f="min">${opt({ ...(/1[01]$/.test(d.min) ? { [d.min]: tlsName(d.min) } : {}), VersionTLS12: 'TLS 1.2', VersionTLS13: 'TLS 1.3' }, d.min)}</select>`)}${check('os', 'sni', d.sni, 'Refuse visitors asking for an unknown domain')}${extraBox(d, 'Extra TLS settings')}${buttons('Save TLS rules', d.isNew || d.unset || d.id === 'default' ? '' : 'Delete TLS rules')}</form>`;
+const ROLES = { viewer: 'Viewer: can only look', editor: 'Editor: can change routing', admin: 'Admin: can do everything' };
+const personBody = d => `<form id="form" class="form" novalidate>${fld('name', 'Name', input('name', 'name', d.name, d.err.name), '', d.err.name)}${fld('email', 'Email', input('email', 'email', d.email, d.err.email, 'type="email"'), '', d.err.email)}${fld('role', 'Role', `<select id="role" data-f="role">${opt(ROLES, d.role)}</select>`)}${buttons('Add person')}</form>`;
+
+const readOnly = (it, extra = '') => {
+  const why = it.readOnly || '', kind = it.kind.split('/')[1];
+  const body = `<div class="changes">${why ? noteBox('', `<p>${e(it.source === 'file' ? why : `Set by ${cap(it.source)}, so it can't be edited here.`)}</p>${kind === 'routers' && canEdit() ? '<p>An editable copy takes priority over this route.</p><button data-a="copyroute">Make an editable copy</button>' : ''}`) : ''}${factList(facts(it.kind, it.definition, it.addresses, resolver))}<details><summary>Show as YAML</summary><pre class="rule">${e(it.yaml)}</pre></details></div>`;
+  return extra ? `<div class="edit"><div>${body}</div><aside aria-label="Route preview">${extra}</aside></div>` : body;
+};
+const editing = (what, form) => (proto, name) => {
+  const it = find(proto, what, name);
+  return !it ? null : it.readOnly || !canEdit() ? { it, readOnly: true } : { ...form(it), id: it.name, it };
+};
+/* Each editing screen: its address, the list it belongs to, starting values, title and form. */
+export const SCREENS = [
+  { re: /^new-route$/, list: 'routes', kind: 'routers', edit: 1, make: blankRoute, title: () => 'Add route', body: routeBody },
+  { re: /^route\/(\w+)\/(.+)$/, list: 'routes', kind: 'routers', make: editing('routers', routeForm), title: d => d.id, body: routeBody },
+  { re: /^new-service$/, list: 'services', kind: 'services', edit: 1, make: () => ({ isNew: true, name: '', proto: 'http', servers: [{ url: '', rest: {} }], check: '', checkRest: {}, strategy: 'wrr', sticky: false, extra: '', err: {} }), title: () => 'Add service', body: serviceBody },
+  { re: /^service\/(\w+)\/(.+)$/, list: 'services', kind: 'services', make: editing('services', serviceForm), title: d => d.id, body: serviceBody },
+  { re: /^new-middleware$/, list: 'middlewares', kind: 'middlewares', edit: 1, make: () => ({ isNew: true, name: '', proto: 'http', type: 'headers', v: {}, extra: '', err: {} }), title: () => 'Add middleware', body: middlewareBody },
+  { re: /^middleware\/(\w+)\/(.+)$/, list: 'middlewares', kind: 'middlewares', make: editing('middlewares', middlewareForm), title: d => d.id, body: middlewareBody },
+  { re: /^upload-certificate$/, list: 'certificates', kind: 'certificates', edit: 1, make: () => ({ isNew: true, err: {} }), title: () => 'Upload certificate', body: certBody },
+  { re: /^replace-certificate\/(.+)$/, list: 'certificates', kind: 'certificates', edit: 1, make: n => { const c = S.D.certificates.find(c => c.id === n && !c.readOnly); return c && { id: n, domains: c.domains, err: {} }; }, title: () => 'Replace certificate', body: certBody },
+  { re: /^new-tls-rules$/, list: 'certificates', kind: 'options', edit: 1, make: () => ({ isNew: true, name: '', min: 'VersionTLS12', sni: false, extra: '', err: {} }), title: () => 'Add TLS rules', body: tlsBody },
+  { re: /^tls-rules\/(.+)$/, list: 'certificates', kind: 'options', edit: 1, make: n => { const o = tlsRules().find(o => o.name === n && !o.readOnly); return o && { ...tlsForm(n, o.definition), unset: o.unset }; }, title: d => `Edit ${d.id} TLS rules`, body: tlsBody },
+  { re: /^new-person$/, list: 'access', admin: 1, make: () => ({ isNew: true, name: '', email: '', role: 'viewer', err: {} }), title: () => 'Add person', body: personBody },
+];
+export const screenOf = v => { for (const c of SCREENS) { const m = (v || '').match(c.re); if (m) return { ...c, args: m.slice(1).map(x => { try { return decodeURIComponent(x); } catch { return x; } }) }; } return null; };
+export const form = () => S.forms[S.view];
+export const screen = c => {
+  const trail = c.list === 'access' ? ['preferences', 'access'] : [c.list];
+  const allowed = !(c.edit && !canEdit()) && !(c.admin && !isAdmin()), d = allowed && (S.forms[S.view] ||= c.make(...c.args));
+  if (!d) { delete S.forms[S.view]; return crumbs(trail, 'Not found') + head('Not found', allowed ? 'It may have been deleted or renamed.' : 'Your role does not allow this.'); }
+  if (d.readOnly) { delete S.forms[S.view]; const r = c.kind === 'routers' && protoOf(d.it) === 'http' ? side(asRoute(d.it)) : ''; return crumbs(trail, bare(d.it.name)) + head(bare(d.it.name)) + readOnly(d.it, r); }
+  const t = c.title(d), own = d.id && c.kind === 'routers' && d.id === S.D.overview.self && d.proto === 'http';
+  const h = crumbs(trail, t) + head(d.id && d.id === t ? 'Edit ' + bare(t) : t) + (own ? noteBox('warn', '<p><b>This route serves this page.</b> If you lose access, the change is undone after 60 seconds.</p>') : '') + errors(d) + c.body(d);
+  return c.list === 'access' ? inSettings('access', h) : h;
+};
+/* A read-only route as a form, with names that still point at the right entries from a file. */
+export const asRoute = it => { const d = routeForm(it); return { ...d, svc: svcOf(it), mw: mwOf(it), id: it.name }; };
+
+/* ---------- settings ---------- */
+const inSettings = (cur, body) => `<div class="set"><nav class="sub" aria-label="Settings">${[['Your settings', [['preferences', 'Display', 'eye']]], ...(isAdmin() ? [['Server settings', [['access', 'People and sign-in', 'ppl'], ['restart', 'Restart Traefik', 'wait']]]] : [])].map(([g, l], i) => `<div><p id="g-${i}">${g}</p><ul aria-labelledby="g-${i}">${l.map(([h, t, n]) => `<li><a href="#${h}"${h === cur ? ' aria-current="page"' : ''}>${ic(n)}<span>${t}</span></a></li>`).join('')}</ul></div>`).join('')}</nav><div>${body}</div></div>`;
+V.preferences = () => inSettings('preferences', crumbs(['preferences'], 'Display') + head('Display') + `<div class="prefs"><fieldset><legend><h2>Zoom</h2></legend><div class="zoom">${['80', '90', '100', '115', '130'].map(v => `<label><input type="radio" name="zoom" id="zoom-${v}" value="${v}"${S.prefs.zoom === v ? ' checked' : ''}><span>${v}%${v === '90' ? ' <small>Default</small>' : ''}</span></label>`).join('')}</div></fieldset><fieldset><legend><h2>Comfort</h2></legend><label class="chk"><input type="checkbox" id="contrast"${S.prefs.contrast ? ' checked' : ''}><b>Stronger contrast</b></label><label class="chk"><input type="checkbox" id="motion"${S.prefs.motion ? ' checked' : ''}><b>Less motion</b></label></fieldset></div>`);
+const ago = t => {
+  if (!t) return 'Never';
+  const m = (Date.now() - new Date(t)) / 6e4, f = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+  return m < 5 ? 'Active now' : m < 60 ? f.format(-Math.round(m), 'minute') : m < 1440 ? f.format(-Math.round(m / 60), 'hour') : f.format(-Math.round(m / 1440), 'day');
+};
+const SHORT = { viewer: 'Viewer', editor: 'Editor', admin: 'Admin' };
+const minutes = n => n % 60 ? many(n, 'minute') : many(n / 60, 'hour');
+V.access = () => {
+  if (!isAdmin()) return crumbs(['preferences'], PAGE.access) + head(PAGE.access, 'Only admins can see this.');
+  const P = S.people, C = S.settings, top = crumbs(['preferences'], PAGE.access) + head(PAGE.access, '', `<a class="btn go" href="#new-person">${ic('plus')}Add person</a>`);
+  if (!P || !C) return inSettings('access', top + '<p class="soft" role="status">Loading</p>');
+  const o = S.sso ||= { on: C.sso.on, issuer: C.sso.issuer, clientId: C.sso.clientId, secret: '' };
+  return inSettings('access', top + (S.link ? `<div class="note" id="link" tabindex="-1">${ic('keyi')}<div class="stackv">${fld('linkv', `Setup link for ${e(S.link.name)}`, `<div class="linkbox"><input id="linkv" readonly class="mono" value="${e(S.link.url)}" aria-describedby="linkv-h"><button data-a="copylink">Copy link</button></div>`, 'Send it to them privately. It works once, for 3 days.')}</div></div>` : '') +
+    table('People', ['Name', 'Role', 'Signs in with', 'Last active', act], P.map(p => { const me = p.id === S.D.me.id; return [
+      `<b class="any">${e(p.name)}</b>${me ? ' <span class="soft">(you)</span>' : ''}<span class="hint blk any">${e(p.email)}</span>`,
+      me ? SHORT[p.role] : `<label class="vh" for="role-${e(p.id)}">Role for ${e(p.name)}</label><select id="role-${e(p.id)}" class="pick" data-role="${e(p.id)}">${opt(SHORT, p.role)}</select>`,
+      p.ready ? 'Password and TOTP' : '<span class="soft">Not set up yet</span>', ago(p.lastActive),
+      `<button data-a="reset" data-id="${e(p.id)}" aria-label="New setup link for ${e(p.name)}">New link</button>${me ? '' : ` <button data-a="delperson" data-id="${e(p.id)}" aria-label="${S.sure === p.id ? 'Confirm: remove' : 'Remove'} ${e(p.name)}">${S.sure === p.id ? 'Confirm' : 'Remove'}</button>`}`]; })) +
+    `<section class="gap stackv narrow"><h2>Sign-in rules</h2>${fld('idle', 'Sign out after no activity for', `<select id="idle">${opt(Object.fromEntries([...new Set([15, 30, 240, C.idleMinutes])].sort((a, b) => a - b).map(n => [n, minutes(n)])), C.idleMinutes)}</select>`)}</section>
+ <section class="gap stackv" aria-labelledby="ssoh"><h2 id="ssoh">Single sign-on (OAuth)</h2><form id="ssof" class="form" novalidate><div id="serr"></div><label class="chk"><input type="checkbox" id="oon"${o.on ? ' checked' : ''}><b>Offer single sign-on</b></label>${fld('oiss', 'Provider address (issuer URL)', `<input id="oiss" type="url" placeholder="https://login.example.com" ${plain} value="${e(o.issuer)}">`)}${fld('ocid', 'Client ID', `<input id="ocid" ${plain} value="${e(o.clientId)}">`)}${fld('osec', 'Client secret', `<input id="osec" type="password" autocomplete="off" value="${e(o.secret)}"${C.sso.hasSecret ? ' aria-describedby="osec-h"' : ''}>`, C.sso.hasSecret ? 'Leave empty to keep the saved one.' : '')}<div class="f"><span class="lab">Redirect address to give your provider</span><code class="rule">${e(C.sso.redirect)}</code></div><div class="save"><button class="go">Save single sign-on</button></div></form></section>`);
+};
+V.restart = () => {
+  const r = S.restart || {}, top = crumbs(['preferences'], PAGE.restart) + head(PAGE.restart);
+  if (!isAdmin()) return top + '<p class="soft">Only admins can do this.</p>';
+  return inSettings('restart', top + `<div class="form"><div id="rstate" role="status">${r.state === 'restarting' ? st(['wait', 'Restarting']) : r.state === 'running' ? st(['ok', 'Traefik is running again']) : r.state === 'failed' ? st(['bad', "Traefik didn't come back"]) : ''}</div>${r.error ? problems(r.error, r.problems) : ''}${S.D.canRestart ? `<p>Your sites stop answering for a few seconds.</p><div class="save"><button class="go" data-a="restart"${r.state === 'restarting' ? ' disabled' : ''}>Restart Traefik</button></div>` : '<p>Restarting is not set up. The README explains how.</p>'}</div>`);
+};
+
+/* ---------- frame ---------- */
+export const NAV = [['overview', 'Overview', 'home'], ['routes', 'Routes', 'route'], ['services', 'Services', 'serv'], ['middlewares', 'Middlewares', 'mw'], ['certificates', 'Certificates', 'cert']];
+const mark = '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="7" fill="var(--key)"/><path d="M18 30V7M18 10h8l3 3-3 3h-8M18 18h-8l-3 3 3 3h8" fill="none" stroke="var(--keyink)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+const initials = n => n.split(/\s+/).map(w => [...w][0] || '').slice(0, 2).join('').toUpperCase();
+export const shell = () => {
+  const m = S.D.me;
+  return `<a class="skip" href="#main" data-a="skip">Skip to main content</a><div id="app"><nav id="nav" aria-label="Main"><div class="brand">${mark}<span>Traefik control panel</span></div><button id="find" data-a="find">${ic('look')}<span>Search</span><kbd>Ctrl K</kbd></button><ul>${NAV.map(([h, t, i]) => `<li><a href="#${h}" data-nav="${h}">${ic(i)}<span>${t}</span></a></li>`).join('')}</ul><p class="foot"></p><div class="navend"><button id="bell" class="bare" popovertarget="notes">${ic('belli')}<span>Notifications</span><span class="pend" id="belln"></span></button><a id="setl" class="btn bare" href="#preferences" data-nav="preferences">${ic('gear')}<span>Settings</span></a><button id="who" class="bare" popovertarget="me" aria-label="Account: ${e(m.name)}, ${SHORT[m.role]}"><span class="av" aria-hidden="true">${e(initials(m.name))}</span><span><b>${e(m.name)}</b><small>${SHORT[m.role]}</small></span>${ic('more')}</button></div><p class="ver" id="ver"></p><div id="me" popover role="region" aria-label="Your account"><p><b>${e(m.name)}</b><br><span class="soft">${SHORT[m.role]}</span></p>${isAdmin() ? '<a class="btn" href="#access">People and sign-in</a>' : ''}<button data-a="out">Sign out</button></div><div id="notes" popover role="region" aria-labelledby="nh"></div></nav>
+ <div><header id="top"><button id="menu" class="icon" data-a="menu" aria-expanded="false" aria-controls="nav" aria-label="Menu">${ic('bars')}</button></header><div id="keepbox"></div><main id="main" tabindex="-1"></main></div></div>`;
+};
+export const notes = () => {
+  const l = S.D.notifications, p = S.D.changes.length, n = l.length + (p ? 1 : 0);
+  const go = x => x.kind === 'file' || x.kind === 'overview' ? '' : x.kind === 'tls/certificates' ? ['certificates', 'View certificates'] : [linkTo(x.kind, x.name), 'Open ' + bare(x.name)];
+  return [n, `<div class="nt"><h2 id="nh">Notifications</h2><button class="icon bare" id="notesx" popovertarget="notes" popovertargetaction="hide" aria-label="Close notifications">${ic('x')}</button></div>${n ? `<ul>${p ? `<li class="pending">${ic('wait')}<div><h3>${many(p, 'pending change')}</h3><a class="btn go" href="#changes">Review</a></div></li>` : ''}${l.map(x => { const g = go(x); return `<li class="${x.level}">${ic(x.level)}<div><h3>${e(x.title)}</h3>${x.text ? `<p class="soft any">${e(x.text)}</p>` : ''}${g ? `<a class="btn" href="#${g[0]}">${e(g[1])}</a>` : ''}</div></li>`; }).join('')}</ul>` : '<p class="soft none">Nothing needs fixing.</p>'}`];
+};
+
+const SSO_FAILED = { provider: 'The sign-in provider did not answer as expected. Try again, or use your password.', expired: 'Sign-in took too long. Try again.', email: "Your provider hasn't verified your email address.", unknown: 'No account here uses that email address. Ask an admin to add you.' };
+export const gerr = t => `<p class="err" role="alert">${ic('bad')}${e(t)}</p>`;
+export const gate = () => {
+  const g = S.gate, code = l => fld('code', l, '<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7">');
+  const err = `<div id="gerr">${g.error ? gerr(g.error) : ''}</div>`, sso = g.sso;
+  const body = {
+    password: () => `<h1 tabindex="-1">Sign in</h1>${sso ? `<a class="btn go" href="/auth/start">${ic('keyi')}Sign in with single sign-on</a><p class="or">or use a password</p>` : ''}${g.needsFirstAdmin ? '<p>There is no account yet. Open the setup link that the manager printed in its log.</p>' : `<form id="signin" novalidate>${err}${fld('user', 'Email or username', '<input id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false">')}<div class="f"><label for="pass">Password</label><div class="srow"><input id="pass" name="password" type="password" autocomplete="current-password"><button type="button" data-a="peek" aria-pressed="false">Show</button></div></div><button class="${sso ? '' : 'go'}">Continue</button></form>`}`,
+    code: () => `<h1 tabindex="-1">Enter your code</h1><form id="codef" novalidate>${err}${code('6-digit code')}<button class="go">Sign in</button><button type="button" class="bare" data-a="gate">Back</button></form>`,
+    badlink: () => `<h1 tabindex="-1">This link doesn't work</h1><p>${e(g.error)}</p><button data-a="gate">Go to sign-in</button>`,
+    setup: () => `<h1 tabindex="-1">${g.first ? 'Create the first admin' : 'Set up your account'}</h1><form id="setup" novalidate>${err}${g.first ? fld('sname', 'Name', '<input id="sname" autocomplete="name">') + fld('semail', 'Email', '<input id="semail" type="email" autocomplete="username">') : `<p>${e(g.name)}, ${e(g.email)}</p><input class="vh" tabindex="-1" aria-hidden="true" autocomplete="username" value="${e(g.email)}" readonly>`}${fld('np', 'New password', '<input id="np" type="password" autocomplete="new-password" aria-describedby="np-h">', 'At least 12 characters.')}<div class="f"><h2>Add this panel to your authenticator app</h2><img class="qr" src="${e(g.qr)}" alt="QR code for your authenticator app"><p>Setup key: <code>${e(g.secret.replace(/(.{4})(?=.)/g, '$1 '))}</code></p></div>${code('6-digit code from the app')}<button class="go">Finish and sign in</button></form>`,
+  }[g.step]();
+  return `<div id="gate"><div class="art"><svg viewBox="0 0 600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g fill="none" stroke-width="46" stroke="#121417"><path d="M-40 760C260 760 200 450 340 450S480 170 680 170"/><path d="M-40 450H680"/><path d="M-40 140C240 140 200 450 340 450S460 730 680 730"/></g><g fill="none" stroke="#e6e8eb" stroke-width="5" stroke-dasharray="26 22"><path d="M-40 760C260 760 200 450 340 450S480 170 680 170"/><path d="M-40 140C240 140 200 450 340 450S460 730 680 730"/></g><circle cx="340" cy="450" r="62" fill="#121417"/><circle cx="340" cy="450" r="34" fill="var(--key)"/></svg></div><main id="main"><div class="brand">${mark}<span>Traefik control panel</span></div>${body}</main></div>`;
+};
+export const ssoFailed = k => SSO_FAILED[k] || SSO_FAILED.provider;
+export const asYaml = d => yaml(d.type ? middlewareDef(d) : serviceDef(d));

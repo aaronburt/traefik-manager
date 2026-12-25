@@ -6,11 +6,14 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -172,5 +175,58 @@ func TestSingleSignOn(t *testing.T) {
 	res, err := c.Get(h.URL + "/auth/callback?code=c&state=made-up")
 	if err != nil || res.Request.URL.Fragment != "sign-in-failed-expired" {
 		t.Fatal(err, res.Request.URL)
+	}
+}
+
+func TestPageAndState(t *testing.T) {
+	s, h, c := setup(t)
+	get := func(path string) (*http.Response, string) {
+		r, err := c.Get(h.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		b, _ := io.ReadAll(r.Body)
+		return r, string(b)
+	}
+	// Every file the page loads is served, under a policy that allows it.
+	for path, want := range map[string]string{"/": "text/html", "/app.js": "javascript", "/views.js": "javascript", "/model.js": "javascript", "/app.css": "text/css", "/overpass.woff2": "font/woff2"} {
+		r, b := get(path)
+		if r.StatusCode != 200 || b == "" || !strings.Contains(r.Header.Get("Content-Type"), want) || !strings.Contains(r.Header.Get("Content-Security-Policy"), "script-src 'self'") {
+			t.Error(path, r.StatusCode, r.Header)
+		}
+	}
+	if r, _ := get("/api/state"); r.StatusCode != 401 {
+		t.Fatal("state without signing in:", r.StatusCode)
+	}
+
+	const users = "http:\n  routers:\n    a: {rule: Host(`a.example`), service: s}\n  services:\n    s: {loadBalancer: {servers: [{url: 'http://x'}]}}\n  middlewares:\n    login: {basicAuth: {users: ['sam:$2a$secrethash']}}\n"
+	if err := os.WriteFile(filepath.Join(s.Config.Dir, "a.yml"), []byte(users), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, role := range []string{store.Admin, store.Viewer} {
+		_ = s.Store.Update(func(d *store.Data) error { d.People[0].Role = role; return nil })
+		w := httptest.NewRecorder()
+		if err := s.start(w, "1"); err != nil {
+			t.Fatal(err)
+		}
+		u, _ := url.Parse(h.URL)
+		c.Jar.SetCookies(u, w.Result().Cookies())
+		r, b := get("/api/state")
+		if r.StatusCode != 200 || !strings.Contains(b, `"host":"a.example"`) {
+			t.Fatal(r.StatusCode, b)
+		}
+		if strings.Contains(b, "secrethash") != (role == store.Admin) {
+			t.Error("password hashes for", role)
+		}
+	}
+	if got := post(t, c, h.URL+"/api/hash", map[string]string{"password": "x"}); got != 403 {
+		t.Error("a viewer can hash:", got)
+	}
+}
+
+func TestSameNames(t *testing.T) {
+	if !sameNames([]string{"b", "a"}, []string{"a", "b"}) || sameNames([]string{"a"}, []string{"a", "b"}) {
+		t.Fatal("names compared wrongly")
 	}
 }

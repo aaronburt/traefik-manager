@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aaronburt/traefik-manager/internal/store"
@@ -39,6 +40,7 @@ type Manager struct {
 
 	mu    sync.Mutex // held while files or drafts change
 	timer *time.Timer
+	why   atomic.Value // the last reason Traefik could not be read
 }
 
 // Error is a refusal that the person can act on.
@@ -55,8 +57,12 @@ func refuse(f string, a ...any) error { return &Error{Message: fmt.Sprintf(f, a.
 // Live returns Traefik's state, or nil when it can't be reached.
 func (m *Manager) Live(ctx context.Context) *traefik.State {
 	s, err := m.Traefik.State(ctx, 2*time.Second)
+	why := ""
 	if err != nil {
-		return nil
+		why = err.Error()
+	}
+	if old, _ := m.why.Swap(why).(string); old != why && why != "" {
+		slog.Warn("can't read Traefik's API", "error", why)
 	}
 	return s
 }
@@ -451,10 +457,7 @@ func contains(have map[string]any, want map[string]any, router bool) bool {
 // loose compares two scalars, ignoring that JSON numbers are floats and that
 // 60s and 1m0s are the same time.
 func loose(a, b any) bool {
-	x, y := fmt.Sprint(a), fmt.Sprint(b)
-	if f, ok := a.(float64); ok && f == float64(int64(f)) {
-		x = fmt.Sprint(int64(f))
-	}
+	x, y := yamledit.Text(a), yamledit.Text(b)
 	if strings.EqualFold(x, y) {
 		return true
 	}

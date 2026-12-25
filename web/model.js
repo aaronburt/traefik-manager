@@ -1,0 +1,166 @@
+// Turns Traefik's own definitions into form fields and back.
+
+export const TYPES = {
+  headers: ['Response headers', [['stsSeconds', 'Tell browsers to use HTTPS for (seconds)', 'num'], ['frameDeny', 'Block the site from being shown in a frame', 'bool'], ['contentTypeNosniff', 'Stop browsers guessing file types', 'bool']]],
+  compress: ['Compression', []],
+  rateLimit: ['Rate limit', [['average', 'Requests allowed per second, for each visitor', 'num'], ['burst', 'Extra requests allowed in a burst', 'num']]],
+  stripPrefix: ['Remove path prefix', [['prefixes', 'Prefixes to remove, one on each line', 'list']]],
+  ipAllowList: ['Allowed IP addresses', [['sourceRange', 'Addresses or CIDR ranges, one on each line', 'list']]],
+  redirectScheme: ['Redirect to HTTPS', [['permanent', 'Tell browsers to remember the redirect', 'bool']]],
+  basicAuth: ['Password prompt', [['users', 'Users, one on each line as name:password', 'list'], ['removeHeader', 'Hide the password from the service', 'bool']]],
+};
+export const MATCH = { all: 'Any path', prefix: 'Starts with', exact: 'Exactly', regex: 'Regex' };
+export const STRATEGIES = { wrr: 'Taking turns', p2c: 'Picking the less busy of two servers', hrw: 'Keeping each visitor on one server', leasttime: 'Picking the fastest server' };
+
+/* Traefik ignores the case of setting names, so reading them has to as well. */
+export const get = (o, k) => {
+  if (!o || typeof o !== 'object') return undefined;
+  if (k in o) return o[k];
+  const f = Object.keys(o).find(x => x.toLowerCase() === k.toLowerCase());
+  return f && o[f];
+};
+const without = (o, keys) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !keys.some(x => x.toLowerCase() === k.toLowerCase())));
+export const bare = n => String(n ?? '').replace(/@file$/, '');
+const on = v => v === true || String(v).toLowerCase() === 'true';
+
+/* ---------- YAML text ---------- */
+/* Text that YAML would read as a number, a date, true and so on needs quotes. */
+const plainText = v => /^[A-Za-z_/][\w./-]*$/.test(v) && !/^(true|false|null|yes|no|on|off|y|n)$/i.test(v);
+const scalar = v => v === null || v === undefined ? 'null' : typeof v === 'string' && !plainText(v) ? JSON.stringify(v) : String(v);
+export const yaml = (v, pad = '') => {
+  if (Array.isArray(v)) return v.map(x => {
+    if (x === null || typeof x !== 'object') return `${pad}- ${scalar(x)}\n`;
+    if (!Object.keys(x).length) return `${pad}- ${Array.isArray(x) ? '[]' : '{}'}\n`;
+    return pad + '- ' + yaml(x, pad + '  ').slice(pad.length + 2);
+  }).join('');
+  return Object.entries(v || {}).map(([k, x]) => {
+    const key = pad + scalar(k) + ':';
+    if (x === null || typeof x !== 'object') return `${key} ${scalar(x)}\n`;
+    if (!Object.keys(x).length) return `${key} ${Array.isArray(x) ? '[]' : '{}'}\n`;
+    return `${key}\n${yaml(x, pad + '  ')}`;
+  }).join('');
+};
+const indent = (t, pad) => t.replace(/\s+$/, '').split('\n').map(l => l && pad + l).join('\n') + '\n';
+
+/* ---------- routes ---------- */
+const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const addrRule = (a, p) => {
+  if (p === 'tcp') return `HostSNI(\`${a.host}\`)`;
+  const h = a.host.startsWith('*.') ? `HostRegexp(\`^[^.]+${reEsc(a.host.slice(1))}$\`)` : `Host(\`${a.host}\`)`;
+  return a.match === 'all' ? h : `${h} && ${{ prefix: 'PathPrefix', exact: 'Path', regex: 'PathRegexp' }[a.match]}(\`${a.path}\`)`;
+};
+export const rule = d => d.proto === 'udp' ? '' : d.custom != null ? d.custom : d.addr.map(a => addrRule(a, d.proto)).map((x, i, l) => l.length > 1 && x.includes('&&') ? `(${x})` : x).join(' || ');
+export const showAddr = (a, p) => a.host + (p === 'tcp' || a.match === 'all' ? '' : a.path + (a.match === 'prefix' ? '*' : a.match === 'regex' ? ' (regex)' : ''));
+const ROUTE = ['rule', 'entryPoints', 'middlewares', 'service', 'priority', 'tls'];
+
+export const routeForm = it => {
+  const v = it.definition, t = get(v, 'tls'), proto = it.kind.split('/')[0];
+  /* A name may be written as shop@file. Keep it that way unless it changes. */
+  const names = [get(v, 'service'), get(t, 'options'), ...(get(v, 'middlewares') || [])].filter(n => n && bare(n) !== n);
+  return {
+    proto, name: it.name, isNew: false, err: {}, written: Object.fromEntries(names.map(n => [bare(n), n])),
+    addr: it.addresses ? structuredClone(it.addresses) : [{ host: '', match: 'all', path: '' }],
+    custom: it.addresses || proto === 'udp' ? null : String(get(v, 'rule') ?? ''),
+    ep: [...(get(v, 'entryPoints') || [])], anyEp: !get(v, 'entryPoints')?.length, svc: bare(get(v, 'service')), mw: (get(v, 'middlewares') || []).map(bare),
+    tls: t === undefined ? 'off' : get(t, 'certResolver') ? 'r:' + get(t, 'certResolver') : 'file',
+    opt: bare(get(t, 'options')) || 'default', tlsRest: without(t, ['certResolver', 'options']),
+    prio: get(v, 'priority') ? String(get(v, 'priority')) : '', extra: yaml(without(v, ROUTE)).trimEnd(),
+  };
+};
+export const routeDef = d => {
+  const o = {}, r = rule(d), as = n => d.written?.[n] || n;
+  if (r) o.rule = r;
+  if (d.ep.length) o.entryPoints = d.ep;
+  if (d.mw.length) o.middlewares = d.mw.map(as);
+  if (d.svc) o.service = as(d.svc);
+  if (d.prio) o.priority = +d.prio;
+  if (d.tls !== 'off' && d.proto !== 'udp') {
+    o.tls = { ...d.tlsRest };
+    if (d.tls.startsWith('r:')) o.tls.certResolver = d.tls.slice(2);
+    if (d.opt !== 'default') o.tls.options = as(d.opt);
+  }
+  return o;
+};
+export const routeYaml = d => yaml({ [d.proto]: { routers: { [d.name || 'new-route']: routeDef(d) } } }) + (d.extra.trim() ? indent(d.extra, '      ') : '');
+
+/* ---------- services ---------- */
+const lbKeys = p => p === 'http' ? ['servers', 'strategy', 'healthCheck', 'sticky'] : ['servers'];
+const urlKey = p => p === 'http' ? 'url' : 'address';
+export const serviceForm = it => {
+  const v = it.definition, proto = it.kind.split('/')[0], lb = get(v, 'loadBalancer');
+  if (!lb || Object.keys(v).length > 1) return { id: it.name, proto, err: {}, yaml: yaml(v).trimEnd() };
+  const hc = get(lb, 'healthCheck');
+  return {
+    id: it.name, proto, err: {}, servers: structuredClone(get(lb, 'servers') || []).map(s => ({ url: String(get(s, urlKey(proto)) ?? ''), rest: without(s, [urlKey(proto)]) })),
+    check: String(get(hc, 'path') ?? ''), checkRest: without(hc, ['path']), strategy: get(lb, 'strategy') || 'wrr', strategySet: !!get(lb, 'strategy'),
+    sticky: get(lb, 'sticky') !== undefined, stickyWas: get(lb, 'sticky'), extra: yaml(without(lb, lbKeys(proto))).trimEnd(),
+  };
+};
+export const serviceDef = d => {
+  const lb = { servers: d.servers.map(s => ({ [urlKey(d.proto)]: s.url, ...s.rest })) };
+  if (d.proto === 'http') {
+    if (d.strategy !== 'wrr' || d.strategySet) lb.strategy = d.strategy;
+    if (d.check) lb.healthCheck = { path: d.check, ...d.checkRest };
+    if (d.sticky) lb.sticky = d.stickyWas ?? { cookie: {} };
+  }
+  return { loadBalancer: lb };
+};
+export const serversOf = it => {
+  const l = get(get(it.definition, 'loadBalancer'), 'servers') || [];
+  return l.map(s => String(get(s, 'url') ?? get(s, 'address') ?? ''));
+};
+
+/* ---------- middlewares ---------- */
+export const typeOf = v => { const k = Object.keys(v || {}); return k.length === 1 ? Object.keys(TYPES).find(t => t.toLowerCase() === k[0].toLowerCase()) : undefined; };
+const fieldsOf = t => [...TYPES[t][1].map(f => f[0]), ...(t === 'redirectScheme' ? ['scheme'] : [])];
+export const middlewareForm = it => {
+  const v = it.definition, proto = it.kind.split('/')[0], type = proto === 'http' ? typeOf(v) : undefined;
+  if (!type) return { id: it.name, proto, type: 'yaml', err: {}, yaml: yaml(v).trimEnd() };
+  const c = get(v, type) || {}, f = {};
+  for (const [k, , t] of TYPES[type][1]) { const x = get(c, k); f[k] = t === 'bool' ? on(x) : t === 'list' ? [].concat(x || []).join('\n') : x === undefined ? '' : String(x); }
+  return { id: it.name, proto, type, v: f, scheme: get(c, 'scheme') || 'https', err: {}, extra: yaml(without(c, fieldsOf(type))).trimEnd() };
+};
+export const lines = t => (t || '').split('\n').map(s => s.trim()).filter(Boolean);
+export const middlewareDef = d => {
+  const v = {};
+  if (d.type === 'redirectScheme') v.scheme = d.scheme || 'https';
+  for (const [k, , t] of TYPES[d.type][1]) { const y = d.v[k]; if (t === 'list') { if (lines(y).length) v[k] = lines(y); } else if (t === 'num') { if (y) v[k] = /^\d+$/.test(y) ? +y : y; } else if (y) v[k] = true; }
+  return { [d.type]: v };
+};
+
+/* ---------- what a definition says, in words, for reviewing a change ---------- */
+const yes = b => b ? 'On' : 'Off';
+export const facts = (kind, v, addresses, resolver) => {
+  if (!v) return {};
+  const [proto, what] = kind.split('/'), it = { kind, name: '', definition: v, addresses }, rest = t => t.trim() ? { 'Other settings': t.trim().split('\n') } : {};
+  if (what === 'routers') {
+    const d = routeForm(it);
+    return { Addresses: addresses ? addresses.map(a => showAddr(a, proto)) : '', 'Hand-written rule': d.custom ?? '', Service: d.svc, 'Middlewares, in order': d.mw,
+      HTTPS: proto === 'udp' ? '' : d.tls === 'off' ? 'No HTTPS' : d.tls === 'file' ? 'Uploaded certificate' : resolver(d.tls.slice(2)), 'TLS rules': d.tls === 'off' ? '' : d.opt,
+      'Entry points': d.ep.length ? d.ep : 'All', Priority: d.prio || 'Automatic', ...rest(yaml(d.tlsRest) + d.extra) };
+  }
+  if (what === 'services') {
+    const d = serviceForm(it);
+    if (!d.yaml) return { Servers: d.servers.map(s => s.url), ...(proto === 'http' ? { 'Health check path': d.check || 'No checks', 'Shares requests by': STRATEGIES[d.strategy] || d.strategy, 'Same server for each visitor': yes(d.sticky) } : {}),
+      ...rest(d.servers.map(s => Object.keys(s.rest).length ? yaml({ [s.url]: s.rest }) : '').join('') + yaml(d.checkRest) + d.extra) };
+  }
+  if (what === 'middlewares') {
+    const d = middlewareForm(it);
+    if (d.type !== 'yaml') return { 'What it does': TYPES[d.type][0], ...Object.fromEntries(TYPES[d.type][1].map(([f, l, t]) => [l.split(', one on')[0], t === 'bool' ? yes(d.v[f]) : t === 'list' ? lines(d.v[f]) : d.v[f]])), ...rest(d.extra) };
+  }
+  if (kind === 'tls/options') return { 'Oldest version allowed': tlsName(get(v, 'minVersion')), 'Unknown domains': on(get(v, 'sniStrict')) ? 'Refused' : 'Get the default certificate', ...rest(yaml(without(v, ['minVersion', 'sniStrict']))) };
+  return { Settings: yaml(v).trim().split('\n') };
+};
+export const tlsName = v => ({ VersionTLS10: 'TLS 1.0', VersionTLS11: 'TLS 1.1', VersionTLS13: 'TLS 1.3' })[v] || 'TLS 1.2';
+export const tlsForm = (name, v) => ({ id: name, min: get(v, 'minVersion') || 'VersionTLS12', sni: on(get(v, 'sniStrict')), extra: yaml(without(v, ['minVersion', 'sniStrict'])).trimEnd(), err: {} });
+export const tlsDef = d => ({ minVersion: d.min, ...(d.sni ? { sniStrict: true } : {}) });
+
+/* ---------- line comparison ---------- */
+export const diff = (x, y) => {
+  const a = x ? x.trimEnd().split('\n') : [], b = y ? y.trimEnd().split('\n') : [], m = a.length, n = b.length;
+  const t = Array.from({ length: m + 1 }, () => Array(n + 1).fill(0));
+  for (let i = m; i--;) for (let j = n; j--;) t[i][j] = a[i] === b[j] ? 1 + t[i + 1][j + 1] : Math.max(t[i + 1][j], t[i][j + 1]);
+  const o = []; let i = 0, j = 0;
+  while (i < m || j < n) if (i < m && j < n && a[i] === b[j]) { o.push([' ', a[i++]]); j++; } else if (i < m && (j >= n || t[i + 1][j] >= t[i][j + 1])) o.push(['-', a[i++]]); else o.push(['+', b[j++]]);
+  return o;
+};

@@ -155,3 +155,10 @@ func FuzzApply(f *testing.F) {
 		}
 	})
 }
+
+func TestSameNumber(t *testing.T) {
+	// 31536000 comes back from JSON as a float.
+	if !Same(map[string]any{"stsSeconds": 31536000}, map[string]any{"stsSeconds": 31536000.0}) || Same(1, 1.5) {
+		t.Fatal("numbers compared wrongly")
+	}
+}

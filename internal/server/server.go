@@ -20,6 +20,7 @@ import (
 	"github.com/aaronburt/traefik-manager/internal/auth"
 	"github.com/aaronburt/traefik-manager/internal/config"
 	"github.com/aaronburt/traefik-manager/internal/store"
+	"github.com/aaronburt/traefik-manager/web"
 )
 
 // Server answers the API.
@@ -126,6 +127,7 @@ func (s *Server) Handler() http.Handler {
 	open("GET /auth/callback", s.ssoCallback)
 
 	as(store.Viewer, "GET /api/me", s.me)
+	as(store.Viewer, "GET /api/state", s.state)
 	as(store.Viewer, "GET /api/overview", s.overview)
 	as(store.Viewer, "GET /api/notifications", s.notifications)
 	as(store.Viewer, "GET /api/certificates", s.certificates)
@@ -139,6 +141,7 @@ func (s *Server) Handler() http.Handler {
 	as(store.Editor, "DELETE /api/config/{proto}/{kind}/{name}", s.remove)
 	as(store.Editor, "POST /api/certificates", s.upload)
 	as(store.Editor, "DELETE /api/changes/{proto}/{kind}/{name}", s.discard)
+	as(store.Editor, "POST /api/hash", s.hash)
 	as(store.Editor, "POST /api/apply", s.apply)
 	as(store.Editor, "POST /api/applied/{id}/confirm", s.confirm)
 	as(store.Editor, "POST /api/applied/{id}/undo", s.undo)
@@ -153,6 +156,15 @@ func (s *Server) Handler() http.Handler {
 	as(store.Admin, "PUT /api/settings/sso", s.setSSO)
 	as(store.Admin, "POST /api/restart", s.restart)
 	as(store.Admin, "GET /api/restart", s.restartStatus)
+
+	pages := http.FileServerFS(web.Files)
+	for _, f := range web.Names {
+		mux.HandleFunc("GET /"+f, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+			w.Header().Set("Cache-Control", "no-cache")
+			pages.ServeHTTP(w, r)
+		})
+	}
 
 	cross := http.NewCrossOriginProtection()
 	return cross.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

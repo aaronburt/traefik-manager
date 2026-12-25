@@ -1,0 +1,499 @@
+// Talks to the server, keeps unsaved edits, and reacts to what people do.
+import { TYPES, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, tlsDef, lines, showAddr } from './model.js';
+import { S, V, NAV, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, routeRows, routeFlow, tryUrl, tryResult, routeKey, epsOf, svcKey, hasMw, redirects, asRoute, asYaml, tlsRules, gutter, canEdit, isAdmin } from './views.js';
+
+const $ = s => document.querySelector(s);
+const enc = encodeURIComponent;
+
+/* ---------- server ---------- */
+class Failed extends Error { constructor(status, message, problems) { super(message); this.status = status; this.problems = problems || []; } }
+const api = async (method, path, body, background) => {
+  const headers = {}, files = body instanceof FormData;
+  if (body && !files) headers['Content-Type'] = 'application/json';
+  if (background) headers['X-Background'] = '1';
+  let r, out = null;
+  try {
+    r = await fetch(path, { method, headers, body: files ? body : body && JSON.stringify(body) });
+    const t = await r.text();
+    if (t && r.headers.get('Content-Type')?.includes('json')) out = JSON.parse(t);
+  } catch { throw new Failed(0, "The panel can't be reached. Check your connection and try again."); }
+  if (r.ok) return out;
+  if (r.status === 401 && S.D) toGate({ error: 'You were signed out. Sign in again.' });
+  throw new Failed(r.status, out?.error || `The panel can't be reached (${r.status}). Try again in a moment.`, out?.problems);
+};
+const at = (kind, name) => `/api/config/${kind}/${enc(name)}`;
+
+let seen = '', timer = 0, offline = false, lost = false;
+const load = async background => {
+  let D;
+  try { D = await api('GET', '/api/state', null, background); }
+  catch (x) { if (S.D && x.status !== 401) { offline = true; keepBar(); } throw x; }
+  const text = JSON.stringify(D), fresh = text !== seen || offline;
+  seen = text; offline = false; S.D = D;
+  return fresh;
+};
+const poll = wait => {
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    if (!S.D) return;
+    if (!document.hidden) try { if (await load(true) && S.D) { update(); if (lost) { lost = false; if (!S.D.lastApplied) toast('The panel is back. The change was undone.'); } } } catch { /* shown by load */ }
+    if (S.D) poll();
+  }, wait ?? (offline || S.D?.lastApplied?.confirmBy ? 3000 : 15000));
+};
+/* Fresh data arrived while someone may be typing: leave forms alone. */
+const update = () => {
+  frame();
+  if (screenOf(S.view) || ['access', 'restart', 'preferences'].includes(S.view)) return;
+  const a = document.activeElement, inside = $('#main')?.contains(a) && a !== $('#main');
+  const same = !inside ? '' : a.id ? '#' + CSS.escape(a.id) : a.getAttribute('href') ? `#main a[href="${CSS.escape(a.getAttribute('href'))}"]` : a.dataset.a ? `#main [data-a="${a.dataset.a}"]${a.dataset.id ? `[data-id="${CSS.escape(a.dataset.id)}"]` : ''}` : '#main h1';
+  if (S.view === 'routes') { $('#rows').innerHTML = routeRows(); if (inside && !document.contains(a)) $(same)?.focus({ preventScroll: true }); return; }
+  const open = [...document.querySelectorAll('#main details')].map(d => d.open), y = scrollY;
+  render();
+  document.querySelectorAll('#main details').forEach((d, i) => { d.open = !!open[i]; });
+  if (same) ($(same) || $('#main h1'))?.focus({ preventScroll: true });
+  scrollTo(0, y);
+};
+
+/* ---------- feedback ---------- */
+let undoFn = null;
+const toast = (msg, label, fn) => { undoFn = fn; $('#toasts').innerHTML = `<div class="toast"><span>${e(msg)}</span>${label ? `<button data-a="toastgo">${e(label)}</button>` : ''}<button class="icon bare" data-a="toastx" aria-label="Dismiss message">${ic('x')}</button></div>`; };
+const say = t => { $('#say').textContent = ''; setTimeout(() => { $('#say').textContent = t; }, 30); };
+/* Runs a step that talks to the server, once at a time, and says what went wrong. */
+let busy = false;
+const run = async (button, fn, onError = x => toast(x.message)) => {
+  if (busy) return;
+  busy = true;
+  if (button) button.disabled = true;
+  try { await fn(); } catch (x) { if (!(x instanceof Failed)) { console.error(x); x = new Failed(0, 'Something went wrong in this page. Reload it and try again.'); } if (S.D || S.gate) onError(x); }
+  finally { busy = false; if (button?.isConnected) button.disabled = false; }
+};
+
+/* Bar for a change that is undone unless someone keeps it, and for a lost connection. */
+const keepBar = () => {
+  const box = $('#keepbox'); if (!box) return;
+  const l = S.D?.lastApplied, left = l?.confirmBy ? Math.ceil((new Date(l.confirmBy) - Date.now()) / 1000) : 0;
+  const key = offline ? 'offline' : left > 0 ? l.id : '';
+  if (box.dataset.key !== key) {
+    box.dataset.key = key;
+    box.innerHTML = !key ? '' : `<div id="keep"${offline ? ' role="status"' : ' role="alert"'}><p>${offline ? "<b>The panel can't be reached.</b> Trying again." : `<b>Can you still use this page?</b> The change is undone in <span id="secs" aria-hidden="true"></span><span class="vh">about a minute</span> unless you keep it.`}</p>${offline || !canEdit() ? '' : `<button class="go" data-a="keep" data-id="${e(l.id)}">Keep changes</button><button data-a="undo" data-id="${e(l.id)}">Undo now</button>`}</div>`;
+  }
+  if (!offline && left > 0) { $('#secs').textContent = many(left, 'second'); setTimeout(keepBar, 1000); }
+};
+
+/* ---------- drawing ---------- */
+const drawMap = () => {
+  const m = $('#map'); if (!m) return;
+  const b = m.getBoundingClientRect(), rect = n => m.querySelector(`[data-n="${CSS.escape(n)}"]`)?.getBoundingClientRect();
+  const pt = (n, side) => { const x = rect(n); return x && [x[side] - b.left, x.top + x.height / 2 - b.top]; };
+  const P = (k, a, z, c) => { if (!a || !z) return ''; const h = (z[0] - a[0]) / 2; return `<path data-r="${e(k)}" class="${c}" d="M${a} C${a[0] + h},${a[1]} ${z[0] - h},${z[1]} ${z}"/>`; };
+  const mid = m.querySelector('.mws').offsetParent;
+  m.querySelector('svg').innerHTML = redirects().map(([x, y]) => { let a = rect('e-' + x), z = rect('e-' + y); if (!a || !z) return ''; if (a.top > z.top) [a, z] = [z, a]; const cx = a.left - b.left + a.width / 2; return `<path d="M${cx} ${a.bottom - b.top}V${z.top - b.top}"/>`; }).join('') +
+    all('routers', S.D.live).map(r => {
+      const k = routeKey(r), c = r.status.level, s = 's-' + svcKey(r);
+      return epsOf(r).map(p => P(k, pt('e-' + p, 'right'), pt('r-' + k, 'left'), '')).join('') +
+        (mid ? P(k, pt('r-' + k, 'right'), pt('m-' + k, 'left'), c) + (hasMw(r) ? '' : P(k, pt('m-' + k, 'left'), pt('m-' + k, 'right'), c)) + P(k, pt('m-' + k, 'right'), pt(s, 'left'), c) : P(k, pt('r-' + k, 'right'), pt(s, 'left'), c));
+    }).join('');
+};
+const trace = t => { const m = $('#map'); if (!m) return; const k = t?.closest?.('#map [data-route]')?.dataset.route; m.classList.toggle('on', !!k); m.querySelectorAll('path').forEach(p => p.classList.toggle('hot', !!k && p.dataset.r === k)); };
+
+/* Everything around the current screen. */
+let noteHtml = '';
+const frame = () => {
+  const [n, html] = notes(), list = $('#notes');
+  $('#belln').textContent = n; $('#belln').classList.toggle('zero', !n);
+  $('#bell').setAttribute('aria-label', `Notifications, ${n}`);
+  $('#menu').setAttribute('aria-label', n ? `Menu, ${many(n, 'notification')}` : 'Menu'); $('#menu').classList.toggle('dot', !!n);
+  if (html !== noteHtml || !list.innerHTML) { const had = list.contains(document.activeElement); noteHtml = html; list.innerHTML = html; if (had) $('#notesx').focus(); }
+  const o = S.D.overview;
+  $('#ver').textContent = o.connected ? `Traefik ${o.version.replace(/^v/, '')}` : 'Traefik not connected';
+  keepBar();
+};
+const render = focus => {
+  if (S.gate) { $('#root').innerHTML = gate(); document.title = 'Sign in | Traefik control panel'; $(focus || 'h1')?.focus(); return; }
+  if (!$('#app')) { $('#root').innerHTML = shell(); noteHtml = ''; }
+  const sc = screenOf(S.view);
+  $('#main').innerHTML = sc ? screen(sc) : V[S.view]();
+  const list = sc ? sc.list : S.view, sec = ['access', 'restart'].includes(list) ? 'preferences' : list;
+  document.querySelectorAll('[data-nav]').forEach(a => a.dataset.nav === sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  document.querySelectorAll('[data-w]').forEach(x => { x.style.width = x.dataset.w + '%'; });
+  frame();
+  if ($('#try')) testAddress();
+  if (S.view === 'overview') requestAnimationFrame(drawMap);
+  if (focus) ($(focus) || $('#main h1'))?.focus();
+  document.title = ($('#main h1')?.textContent || '') + ' | Traefik control panel';
+};
+const refresh = () => {
+  const d = form(); if (!$('#flow') || !d) return;
+  $('#flow').innerHTML = routeFlow(d); $('#yml').textContent = routeYaml(d);
+  if ($('#rulep')) $('#rulep').textContent = rule(d);
+  if ($('#prio')) $('#prio').placeholder = `Automatic (${rule(d).length})`;
+  if ($('#try') && d.tryv == null) $('#try').value = tryUrl(d);
+  testAddress();
+};
+let asked = 0, askTimer = 0;
+const testAddress = () => {
+  clearTimeout(askTimer);
+  const n = ++asked;
+  askTimer = setTimeout(async () => {
+    const url = $('#try')?.value.trim(), d = form(), show = (r, me) => { if (n === asked && $('#tryout')) { const h = tryResult(r, me); if ($('#tryout').innerHTML !== h) $('#tryout').innerHTML = h; } };
+    if (!url) return show(null);
+    const me = d ? d.id || d.name || 'this route' : screenOf(S.view)?.args[1];
+    const ready = d && (d.custom != null ? d.custom.trim() : d.addr.every(a => a.host.trim()));
+    if (d && !ready) return show(null);
+    try { show(await api('POST', '/api/test-address', d ? { url, name: me, route: { ...payload('routers', d), extra: '' } } : { url }), me); }
+    catch (x) { show({ error: x.message }); }
+  }, 300);
+};
+
+/* ---------- moving around ---------- */
+const menu = o => { const n = $('#nav'); if (!n) return; n.classList.toggle('open', o); $('#menu').setAttribute('aria-expanded', o); };
+const go = h => location.hash === '#' + h ? nav() : location.hash = h;
+const back = () => { const c = screenOf(S.view); delete S.forms[S.view]; go(c?.list || 'overview'); };
+const nav = first => {
+  let h = location.hash.slice(1) || 'overview';
+  if (h === 'main') return;
+  if (h.startsWith('setup-')) return startSetup(h.slice(6));
+  if (S.gate) return;
+  if (!V[h] && !screenOf(h)) h = 'overview';
+  const old = S.view;
+  if (h === 'changes' && old !== 'changes') S.from = screenOf(old)?.list || old || 'overview';
+  if (old && old !== h) {
+    S.applyError = null; S.sure = '';
+    if (old === 'access') S.sso = null;
+    if (old === 'access' && h !== 'access') S.link = null;
+    if (old === 'restart' && S.restart?.state !== 'restarting') S.restart = null;
+    if (S.forms[old]) {
+      if (S.forms[old].dirty) { const n = S.forms[old].id; toast(`Your unsaved edits${n ? ' to ' + bare(n) : ''} are kept.`, 'Go back', () => { location.hash = old; }); } else delete S.forms[old];
+    }
+    if (screenOf(h) || h === 'changes') $('#toasts').innerHTML = '';
+  }
+  for (const x of ['#notes', '#me']) try { $(x)?.hidePopover(); } catch { /* not open */ }
+  S.view = h; menu(false);
+  if (first) render(); else { render('#main h1'); scrollTo(0, 0); }
+  if (h === 'access' && isAdmin()) loadPeople();
+  if (h === 'restart' && isAdmin() && S.D.canRestart) watchRestart();
+};
+const loadPeople = async focus => {
+  try { [S.people, S.settings] = await Promise.all([api('GET', '/api/people'), api('GET', '/api/settings')]); if (S.view === 'access') render(focus || '#main h1'); }
+  catch (x) { if (S.D) toast(x.message); }
+};
+
+/* ---------- signing in ---------- */
+const toGate = async (g = {}) => {
+  clearTimeout(timer);
+  Object.assign(S, { D: null, view: '', forms: {}, people: null, settings: null, sso: null, link: null, restart: null, gate: { step: 'password', ...g } });
+  seen = ''; offline = false; noteHtml = ''; $('#toasts').innerHTML = ''; if ($('#pal').open) $('#pal').close();
+  const mine = S.gate;
+  render();
+  try { const o = await api('GET', '/api/sign-in'); if (S.gate !== mine) return; Object.assign(mine, o); if ((o.sso || o.needsFirstAdmin) && mine.step === 'password' && !$('#user')?.value) render(); }
+  catch (x) { if (S.gate === mine) $('#gerr') && ($('#gerr').innerHTML = gerr(x.message)); }
+};
+const startSetup = async token => {
+  clearTimeout(timer);
+  try { const s = await api('POST', '/api/setup/start', { token }); S.D = null; S.view = ''; S.gate = { step: 'setup', token, ...s }; }
+  catch (x) { S.D = null; S.gate = { step: 'badlink', error: x.message }; }
+  history.replaceState(null, '', '#overview');
+  render();
+};
+const enter = async () => { await load(); S.gate = null; $('#root').innerHTML = ''; S.view = ''; nav(true); $('#main h1')?.focus(); poll(); };
+const gateErr = field => x => { $('#gerr').innerHTML = gerr(x.message); $(field)?.focus(); };
+
+/* ---------- saving ---------- */
+const payload = (kind, d) => {
+  if (d.yaml != null && (kind === 'services' || d.type === 'yaml')) return { yaml: d.yaml };
+  if (kind === 'services') return { definition: serviceDef(d), extra: d.extra };
+  if (kind === 'middlewares') return { definition: middlewareDef(d), extra: d.extra };
+  if (kind === 'options') return { definition: tlsDef(d), extra: d.extra };
+  const v = routeDef(d);
+  if (d.custom != null || d.proto === 'udp') return { definition: v, extra: d.extra };
+  delete v.rule;
+  return { definition: v, addresses: d.proto === 'tcp' ? d.addr.map(a => ({ host: a.host, match: 'all', path: '' })) : d.addr, extra: d.extra };
+};
+const kindOf = (c, d) => c.kind === 'options' || c.kind === 'certificates' ? 'tls/' + c.kind : `${d.proto}/${c.kind}`;
+const HOST = /^(\*\.)?([a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\.)*[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?$/;
+const cleanAddress = (a, http) => {
+  a.host = a.host.trim().replace(/^https?:\/\//i, '').toLowerCase();
+  const m = a.host.match(/^([^/]+)(\/.*)$/);
+  if (m) { a.host = m[1]; if (http && m[2] !== '/' && a.match === 'all') { a.match = 'prefix'; a.path = m[2]; } }
+};
+const WRONG = {
+  routers: d => {
+    const E = {}, tcp = d.proto === 'tcp';
+    if (d.proto !== 'udp') {
+      if (d.custom != null) { if (!d.custom.trim()) E.custom = 'Enter a rule.'; }
+      else d.addr.forEach((a, i) => {
+        cleanAddress(a, !tcp);
+        if (!a.host) E['h' + i] = 'Enter a domain.';
+        else if (!(tcp && a.host === '*') && (!HOST.test(a.host) || tcp && a.host.startsWith('*'))) E['h' + i] = `"${a.host}" is not a valid domain. Use a form like app.example.com.`;
+        else for (const r of S.D.draft[d.proto + '/routers']) if (r.name !== d.id && r.source === 'file' && r.addresses && !d.prio && !r.definition.priority && r.addresses.some(b => showAddr(b) === showAddr(a)) && (!d.ep.length || !r.definition.entryPoints || r.definition.entryPoints.some(p => d.ep.includes(p)))) E['h' + i] = `${r.name} already uses this address. Change it, or set a priority.`;
+        if (!tcp && a.match !== 'all') { a.path = a.path.trim(); if (a.match !== 'regex' && !a.path.startsWith('/')) E['p' + i] = 'Start the path with a slash, such as /shop.'; else if (!a.path) E['p' + i] = 'Enter a pattern.'; else if (a.path.includes('`')) E['p' + i] = 'Remove the backtick from the path.'; }
+      });
+    }
+    if (!d.svc) E.svc = 'Choose a service.';
+    else if (!find(d.proto, 'services', d.svc) && !d.svc.endsWith('@internal')) E.svc = `${d.svc} does not exist. Choose another service.`;
+    if (!d.ep.length && !d.anyEp && $('#ep-0')) E['ep-0'] = 'Choose at least one entry point.';
+    if (d.prio && !/^\d+$/.test(d.prio = d.prio.trim())) E.prio = 'Priority must be a whole number.';
+    return E;
+  },
+  services: d => {
+    const E = {};
+    if (d.yaml != null) { if (!d.yaml.trim()) E.yaml = 'Enter the settings.'; return E; }
+    d.servers.forEach((s, i) => { s.url = s.url.trim(); if (!(d.proto === 'http' ? /^(https?|h2c):\/\/[^\s/]+/ : /^\S+:\d+$/).test(s.url)) E['u' + i] = d.proto === 'http' ? 'Enter a full address, such as http://10.0.0.5:8080.' : 'Enter a host and port, such as 10.0.0.5:5432.'; });
+    d.check = d.check?.trim() ?? '';
+    if (d.check && !d.check.startsWith('/')) E.sc = 'Start the path with a slash, such as /healthz.';
+    return E;
+  },
+  middlewares: d => {
+    const E = {};
+    if (d.type === 'yaml') { if (!d.yaml?.trim()) E.yaml = 'Enter the settings.'; return E; }
+    for (const [k, , t] of TYPES[d.type][1]) {
+      const y = t === 'bool' ? '' : String(d.v[k] ?? '').trim(), f = 'v-' + k, l = lines(y);
+      if (t === 'num') d.v[k] = y;
+      if (t === 'num' && y && !/^\d+$/.test(y)) E[f] = 'Enter a whole number.';
+      else if (t === 'list' && !y || k === 'average' && !y) E[f] = 'Fill this in.';
+      else if (k === 'sourceRange' && l.some(x => !/^[0-9a-f.:]+(\/\d+)?$/i.test(x))) E[f] = 'Use IP addresses or ranges, such as 10.0.0.0/8.';
+      else if (k === 'prefixes' && l.some(x => !x.startsWith('/'))) E[f] = 'Start each prefix with a slash.';
+      else if (k === 'users' && l.some(x => !/^[^:]+:.+/.test(x))) E[f] = 'Write each user as name:password.';
+    }
+    return E;
+  },
+  options: () => ({}),
+};
+const scrambled = /^(\$(2[abxy]?|apr1)\$|\{SHA\})/;
+const hashUsers = async d => {
+  if (d.type !== 'basicAuth') return;
+  d.v.users = (await Promise.all(lines(d.v.users).map(async l => { const i = l.indexOf(':'), p = l.slice(i + 1); return scrambled.test(p) ? l : `${l.slice(0, i)}:${(await api('POST', '/api/hash', { password: p })).hash}`; }))).join('\n');
+};
+const formError = d => x => { d.err = { all: { message: x.message, problems: x.problems } }; render('#errs'); };
+const review = () => go('changes');
+const saved = what => toast(S.D.changes.length ? `${what} saved. Apply it when you are ready.` : `${what} is the same as before.`, S.D.changes.length ? 'Review' : '', review);
+
+const saveForm = button => {
+  const c = screenOf(S.view), d = form();
+  if (!d) return;
+  if (c.kind === 'certificates') return saveCert(button, d);
+  if (c.list === 'access') return savePerson(button, d);
+  const E = d.err = WRONG[c.kind](d);
+  if (d.isNew) {
+    d.name = d.name.trim();
+    if (!/^[A-Za-z0-9][\w.-]*$/.test(d.name)) E.name = d.name ? 'Use letters, numbers, hyphens, dots and underscores only.' : 'Enter a name.';
+    else if ((S.D.draft[kindOf(c, d)] || []).some(i => i.name === d.name)) E.name = 'That name is already used.';
+  }
+  if (Object.keys(E).length) return render('#errs');
+  run(button, async () => {
+    const name = d.id || d.name, view = S.view;
+    await hashUsers(d);
+    await api(d.isNew || d.unset ? 'POST' : 'PUT', at(kindOf(c, d), name), payload(c.kind, d));
+    d.dirty = false; await load(); delete S.forms[view]; go(c.list); saved(name);
+  }, formError(d));
+};
+const saveCert = (button, d) => {
+  const cert = $('#cc').files[0], key = $('#ck').files[0];
+  if (!cert || !key) { d.err = { ...(!cert && { cc: 'Choose a certificate file.' }), ...(!key && { ck: 'Choose a private key file.' }) }; const keep = [$('#cc').files, $('#ck').files]; render('#errs'); $('#cc').files = keep[0]; $('#ck').files = keep[1]; return; }
+  const body = new FormData();
+  body.set('certificate', cert); body.set('key', key); if (d.id) body.set('replace', d.id);
+  run(button, async () => { const r = await api('POST', '/api/certificates', body); await load(); back(); saved(r.domains[0] || 'Certificate'); }, formError(d));
+};
+const savePerson = (button, d) => run(button, async () => {
+  const r = await api('POST', '/api/people', { name: d.name, email: d.email, role: d.role });
+  delete S.forms[S.view]; go('access'); S.link = { name: d.name.trim(), url: r.setupLink }; loadPeople('#link');
+}, formError(d));
+
+const remove = button => {
+  const c = screenOf(S.view), d = form(), kind = kindOf(c, d);
+  const it = c.kind === 'certificates' ? S.D.certificates.find(x => x.id === d.id) : c.kind === 'options' ? tlsRules().find(o => o.name === d.id) : d.it;
+  run(button, async () => {
+    await api('DELETE', at(kind, d.id));
+    await load(); d.dirty = false; back();
+    if (it.change === 'added') {
+      const again = it.yaml && (() => run(null, async () => { await api('POST', at(kind, d.id), { yaml: it.yaml }); await load(); render('#main h1'); }));
+      return toast(`${d.id} deleted.`, again ? 'Undo' : '', again);
+    }
+    toast(`${d.id} will be deleted when you apply.`, 'Undo', () => run(null, async () => {
+      await api('DELETE', '/api/changes/' + kind + '/' + enc(d.id));
+      if (it.change && it.yaml) await api('PUT', at(kind, d.id), { yaml: it.yaml });
+      await load(); render('#main h1');
+    }));
+  }, formError(d));
+};
+const undo = button => run(button, async () => { await api('POST', `/api/applied/${button.dataset.id}/undo`); await load(); render('#main h1'); toast('Undone. Your files are back to how they were.'); });
+
+const watchRestart = async () => {
+  try { const r = await api('GET', '/api/restart', null, true); if (r.state || S.restart?.state) S.restart = r; }
+  catch (x) { if (x.status === 401 || x.status === 403 || S.restart?.state !== 'restarting') return; }
+  if (S.view !== 'restart') return;
+  const on = S.restart?.state === 'restarting';
+  if (S.restart?.state && $('#rstate').dataset.now !== S.restart.state) { render('#main h1'); $('#rstate').dataset.now = S.restart.state; }
+  if (on) setTimeout(watchRestart, 1000);
+};
+
+const copy = async (from, done) => {
+  try { await navigator.clipboard.writeText(from.value ?? from.textContent); toast(done); }
+  catch { if (from.select) from.select(); else getSelection().selectAllChildren(from); toast('Your browser blocked copying. The text is selected, so copy it yourself.'); }
+};
+
+/* ---------- buttons ---------- */
+const edit = (fn, focus) => { const d = form(); fn(d); d.dirty = true; render(focus); };
+const ACT = {
+  leave: () => go(V[S.from] ? S.from : 'overview'), cancel: back, skip: () => $('#main').focus(),
+  menu: () => { const o = !$('#nav').classList.contains('open'); menu(o); if (o) $('#nav a').focus(); },
+  toastgo: () => { const f = undoFn; $('#toasts').innerHTML = ''; f?.(); }, toastx: () => { $('#toasts').innerHTML = ''; $('#main')?.focus(); },
+  sort: t => { const f = S.f, k = t.dataset.k; f.dir = f.sort === k ? -f.dir : 1; f.sort = k; $('#rows').innerHTML = routeRows(); $('#sort-' + k).focus(); },
+  clear: () => { Object.assign(S.f, { q: '', st: '', src: '' }); render('#q'); },
+  jump: t => { const x = $('#' + t.dataset.id); const box = x?.closest('details'); if (box) box.open = true; x?.focus(); x?.scrollIntoView({ block: 'center' }); },
+  addaddr: () => edit(d => d.addr.push({ host: '', match: 'all', path: '' }), '#h' + form().addr.length),
+  deladdr: t => { edit(d => { d.addr.splice(+t.dataset.i, 1); d.err = {}; }, '#h0'); say('Address removed'); },
+  custom: () => edit(d => { d.addr.forEach(a => cleanAddress(a, d.proto === 'http')); d.custom = d.addr.some(a => a.host) ? rule(d) : ''; d.err = {}; }, '#custom'),
+  simple: () => edit(d => { d.custom = null; d.err = {}; }, '#h0'),
+  mv: t => { if (t.getAttribute('aria-disabled') === 'true') return; const i = +t.dataset.i, n = +t.dataset.d, j = i + n; edit(d => { [d.mw[i], d.mw[j]] = [d.mw[j], d.mw[i]]; }, `#${n < 0 ? 'up' : 'dn'}${j}`); say(`${form().mw[j]} is now ${j + 1} of ${form().mw.length}`); },
+  delmw: t => { const m = form().mw[+t.dataset.i]; edit(d => d.mw.splice(+t.dataset.i, 1), '#addmw'); say(m + ' removed'); },
+  addmw: () => { const m = $('#addmw').value; edit(d => d.mw.push(m), '#addmw'); say(`${m} added as number ${form().mw.length}`); },
+  copyroute: () => {
+    const [proto, name] = screenOf(S.view).args, it = find(proto, 'routers', name), d = asRoute(it), n = bare(name).replace(/@.*/, '').replace(/[^\w.-]/g, '-');
+    S.forms['new-route'] = { ...d, id: undefined, isNew: true, name: n + '-copy', prio: proto === 'udp' ? '' : String((+d.prio || rule(d).length) + 100), dirty: true };
+    go('new-route');
+  },
+  copy: t => copy($('#' + t.dataset.from), 'YAML copied.'), copylink: () => copy($('#linkv'), 'Link copied.'),
+  addurl: () => edit(d => d.servers.push({ url: '', rest: {} }), '#u' + form().servers.length),
+  delurl: t => edit(d => { d.servers.splice(+t.dataset.i, 1); d.err = {}; }, '#u0'),
+  asyaml: () => edit(d => { d.yaml = asYaml(d); d.err = {}; }, '#yaml'),
+  del: remove, undo,
+  keep: t => run(t, async () => { await api('POST', `/api/applied/${t.dataset.id}/confirm`); await load(); update(); $('#main').focus(); toast('Changes kept.'); }),
+  drop: t => run(t, async () => { await api('DELETE', `/api/changes/${t.dataset.kind}/${enc(t.dataset.id)}`); await load(); S.applyError = null; render('#main h1'); say('Change discarded'); }),
+  apply: t => run(t, async () => {
+    t.textContent = 'Applying';
+    const r = await api('POST', '/api/apply');
+    await load(); S.applyError = null; poll();
+    const to = V[S.from] && S.from !== 'changes' ? S.from : 'overview';
+    const text = r.landed ? `${many(r.applied, 'change')} applied. Traefik is using ${r.applied === 1 ? 'it' : 'them'} now.` : `${many(r.applied, 'change')} written, but Traefik hasn't picked ${r.applied === 1 ? 'it' : 'them'} up yet.${r.problems?.length ? ' ' + r.problems[0].message : ''}`;
+    go(to); toast(text, 'Undo', () => undo({ dataset: { id: r.id } }));
+  }, async x => {
+    if (x.status) { S.applyError = x; await load().catch(() => {}); if (S.D) render('#errs'); return; }
+    offline = lost = true; keepBar(); poll(1000); toast("The connection dropped while applying. If the panel doesn't come back, the change is undone after 60 seconds.");
+  }),
+  out: () => run(null, async () => { await api('POST', '/api/sign-out'); history.replaceState(null, '', '#overview'); toGate(); }),
+  gate: () => toGate(),
+  peek: t => { const p = $('#pass'), s = p.type === 'password'; p.type = s ? 'text' : 'password'; t.textContent = s ? 'Hide' : 'Show'; t.setAttribute('aria-pressed', s); },
+  reset: t => run(t, async () => { const p = S.people.find(p => p.id === t.dataset.id), r = await api('POST', `/api/people/${enc(p.id)}/reset`); S.link = { name: p.name, url: r.setupLink }; render('#link'); }),
+  delperson: t => {
+    const i = t.dataset.id, again = `[data-a=delperson][data-id="${CSS.escape(i)}"]`;
+    if (S.sure !== i) { S.sure = i; render(again); say('Press again to remove'); return; }
+    run(t, async () => { const p = S.people.find(p => p.id === i); await api('DELETE', '/api/people/' + enc(i)); S.sure = ''; if (S.link?.name === p.name) S.link = null; toast(p.name + ' removed.'); await loadPeople(); });
+  },
+  restart: t => run(t, async () => { S.restart = await api('POST', '/api/restart'); render('#main h1'); setTimeout(watchRestart, 1000); }, x => { S.restart = { error: x.message, problems: x.problems }; render('#errs'); }),
+  find: () => palette(), pick: t => pick(t.dataset.h), palx: () => $('#pal').close(),
+};
+const code = () => $('#code').value.replace(/\s/g, '');
+const badCode = () => { if (/^\d{6}$/.test(code())) return false; gateErr('#code')({ message: 'Enter all 6 digits of the code.' }); return true; };
+const SUBMIT = {
+  form: saveForm,
+  signin: b => {
+    const user = $('#user').value.trim(), password = $('#pass').value;
+    if (!user || !password) return gateErr(user ? '#pass' : '#user')({ message: 'Enter your username and password.' });
+    run(b, async () => { const r = await api('POST', '/api/sign-in', { user, password }); Object.assign(S.gate, { step: 'code', token: r.token, error: '' }); render('#code'); }, gateErr('#pass'));
+  },
+  codef: b => { if (!badCode()) run(b, async () => { await api('POST', '/api/sign-in/code', { token: S.gate.token, code: code() }); await enter(); }, x => /password again/.test(x.message) ? toGate({ error: x.message }) : gateErr('#code')(x)); },
+  setup: b => {
+    const password = $('#np').value;
+    if ([...password].length < 12) return gateErr('#np')({ message: 'Use a password of at least 12 characters.' });
+    if (!badCode()) run(b, async () => { await api('POST', '/api/setup/finish', { token: S.gate.token, name: $('#sname')?.value, email: $('#semail')?.value, password, code: code() }); await enter(); }, gateErr('#code'));
+  },
+  ssof: b => {
+    const o = S.sso, bad = o.on && (!/^https?:\/\/[^\s/]+/.test(o.issuer.trim()) ? '#oiss' : !o.clientId.trim() ? '#ocid' : '');
+    if (bad) { $('#serr').innerHTML = gerr('Enter the provider address and the client ID.'); $(bad).focus(); return; }
+    run(b, async () => { await api('PUT', '/api/settings/sso', { on: o.on, issuer: o.issuer.trim(), clientId: o.clientId.trim(), secret: o.secret }); S.sso = null; toast('Single sign-on saved.'); await loadPeople('#ssoh'); }, x => { $('#serr').innerHTML = gerr(x.message); $('#oiss').focus(); });
+  },
+};
+
+/* ---------- search (combobox pattern) ---------- */
+let pi = 0, pl = [];
+const palList = q => {
+  const l = [...NAV.map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ...(isAdmin() ? [['People and sign-in', 'Server setting', 'access'], ['Restart Traefik', 'Server setting', 'restart']] : []),
+    ...all('routers').map(r => [r.name + ' ' + (r.addresses?.[0]?.host || ''), 'Route', id('route', r)]), ...all('services').map(r => [r.name, 'Service', id('service', r)]), ...all('middlewares').map(r => [r.name, 'Middleware', id('middleware', r)]), ...(canEdit() ? [['Add route', 'Action', 'new-route']] : [])];
+  pl = l.filter(x => x.join(' ').toLowerCase().includes(q.toLowerCase())).slice(0, 8); pi = 0; palDraw();
+};
+const palDraw = () => {
+  $('#opts').innerHTML = pl.map((x, i) => `<div role="option" id="o${i}" aria-selected="${i === pi}" data-a="pick" data-h="${e(x[2])}"><span class="any">${e(x[0])}</span><span class="soft">${x[1]}</span></div>`).join('');
+  const c = $('#pq'); pl.length ? c.setAttribute('aria-activedescendant', 'o' + pi) : c.removeAttribute('aria-activedescendant');
+  $('#pcount').textContent = pl.length ? many(pl.length, 'result') : 'Nothing matches. Try a route name or a domain.';
+};
+const palette = () => {
+  if ($('#pal').open || !S.D) return;
+  $('#pal').innerHTML = '<div class="db"><div class="f"><label for="pq">Search routes, services and pages</label><div class="srow"><input id="pq" role="combobox" aria-expanded="true" aria-controls="opts" aria-autocomplete="list" autocomplete="off"><button data-a="palx">Close</button></div></div><div id="opts" role="listbox" aria-label="Results"></div><p id="pcount" class="soft" role="status"></p></div>';
+  $('#pal').showModal(); $('#pq').focus(); palList('');
+};
+const pick = h => { $('#pal').close(); go(h); };
+
+/* ---------- events ---------- */
+$('#pal').addEventListener('close', () => setTimeout(() => { if (document.activeElement === document.body) $('#main h1')?.focus(); }));
+document.addEventListener('click', ev => {
+  const t = ev.target.closest('[data-a]');
+  if (t) { if (t.tagName === 'A') ev.preventDefault(); ACT[t.dataset.a]?.(t); }
+  else if ($('#nav')?.classList.contains('open') && !ev.target.closest('#nav')) menu(false);
+  if (ev.target.id === 'pal') { const r = ev.target.getBoundingClientRect(); if (ev.clientY < r.top || ev.clientY > r.bottom || ev.clientX < r.left || ev.clientX > r.right) ev.target.close(); }
+});
+document.addEventListener('submit', ev => { ev.preventDefault(); SUBMIT[ev.target.id]?.(ev.submitter || ev.target.querySelector('button:not([type=button])')); });
+document.addEventListener('scroll', ev => { if (ev.target.closest?.('.code')) ev.target.previousElementSibling && (ev.target.previousElementSibling.scrollTop = ev.target.scrollTop); }, true);
+document.addEventListener('keydown', ev => {
+  const t = ev.target;
+  if (t.matches?.('.code textarea') && ev.key === 'Enter' && !ev.ctrlKey && !ev.metaKey && !ev.isComposing) {
+    ev.preventDefault(); const line = t.value.slice(0, t.selectionStart).split('\n').pop();
+    t.setRangeText('\n' + line.match(/^ */)[0] + (line.endsWith(':') ? '  ' : ''), t.selectionStart, t.selectionEnd, 'end'); t.dispatchEvent(new Event('input', { bubbles: true })); return;
+  }
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k' && S.D) { ev.preventDefault(); palette(); }
+  if (ev.key === 'Escape' && $('#nav')?.classList.contains('open')) { menu(false); $('#menu').focus(); }
+  if (t.id === 'pq') {
+    const n = pl.length;
+    if (n && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) { ev.preventDefault(); pi = (pi + (ev.key === 'ArrowDown' ? 1 : n - 1)) % n; palDraw(); }
+    if (ev.key === 'Enter' && pl[pi]) { ev.preventDefault(); pick(pl[pi][2]); }
+  }
+});
+/* What else changes when a field that shapes the form does. */
+const reshape = (d, f, c) => {
+  if (f === 'proto' && c.kind === 'routers') { const eps = S.D.overview.entryPoints.filter(p => p.name !== 'traefik' && (p.protocol === 'udp') === (d.proto === 'udp')); Object.assign(d, { ep: d.proto === 'http' ? d.ep.filter(n => eps.some(p => p.name === n)) : eps.length === 1 ? [eps[0].name] : [], svc: '', mw: [], custom: null, tls: 'off', err: {} }); }
+  if (f === 'proto' && c.kind === 'middlewares') Object.assign(d, d.proto === 'http' ? { type: 'headers', v: {}, extra: '', yaml: undefined } : { type: 'yaml', yaml: '' }, { err: {} });
+  if (f === 'type') Object.assign(d, { v: {}, extra: '', yaml: '', err: {} });
+};
+document.addEventListener('input', ev => {
+  const t = ev.target, f = t.dataset.f;
+  if (t.id === 'pq') return palList(t.value);
+  if (t.id === 'q') { S.f.q = t.value; $('#rows').innerHTML = routeRows(); return; }
+  if (t.id === 'try') { const d = form(); if (d) d.tryv = t.value; return testAddress(); }
+  if (t.closest('#ssof')) { const o = S.sso; if (t.id === 'oon') o.on = t.checked; else o[{ oiss: 'issuer', ocid: 'clientId', osec: 'secret' }[t.id]] = t.value; return; }
+  const d = form();
+  if (!f || !d || !t.closest('#form')) return;
+  if (t.closest('.code')) t.previousElementSibling.textContent = gutter(t.value);
+  d.dirty = true;
+  if (f === 'ep') { d.ep = [...document.querySelectorAll('[data-f=ep]:checked')].map(x => x.value); }
+  else { const p = f.split('.'), last = p.pop(); p.reduce((o, k) => o[k], d)[last] = t.type === 'checkbox' ? t.checked : t.value; }
+  if ('r' in t.dataset) { reshape(d, f, screenOf(S.view)); render('#' + t.id); } else refresh();
+});
+document.addEventListener('change', ev => {
+  const t = ev.target;
+  if (t.id === 'fst' || t.id === 'fsrc') { S.f[t.id === 'fst' ? 'st' : 'src'] = t.value; $('#rows').innerHTML = routeRows(); say(many(document.querySelectorAll('#rows tbody tr').length, 'route') + ' shown'); }
+  if (t.name === 'zoom') { S.prefs.zoom = t.value; applyPrefs(); }
+  if (t.id === 'contrast' || t.id === 'motion') { S.prefs[t.id] = t.checked ? (t.id === 'contrast' ? 'more' : 'less') : ''; applyPrefs(); }
+  if (t.dataset.role) run(t, async () => { await api('PATCH', '/api/people/' + enc(t.dataset.role), { role: t.value }); S.people.find(p => p.id === t.dataset.role).role = t.value; toast('Role changed.'); }, x => { toast(x.message); render('#' + CSS.escape(t.id)); });
+  if (t.id === 'idle') run(t, async () => { await api('PUT', '/api/settings/idle', { minutes: +t.value }); S.settings.idleMinutes = +t.value; toast('Sign-in rules saved.'); });
+});
+document.addEventListener('mouseover', ev => trace(ev.target));
+document.addEventListener('focusin', ev => trace(ev.target));
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.D) poll(0); });
+addEventListener('hashchange', () => nav());
+addEventListener('beforeunload', ev => { if (Object.values(S.forms).some(d => d.dirty)) ev.preventDefault(); });
+new ResizeObserver(() => S.D && drawMap()).observe($('#root'));
+document.fonts?.ready.then(() => S.D && drawMap());
+
+const applyPrefs = () => {
+  const d = document.documentElement;
+  for (const [k, v] of Object.entries(S.prefs)) v ? d.dataset[k] = v : delete d.dataset[k];
+  try { localStorage.traefikManager = JSON.stringify(S.prefs); } catch { /* private window */ }
+};
+try { Object.assign(S.prefs, JSON.parse(localStorage.traefikManager || '{}')); } catch { /* start with the defaults */ }
+applyPrefs();
+
+const failedSSO = location.hash.match(/^#sign-in-failed-(\w+)$/);
+if (failedSSO) history.replaceState(null, '', '#overview');
+if (location.hash.startsWith('#setup-')) startSetup(location.hash.slice(7));
+else if (failedSSO) toGate({ error: ssoFailed(failedSSO[1]) });
+else enter().catch(x => x.status === 401 ? toGate() : toGate({ error: x.message }));

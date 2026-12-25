@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v4"
+	"golang.org/x/crypto/bcrypt"
 
 	"github.com/aaronburt/traefik-manager/internal/config"
 	"github.com/aaronburt/traefik-manager/internal/restart"
@@ -80,13 +81,27 @@ type item struct {
 
 func kindOf(r *http.Request) string { return r.PathValue("proto") + "/" + r.PathValue("kind") }
 
-// items lists entries as they will be after applying, with their live status.
-func (s *Server) items(r *http.Request, p store.Person, kind string) ([]item, error) {
+// view is one consistent look at the files, the pending changes and Traefik.
+type view struct {
+	files, draft config.Set
+	drafts       map[string]store.Draft
+	live         *traefik.State // nil when Traefik can't be reached
+}
+
+func (s *Server) look(r *http.Request) (view, error) {
 	files, draft, drafts, err := s.Config.Sets()
 	if err != nil {
-		return nil, err
+		return view{}, err
 	}
-	live := s.Config.Live(r.Context())
+	return view{files, draft, drafts, s.Config.Live(r.Context())}, nil
+}
+
+// applied is the same view without the pending changes.
+func (v view) applied() view { return view{files: v.files, draft: v.files, live: v.live} }
+
+// items lists entries as they will be after applying, with their live status.
+func (v view) items(p store.Person, kind string) []item {
+	files, draft, drafts, live := v.files, v.draft, v.drafts, v.live
 	out := []item{}
 	proto, what, _ := strings.Cut(kind, "/")
 	finish := func(it item) {
@@ -133,7 +148,7 @@ func (s *Server) items(r *http.Request, p store.Person, kind string) ([]item, er
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out, nil
+	return out
 }
 
 func strList(v any) []string {
@@ -210,21 +225,21 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request, p store.Person) {
 		problem(w, http.StatusNotFound, "There is no %s section.", kindOf(r))
 		return
 	}
-	l, err := s.items(r, p, kindOf(r))
+	v, err := s.look(r)
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	reply(w, 200, l)
+	reply(w, 200, v.items(p, kindOf(r)))
 }
 
 func (s *Server) get(w http.ResponseWriter, r *http.Request, p store.Person) {
-	l, err := s.items(r, p, kindOf(r))
+	v, err := s.look(r)
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	for _, it := range l {
+	for _, it := range v.items(p, kindOf(r)) {
 		if it.Name == r.PathValue("name") {
 			reply(w, 200, it)
 			return
@@ -313,6 +328,15 @@ func (in input) value(kind string) (map[string]any, error) {
 			}
 			into = lb
 		}
+		if what == "middlewares" { // and here the settings of its one type
+			for _, t := range v {
+				m, ok := t.(map[string]any)
+				if !ok || len(v) != 1 {
+					return nil, errors.New("extra settings need one type of middleware")
+				}
+				into = m
+			}
+		}
 		for k, e := range x {
 			for have := range into {
 				if strings.EqualFold(have, k) {
@@ -362,22 +386,62 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request, p store.Person) 
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) changes(w http.ResponseWriter, _ *http.Request, p store.Person) {
+type change struct {
+	config.Change
+	BeforeYAML  string            `json:"beforeYaml"`
+	AfterYAML   string            `json:"afterYaml"`
+	BeforeRule  []traefik.Address `json:"beforeAddresses,omitempty"`
+	AfterRule   []traefik.Address `json:"afterAddresses,omitempty"`
+	Certificate *config.CertInfo  `json:"certificate,omitempty"`
+}
+
+type pending struct {
+	Changes []change       `json:"changes"`
+	Last    map[string]any `json:"lastApplied,omitempty"`
+}
+
+func (s *Server) pending(p store.Person) (pending, error) {
+	out := pending{Changes: []change{}}
 	cs, err := s.Config.Changes()
+	if err != nil {
+		return out, err
+	}
+	for _, c := range cs {
+		x := change{Change: c}
+		if c.Kind == config.Certificates {
+			v := c.After
+			if v == nil {
+				v = c.Before
+			}
+			if i, err := s.Config.CertInfo(v); err == nil {
+				x.Certificate = &i
+			}
+		}
+		x.Before, x.After = redact(p.Role, c.Before), redact(p.Role, c.After)
+		x.BeforeYAML, x.AfterYAML = config.YAML(x.Before), config.YAML(x.After)
+		if proto, what, _ := strings.Cut(c.Kind, "/"); what == "routers" && proto != "udp" {
+			parse := func(v map[string]any) []traefik.Address {
+				r, _ := v["rule"].(string)
+				return traefik.ParseRule(proto, r)
+			}
+			x.BeforeRule, x.AfterRule = parse(c.Before), parse(c.After)
+		}
+		out.Changes = append(out.Changes, x)
+	}
+	if a := s.Store.Get().Applied; a != nil {
+		out.Last = map[string]any{"id": a.ID, "by": a.By, "at": a.At}
+		if !a.Deadline.IsZero() {
+			out.Last["confirmBy"] = a.Deadline
+		}
+	}
+	return out, nil
+}
+
+func (s *Server) changes(w http.ResponseWriter, _ *http.Request, p store.Person) {
+	out, err := s.pending(p)
 	if err != nil {
 		fail(w, err)
 		return
-	}
-	out := map[string]any{"changes": cs}
-	for i := range cs {
-		cs[i].Before, cs[i].After = redact(p.Role, cs[i].Before), redact(p.Role, cs[i].After)
-	}
-	if a := s.Store.Get().Applied; a != nil {
-		last := map[string]any{"id": a.ID, "by": a.By, "at": a.At}
-		if !a.Deadline.IsZero() {
-			last["confirmBy"] = a.Deadline
-		}
-		out["lastApplied"] = last
 	}
 	reply(w, 200, out)
 }
@@ -514,12 +578,13 @@ func covers(cert, host string) bool {
 	return ok && dot && strings.EqualFold(c, h)
 }
 
-func (s *Server) certs(r *http.Request) ([]cert, error) {
-	_, draft, drafts, err := s.Config.Sets()
-	if err != nil {
-		return nil, err
-	}
-	live := s.Config.Live(r.Context())
+// sameNames ignores the order, because Traefik sorts the names it reports.
+func sameNames(a, b []string) bool {
+	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
+}
+
+func (s *Server) certs(v view) []cert {
+	draft, drafts, live := v.draft, v.drafts, v.live
 	out := []cert{}
 	for _, e := range draft.Entries(config.Certificates) {
 		c := cert{ID: e.Name, Source: "file", ReadOnly: e.ReadOnly}
@@ -564,7 +629,7 @@ func (s *Server) certs(r *http.Request) ([]cert, error) {
 			if len(d) == 0 {
 				d = []string{l.CommonName}
 			}
-			if slices.ContainsFunc(out, func(c cert) bool { return slices.Equal(c.Domains, d) && c.Until.Equal(l.NotAfter) }) {
+			if slices.ContainsFunc(out, func(c cert) bool { return sameNames(c.Domains, d) && c.Until.Equal(l.NotAfter) }) {
 				continue
 			}
 			issuer := l.IssuerCN
@@ -622,16 +687,16 @@ func (s *Server) certs(r *http.Request) ([]cert, error) {
 			}
 		}
 	}
-	return out, nil
+	return out
 }
 
 func (s *Server) certificates(w http.ResponseWriter, r *http.Request, _ store.Person) {
-	c, err := s.certs(r)
+	v, err := s.look(r)
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	reply(w, 200, c)
+	reply(w, 200, s.certs(v))
 }
 
 type resolver struct {
@@ -687,21 +752,66 @@ func (s *Server) resolvers(live *traefik.State, draft config.Set) []resolver {
 	return out
 }
 
+type overview struct {
+	Connected   bool                 `json:"connected"`
+	Version     string               `json:"version"`
+	EntryPoints []traefik.EntryPoint `json:"entryPoints"`
+	Resolvers   []resolver           `json:"resolvers"`
+	Pending     int                  `json:"pending"`
+	Self        string               `json:"self,omitempty"` // the route that serves this page
+}
+
+func (s *Server) summary(v view) overview {
+	out := overview{EntryPoints: []traefik.EntryPoint{}, Resolvers: s.resolvers(v.live, v.draft), Pending: len(v.drafts)}
+	if v.live != nil {
+		out.Connected, out.Version = true, v.live.Version
+		out.EntryPoints = append(out.EntryPoints, v.live.EntryPoints...)
+	}
+	if hits := traefik.Match(s.PublicURL, v.files.Candidates(v.live)); len(hits) > 0 {
+		out.Self = hits[0].Name
+	}
+	return out
+}
+
 func (s *Server) overview(w http.ResponseWriter, r *http.Request, _ store.Person) {
-	_, draft, drafts, err := s.Config.Sets()
+	v, err := s.look(r)
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	live := s.Config.Live(r.Context())
-	out := map[string]any{"connected": live != nil, "version": "", "entryPoints": []traefik.EntryPoint{}, "pending": len(drafts), "resolvers": s.resolvers(live, draft)}
-	if live != nil {
-		out["version"] = live.Version
-		if live.EntryPoints != nil {
-			out["entryPoints"] = live.EntryPoints
-		}
+	reply(w, 200, s.summary(v))
+}
+
+// state is everything the web page shows, in one answer.
+func (s *Server) state(w http.ResponseWriter, r *http.Request, p store.Person) {
+	v, err := s.look(r)
+	if err != nil {
+		fail(w, err)
+		return
 	}
-	reply(w, 200, out)
+	all := func(v view) map[string][]item {
+		out := map[string][]item{}
+		for _, k := range config.Kinds {
+			if k != config.Certificates {
+				out[k] = v.items(p, k)
+			}
+		}
+		return out
+	}
+	ch, err := s.pending(p)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	draft := all(v)
+	live := draft
+	if len(v.drafts) > 0 {
+		live = all(v.applied())
+	}
+	reply(w, 200, map[string]any{
+		"me": map[string]string{"id": p.ID, "name": p.Name, "role": p.Role}, "overview": s.summary(v), "live": live, "draft": draft,
+		"certificates": s.certs(v), "changes": ch.Changes, "lastApplied": ch.Last, "notifications": s.notes(v, p), "canRestart": s.RestartSocket != "",
+	})
 }
 
 type note struct {
@@ -713,15 +823,19 @@ type note struct {
 }
 
 func (s *Server) notifications(w http.ResponseWriter, r *http.Request, p store.Person) {
-	out := []note{}
-	files, _, _, err := s.Config.Sets()
+	v, err := s.look(r)
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	live, lerr := s.Config.Traefik.State(r.Context(), 2*time.Second)
-	if lerr != nil {
-		slog.Warn("could not read Traefik's API", "error", lerr)
+	reply(w, 200, s.notes(v, p))
+}
+
+func (s *Server) notes(v view, p store.Person) []note {
+	out := []note{}
+	v = v.applied()
+	files, live := v.files, v.live
+	if live == nil {
 		out = append(out, note{Level: "bad", Title: "Traefik can't be reached", Text: "The manager could not read Traefik's API, so statuses are missing.", Kind: "overview"})
 	}
 	minor := -1
@@ -736,12 +850,7 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request, p store.P
 	}
 	if live != nil {
 		for _, kind := range []string{"http/routers", "tcp/routers", "udp/routers", "http/services", "tcp/services"} {
-			l, err := s.items(r, p, kind)
-			if err != nil {
-				fail(w, err)
-				return
-			}
-			for _, it := range l {
+			for _, it := range v.items(p, kind) {
 				if it.Status.Level != "bad" && it.Status.Level != "warn" {
 					continue
 				}
@@ -766,12 +875,7 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request, p store.P
 			}
 		}
 	}
-	cs, err := s.certs(r)
-	if err != nil {
-		fail(w, err)
-		return
-	}
-	for _, c := range cs {
+	for _, c := range s.certs(v) {
 		if c.Until.IsZero() {
 			if c.Error != "" {
 				out = append(out, note{"bad", "No certificate for " + strings.Join(c.Domains, ", "), c.Error, config.Certificates, c.ID})
@@ -789,7 +893,7 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request, p store.P
 		}
 		out = append(out, note{lvl, fmt.Sprintf("The certificate for %s %s", strings.Join(c.Domains, ", "), when), c.Error, config.Certificates, c.ID})
 	}
-	reply(w, 200, out)
+	return out
 }
 
 type restartState struct {
@@ -855,4 +959,18 @@ func (s *Server) restartStatus(w http.ResponseWriter, _ *http.Request, _ store.P
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	reply(w, 200, s.again)
+}
+
+// hash turns a visitor's password into what the basicAuth middleware stores.
+func (s *Server) hash(w http.ResponseWriter, r *http.Request, _ store.Person) {
+	var in struct{ Password string }
+	if !read(w, r, &in) {
+		return
+	}
+	h, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
+	if in.Password == "" || err != nil {
+		problem(w, http.StatusUnprocessableEntity, "Use a password of 1 to 72 characters.")
+		return
+	}
+	reply(w, 200, map[string]string{"hash": string(h)})
 }

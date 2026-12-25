@@ -1,10 +1,11 @@
 # Traefik manager
 
-The server behind a control panel for Traefik v3. It edits Traefik's dynamic
-YAML files, checks every change with Traefik's own code, and reads Traefik's
-API to show what is running. It supports Traefik 3.x only.
+A control panel for Traefik v3. It edits Traefik's dynamic YAML files, checks
+every change with Traefik's own code, and reads Traefik's API to show what is
+running. It supports Traefik 3.x only.
 
-There is no web page yet: this is the JSON API that the panel will use.
+One program serves the web page (`web/`, plain HTML, CSS and JavaScript with no
+build step) and the JSON API behind it.
 
 ## Set it up
 
@@ -18,8 +19,7 @@ There is no web page yet: this is the JSON API that the panel will use.
 3. Run `PUBLIC_URL=https://traefik.example.com docker compose up -d --build`
    in `example/`.
 4. `docker compose logs manager` shows a one-time link that creates the first
-   admin. It needs the web page. Until then, call `/api/setup/start` and
-   `/api/setup/finish` with the token after `#setup-`.
+   admin. Open it in a browser.
 
 Traefik mounts its configuration read-only. Mount the dynamic **folder**, not
 single files: Traefik does not notice when a mounted file is replaced.
@@ -105,12 +105,14 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `POST /api/setup/start` | `{token}`, answers a TOTP secret and QR code |
 | `POST /api/setup/finish` | `{token, password, code}`, plus `{name, email}` for the first admin |
 | `GET /api/me` | |
+| `GET /api/state` | Everything the web page shows, in one answer |
 | `GET /api/overview` | Version, entry points, certificate resolvers |
 | `GET /api/notifications` | What needs fixing |
 | `GET /api/config/{section}` | Entries with live status |
 | `GET`, `POST`, `PUT`, `DELETE /api/config/{section}/{name}` | `POST` adds, `PUT` replaces |
 | `GET /api/certificates` | Uploaded and automatic |
 | `POST /api/certificates` | Form with `certificate`, `key` and optional `replace` (an id) |
+| `POST /api/hash` | `{password}`, answers the hash that the basicAuth middleware stores |
 | `POST /api/test-address` | `{url}`, answers the routes that match, winner first |
 | `GET /api/changes` | Before and after each pending change |
 | `DELETE /api/changes/{section}/{name}` | Discard one. Certificates use `tls/certificates` |

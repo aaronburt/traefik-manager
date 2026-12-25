@@ -430,7 +430,16 @@ func same(a, b any) bool {
 	if k := reflect.TypeOf(b).Kind(); k == reflect.Map || k == reflect.Slice {
 		return false
 	}
-	return fmt.Sprint(a) == fmt.Sprint(b)
+	return Text(a) == Text(b)
+}
+
+// Text writes a scalar as Traefik would read it. Numbers that came through
+// JSON are floats, and Go prints large ones as 3.1536e+07.
+func Text(v any) string {
+	if f, ok := v.(float64); ok && f == float64(int64(f)) {
+		return fmt.Sprint(int64(f))
+	}
+	return fmt.Sprint(v)
 }
 
 // Same reports whether two decoded values mean the same to Traefik.

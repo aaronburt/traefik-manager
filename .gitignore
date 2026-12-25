@@ -1,2 +1,3 @@
-/traefik-manager
 *.test
+/traefik-manager
+/traefik-manager.exe
