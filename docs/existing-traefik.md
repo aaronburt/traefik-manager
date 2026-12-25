@@ -382,7 +382,8 @@ volumes:
 
 ### Single sign-on
 
-The OAuth plugin is a container of its own. Read [Plugins](../README.md#plugins)
+Optional. The setup above leaves the plugin out, so add this only if you want
+single sign-on. The OAuth plugin is a container of its own. Read [Plugins](../README.md#plugins)
 first.
 
 ```yaml
