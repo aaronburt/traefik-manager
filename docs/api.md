@@ -1,0 +1,54 @@
+# API
+
+The web page is built on this JSON API.
+
+Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
+`{section}` is `http/routers`, `http/services`, `http/middlewares`,
+`http/serversTransports`, the same four under `tcp`, `udp/routers`,
+`udp/services`, `tls/options` or `tls/stores`.
+
+| Call | |
+| --- | --- |
+| `GET /api/sign-in` | Which plugins are on, does the first admin exist |
+| `POST /api/sign-in` | `{user, password}`, answers `{token}` |
+| `POST /api/sign-in/code` | `{token, code}` |
+| `POST /api/sign-out` | |
+| `GET /auth/start/{plugin}` | Sign in with a plugin |
+| `POST /api/setup/start` | `{token}`, answers a TOTP secret and QR code |
+| `POST /api/setup/finish` | `{token, password, code}`, plus `{name, email}` for the first admin |
+| `GET /api/me` | |
+| `GET /api/state` | Everything the web page shows, in one answer |
+| `GET /api/events` | The same, as server-sent events: everything once, then only what changed |
+| `POST /api/events/{id}/sync` | `{n}`, sends that stream its changes now, marked `sync: n` |
+| `GET /api/overview` | Version, entry points, certificate resolvers |
+| `GET /api/notifications` | What needs fixing |
+| `GET /api/config/{section}` | Entries with live status |
+| `GET`, `POST`, `PUT`, `DELETE /api/config/{section}/{name}` | `POST` adds, `PUT` replaces |
+| `GET /api/certificates` | Uploaded and automatic |
+| `POST /api/certificates` | Form with `certificate`, `key` and optional `replace` (an id) |
+| `POST /api/hash` | `{password}`, answers the hash that the basicAuth middleware stores |
+| `POST /api/yaml` | `{yaml}`, answers `{definition}` |
+| `POST /api/test-address` | `{url}`, answers the routes that match, winner first |
+| `GET /api/changes` | Before and after each pending change |
+| `DELETE /api/changes/{section}/{name}` | Discard one. Certificates use `tls/certificates` |
+| `POST /api/apply` | |
+| `POST /api/applied/{id}/confirm`, `/undo` | |
+| `POST`, `GET /api/restart` | Start a restart, then ask how it went |
+| `GET`, `POST /api/people`, `PATCH`, `DELETE /api/people/{id}` | |
+| `POST /api/people/{id}/reset` | A new setup link. It signs them out everywhere |
+| `GET /api/settings`, `PUT /api/settings/idle` | |
+| `GET /api/plugins`, `GET`, `PUT /api/plugins/{id}` | `PUT` takes `{on, settings}` |
+
+`POST` and `PUT` on an entry take one of:
+
+- `{"yaml": "..."}`, the whole entry.
+- `{"definition": {...}}` in Traefik's own shape. Routes can send
+  `"addresses": [{"host", "match": "all|prefix|exact|regex", "path"}]` instead
+  of a rule. `"extra"` holds more YAML to merge in.
+
+Requests that a page makes on a timer should send `X-Background: 1`, so that
+they don't keep an idle session alive.
+
+The page is filled from `/api/events` and stays connected while it is in view.
+A proxy in front of the manager has to pass the stream through as it arrives, so
+don't put a buffering middleware on the panel's route.
