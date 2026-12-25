@@ -33,16 +33,21 @@ func (s *Server) countsEnabled() bool {
 }
 
 func (s *Server) Count(ctx context.Context) {
-	if s.Counts == nil {
-		return
-	}
 	t := time.NewTicker(countEvery)
 	defer t.Stop()
 	for {
-		s.Counts.Collect(ctx, s.countsEnabled())
+		if s.Counts != nil {
+			s.Counts.Collect(ctx, s.countsEnabled())
+		}
+		s.collectVisits(ctx)
 		select {
 		case <-ctx.Done():
-			s.Counts.Flush()
+			if s.Counts != nil {
+				s.Counts.Flush()
+			}
+			if s.Visits != nil {
+				s.Visits.Flush()
+			}
 			return
 		case <-t.C:
 		}
@@ -74,26 +79,34 @@ type countSetup struct {
 	Sum    string `json:"sum"`
 }
 
-func (s *Server) planCounts() ([]byte, []byte, string) {
+func (s *Server) staticFile() ([]byte, string) {
 	switch {
 	case s.StaticFile == "":
-		return nil, nil, "The manager hasn't been given Traefik's main config file. The README explains how."
+		return nil, "The manager hasn't been given Traefik's main config file. The README explains how."
 	case s.RestartSocket == "":
-		return nil, nil, "Restarting Traefik is not set up. The README explains how."
+		return nil, "Restarting Traefik is not set up. The README explains how."
 	case strings.HasSuffix(strings.ToLower(s.StaticFile), ".toml"):
-		return nil, nil, "Traefik's main config file is TOML. Turn on router labels for Prometheus metrics in it yourself."
+		return nil, "Traefik's main config file is TOML, so the manager can't change it."
 	}
 	before, err := os.ReadFile(s.StaticFile)
 	if err != nil {
 		slog.Warn("could not read Traefik's main config file", "error", err)
-		return nil, nil, "The manager can't read Traefik's main config file."
+		return nil, "The manager can't read Traefik's main config file."
 	}
 	f, err := os.OpenFile(s.StaticFile, os.O_WRONLY, 0)
 	if err != nil {
 		slog.Warn("could not write Traefik's main config file", "error", err)
-		return nil, nil, "The manager can't write Traefik's main config file. Mount it without :ro and check who owns it."
+		return nil, "The manager can't write Traefik's main config file. Mount it without :ro and check who owns it."
 	}
 	f.Close()
+	return before, ""
+}
+
+func (s *Server) planCounts() ([]byte, []byte, string) {
+	before, why := s.staticFile()
+	if why != "" {
+		return nil, nil, why
+	}
 	after, err := counts.Enable(before)
 	if err != nil {
 		return nil, nil, sentence(err)
@@ -101,8 +114,7 @@ func (s *Server) planCounts() ([]byte, []byte, string) {
 	return before, after, ""
 }
 
-func (s *Server) countsPlan(w http.ResponseWriter, _ *http.Request, _ store.Person) {
-	before, after, why := s.planCounts()
+func replyPlan(w http.ResponseWriter, before, after []byte, why string) {
 	if why != "" {
 		problem(w, http.StatusConflict, "%s", why)
 		return
@@ -110,7 +122,16 @@ func (s *Server) countsPlan(w http.ResponseWriter, _ *http.Request, _ store.Pers
 	reply(w, 200, countSetup{string(before), string(after), auth.Digest(string(before))})
 }
 
+func (s *Server) countsPlan(w http.ResponseWriter, _ *http.Request, _ store.Person) {
+	before, after, why := s.planCounts()
+	replyPlan(w, before, after, why)
+}
+
 func (s *Server) countsOn(w http.ResponseWriter, r *http.Request, p store.Person) {
+	s.turnOn(w, r, p, "request counts", s.planCounts)
+}
+
+func (s *Server) turnOn(w http.ResponseWriter, r *http.Request, p store.Person, what string, plan func() ([]byte, []byte, string)) {
 	var in struct{ Sum string }
 	if !read(w, r, &in) {
 		return
@@ -130,7 +151,7 @@ func (s *Server) countsOn(w http.ResponseWriter, r *http.Request, p store.Person
 		problem(w, http.StatusConflict, "Traefik is already restarting.")
 		return
 	}
-	before, after, why := s.planCounts()
+	before, after, why := plan()
 	if why == "" && auth.Digest(string(before)) != in.Sum {
 		why = "The file has changed since you saw it. Check the changes again."
 	}
@@ -147,7 +168,7 @@ func (s *Server) countsOn(w http.ResponseWriter, r *http.Request, p store.Person
 		fail(w, err)
 		return
 	}
-	slog.Info("turning on request counts", "by", p.Name)
+	slog.Info("turning on "+what, "by", p.Name)
 	s.again = restartState{State: "restarting"}
 	go s.restartWithUndo(before)
 	reply(w, http.StatusAccepted, restartState{State: "restarting"})

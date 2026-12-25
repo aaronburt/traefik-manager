@@ -29,11 +29,13 @@ type Options struct {
 	Traefik string
 	Manager string
 	Updates bool
+	Log     string
 }
 
 type helper struct {
 	docker                         *http.Client
 	updates                        bool
+	log                            string
 	delay, every, settle, patience time.Duration
 
 	mu           sync.Mutex
@@ -43,7 +45,7 @@ type helper struct {
 }
 
 func newHelper(o Options) *helper {
-	h := &helper{docker: dial(o.Docker, 0), updates: o.Updates, delay: time.Second, every: time.Second, settle: 10 * time.Second, patience: 90 * time.Second}
+	h := &helper{docker: dial(o.Docker, 0), updates: o.Updates, log: o.Log, delay: time.Second, every: time.Second, settle: 10 * time.Second, patience: 90 * time.Second}
 	h.seen = map[string]image{}
 	h.items = []Item{{ID: "traefik", Container: o.Traefik}}
 	if o.Manager != "" {
@@ -71,6 +73,7 @@ func (h *helper) handler() http.Handler {
 		slog.Info("restarted", "container", name)
 		w.WriteHeader(http.StatusNoContent)
 	})
+	h.logRoutes(mux)
 	h.updateRoutes(mux)
 	return mux
 }

@@ -27,6 +27,7 @@ import (
 	"github.com/aaronburt/traefik-manager/internal/store"
 	"github.com/aaronburt/traefik-manager/internal/traefik"
 	"github.com/aaronburt/traefik-manager/internal/version"
+	"github.com/aaronburt/traefik-manager/internal/visits"
 )
 
 func env(key, def string) string {
@@ -46,6 +47,7 @@ func main() {
 		err = restart.Serve(env("LISTEN_SOCKET", "/run/restarter/restarter.sock"), restart.Options{
 			Docker: env("DOCKER_SOCKET", "/var/run/docker.sock"), Traefik: os.Getenv("TRAEFIK_CONTAINER"),
 			Manager: os.Getenv("MANAGER_CONTAINER"), Updates: os.Getenv("UPDATES") == "true",
+			Log: env("ACCESS_LOG", "/traefik/logs/"+counts.LogName),
 		})
 	case "reset-access":
 		err = resetAccess()
@@ -119,6 +121,9 @@ func serve() error {
 	metrics := env("TRAEFIK_METRICS_URL", strings.TrimSuffix(m.Traefik.Base, "/")+"/metrics")
 	data := env("DATA_DIR", "/data")
 	if s.Counts, err = counts.Open(filepath.Join(data, "counts.json"), metrics, &http.Client{Timeout: 5 * time.Second}); err != nil {
+		return err
+	}
+	if s.Visits, err = visits.Open(filepath.Join(data, "visits.json")); err != nil {
 		return err
 	}
 	s.Backup = filepath.Join(data, "traefik.yml.before")

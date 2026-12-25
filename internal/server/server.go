@@ -22,6 +22,7 @@ import (
 	"github.com/aaronburt/traefik-manager/internal/counts"
 	"github.com/aaronburt/traefik-manager/internal/plugin"
 	"github.com/aaronburt/traefik-manager/internal/store"
+	"github.com/aaronburt/traefik-manager/internal/visits"
 	"github.com/aaronburt/traefik-manager/web"
 )
 
@@ -35,6 +36,7 @@ type Server struct {
 	LogFile       string
 	RestartSocket string
 	Counts        *counts.Recorder
+	Visits        *visits.Recorder
 	Backup        string
 	Alerts        *alerts.Monitor
 	Now           func() time.Time
@@ -184,6 +186,9 @@ func (s *Server) Handler() http.Handler {
 	as(store.Admin, "GET /api/restart", s.restartStatus)
 	as(store.Admin, "GET /api/counts/setup", s.countsPlan)
 	as(store.Admin, "POST /api/counts/setup", s.countsOn)
+	as(store.Admin, "GET /api/visits", s.listVisits)
+	as(store.Admin, "GET /api/visits/setup", s.visitsPlan)
+	as(store.Admin, "POST /api/visits/setup", s.visitsOn)
 	as(store.Admin, "GET /api/updates", s.listUpdates)
 	as(store.Admin, "POST /api/updates/check", s.checkUpdates)
 	as(store.Admin, "POST /api/updates/{id}", s.startUpdate)
