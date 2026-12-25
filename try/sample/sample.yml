@@ -1,0 +1,50 @@
+http:
+  routers:
+    panel:
+      rule: "Host(`panel.localhost`)"
+      entryPoints: [web]
+      service: panel
+    shop:
+      rule: "Host(`shop.localhost`)"
+      entryPoints: [web]
+      middlewares: [security-headers, compress]
+      service: shop
+    shop-secure:
+      rule: "Host(`shop.localhost`)"
+      entryPoints: [websecure]
+      middlewares: [security-headers, compress]
+      service: shop
+      tls: {}
+    api:
+      rule: "Host(`api.localhost`) && PathPrefix(`/v1`)"
+      entryPoints: [web]
+      middlewares: [rate-limit, strip-v1]
+      service: api
+
+  services:
+    panel:
+      loadBalancer:
+        servers:
+          - url: "http://manager:9000"
+    shop:
+      loadBalancer:
+        servers:
+          - url: "http://site-one:80"
+          - url: "http://site-two:80"
+        healthCheck: {path: /health, interval: 10s}
+    api:
+      loadBalancer:
+        servers:
+          - url: "http://site-two:80"
+          - url: "http://site-two:81" # nothing listens here, to show a warning
+        healthCheck: {path: /health, interval: 10s}
+
+  middlewares:
+    security-headers:
+      headers: {frameDeny: true, contentTypeNosniff: true}
+    compress:
+      compress: {}
+    rate-limit:
+      rateLimit: {average: 100, burst: 50}
+    strip-v1:
+      stripPrefix: {prefixes: [/v1]}

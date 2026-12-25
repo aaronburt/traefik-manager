@@ -7,6 +7,17 @@ running. It supports Traefik 3.x only.
 One program serves the web page (`web/`, plain HTML, CSS and JavaScript with no
 build step) and the JSON API behind it.
 
+## Try it first
+
+`try/` runs the panel with sample sites on ports 8880 and 8843, open to this
+computer only. It needs Docker, and no domain. On Windows:
+
+- Start: `try\start.cmd`. It prints a link that creates your account.
+- Stop: `try\stop.cmd`, or `try\stop.cmd reset` to delete its data too.
+
+Elsewhere, run `docker compose up -d --build --wait`, `docker compose logs manager`
+and `docker compose down` in `try/`.
+
 ## Set it up
 
 `example/` holds a complete Docker Compose setup.

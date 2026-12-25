@@ -1,0 +1,87 @@
+# A copy of the whole setup to play with: sample sites, spare ports, and
+# reachable from this computer only. start.cmd starts it and stop.cmd stops it.
+name: traefik-manager-try
+
+services:
+  # Puts the sample routes in place the first time.
+  sample:
+    image: traefik:v3.8
+    entrypoint: ["sh", "-c", "[ -e /dynamic/sample.yml ] || cp /sample/sample.yml /dynamic/; chown -R 1000:1000 /dynamic"]
+    network_mode: none
+    volumes:
+      - ./sample:/sample:ro
+      - dynamic:/dynamic
+
+  traefik:
+    image: traefik:v3.8
+    container_name: traefik-manager-try-traefik
+    ports: ["127.0.0.1:8880:8880", "127.0.0.1:8843:8843"]
+    volumes:
+      - ./traefik.yml:/etc/traefik/traefik.yml:ro
+      - dynamic:/etc/traefik/dynamic:ro
+      - logs:/var/log/traefik
+    networks: [try]
+    depends_on:
+      sample: {condition: service_completed_successfully}
+
+  manager:
+    build: ..
+    image: traefik-manager
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      PUBLIC_URL: http://panel.localhost:8880
+      TRAEFIK_API_URL: http://traefik:8080
+      TRAEFIK_STATIC_FILE: /traefik/traefik.yml
+      TRAEFIK_LOG_FILE: /traefik/logs/traefik.log
+      RESTARTER_SOCKET: /run/restarter/restarter.sock
+      TRUSTED_PROXIES: 172.30.81.0/24
+    volumes:
+      - dynamic:/dynamic
+      - ./traefik.yml:/traefik/traefik.yml:ro
+      - logs:/traefik/logs:ro
+      - data:/data
+      - restarter:/run/restarter:ro
+    networks: [try]
+    depends_on: [traefik]
+    healthcheck: # as in the image, but quick to notice the start
+      test: [CMD, /traefik-manager, healthcheck]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+
+  restarter:
+    image: traefik-manager
+    command: [restarter]
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+    healthcheck: {disable: true}
+    environment:
+      TRAEFIK_CONTAINER: traefik-manager-try-traefik
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - restarter:/run/restarter
+    depends_on: [manager]
+
+  # Two small sites that answer with the request they got.
+  site-one:
+    image: traefik/whoami
+    networks: [try]
+  site-two:
+    image: traefik/whoami
+    networks: [try]
+
+volumes:
+  dynamic:
+  logs:
+  data:
+  restarter:
+
+networks:
+  try:
+    ipam: {config: [{subnet: 172.30.81.0/24}]}

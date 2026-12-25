@@ -1,0 +1,19 @@
+entryPoints:
+  web:
+    address: ":8880"
+  websecure:
+    address: ":8843"
+  traefik:
+    address: ":8080" # the API, not published
+
+api:
+  insecure: true
+  dashboard: false
+
+providers:
+  file:
+    directory: /etc/traefik/dynamic
+
+log:
+  level: INFO
+  filePath: /var/log/traefik/traefik.log
