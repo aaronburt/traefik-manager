@@ -4,6 +4,8 @@ A control panel for Traefik v3. It edits Traefik's dynamic YAML files, checks
 every change with Traefik's own code, and reads Traefik's API to show what is
 running. It supports Traefik 3.x only.
 
+It runs only in Docker, on 64-bit x86 (amd64). ARM64 is planned.
+
 One program serves the web page (`web/`, plain HTML, CSS and JavaScript with no
 build step) and the JSON API behind it.
 
@@ -147,8 +149,14 @@ they don't keep an idle session alive.
 ## Working on it
 
 ```sh
-go test ./...
-go test -tags live ./test -traefik v3.8   # needs Docker, and ports 18000, 18080 and 18443
+docker build --target test .
+```
+
+With Go installed, on Linux, this also tries it against a real Traefik. It uses
+ports 18000, 18080 and 18443:
+
+```sh
+go test -tags live ./test -traefik v3.8
 ```
 
 `third_party/ext` stands in for an empty module that Traefik never published.
