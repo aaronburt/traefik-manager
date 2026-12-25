@@ -83,6 +83,9 @@ tag for the manager and its OAuth plugin:
 - `ghcr.io/aaronburt/traefik-manager`
 - `ghcr.io/aaronburt/traefik-manager-oauth`
 
+When nothing in the plugin has changed, its new number is the same image as the
+last one, so it reports the older version and does not need restarting.
+
 ### From the panel
 
 Put `UPDATES=true` in `.env` and run `docker compose up -d`. Settings then has
