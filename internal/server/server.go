@@ -45,6 +45,9 @@ type Server struct {
 	totp  map[string]string
 	again restartState
 
+	updates      bool
+	updatesAsked time.Time
+
 	streams  map[string]*stream
 	done     chan struct{}
 	stopping sync.Once
@@ -169,6 +172,9 @@ func (s *Server) Handler() http.Handler {
 	as(store.Admin, "GET /api/restart", s.restartStatus)
 	as(store.Admin, "GET /api/counts/setup", s.countsPlan)
 	as(store.Admin, "POST /api/counts/setup", s.countsOn)
+	as(store.Admin, "GET /api/updates", s.listUpdates)
+	as(store.Admin, "POST /api/updates/check", s.checkUpdates)
+	as(store.Admin, "POST /api/updates/{id}", s.startUpdate)
 
 	pages := http.FileServerFS(web.Files)
 	for _, f := range web.Names {

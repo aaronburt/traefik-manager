@@ -63,7 +63,7 @@ and `docker compose down` in `try/`.
 
 ## Updating
 
-Read the [release notes](CHANGELOG.md), then run this in the folder with your
+Read the [release notes](https://github.com/aaronburt/traefik-manager/releases), then run this in the folder with your
 `compose.yml`:
 
 ```sh
@@ -72,15 +72,34 @@ docker compose pull && docker compose up -d
 
 | Tag | Gets |
 | --- | --- |
-| `0.1` | Fixes only. The example uses this |
-| `0.1.0` | Nothing. It stays on that version |
-| `latest` | Every release, also ones that need changes from you |
+| `latest` | Every release. The example uses this |
+| `0.2` | Nothing. It stays on that version |
 
-Until 1.0, a new middle number, such as 0.2, may need changes from you. The
-release notes say which. Use the same tag for the manager and its OAuth plugin:
+Every change merged into `main` is a release, numbered `0.2`, `0.3` and so on.
+A release may need changes from you, and its notes say so. If your compose file
+has `0.1`, change it to `latest`, because `0.1` gets nothing newer. Use the same
+tag for the manager and its OAuth plugin:
 
 - `ghcr.io/aaronburt/traefik-manager`
 - `ghcr.io/aaronburt/traefik-manager-oauth`
+
+### From the panel
+
+Put `UPDATES=true` in `.env` and run `docker compose up -d`. Settings then has
+**Updates**, for admins only. **Check for updates** downloads the newest images
+for the tags in your compose file, and changes nothing that is running.
+**Update** replaces Traefik or the manager with a container on the new image,
+keeping its networks, volumes and settings. If the new one does not stay up, the
+old one is started again.
+
+It stays on your tag, so `traefik:v3.8` gets newer 3.8 releases and not 3.9. A
+digest (`@sha256:`) is never updated, and images that need a registry sign-in
+can't be downloaded. The restarter does not replace itself; `docker compose up -d`
+does.
+
+If your compose file is not the one in `example/`, give the `restarter` service
+`UPDATES: "true"`, and `MANAGER_CONTAINER` with the `container_name` of the
+manager to update it too.
 
 ## How a change is made
 
@@ -113,7 +132,8 @@ would load no file routes at all.
 Access to the Docker socket is control of the whole machine, so the manager
 does not have it. A second container, `restarter`, does. It has no network,
 and the only thing it can do is restart the container named in
-`TRAEFIK_CONTAINER`.
+`TRAEFIK_CONTAINER`, and with `UPDATES` on, replace it and
+`MANAGER_CONTAINER` with newer images of the same tags.
 
 ## Request counts
 

@@ -2,7 +2,7 @@ import { TYPES, MATCH, STRATEGIES, get, bare, yaml, rule, showAddr, routeForm, r
 
 export const S = {
   D: null, view: '', from: '', forms: {}, f: { q: '', st: '', sort: 'name', dir: 1, per: '1' }, setup: null,
-  gate: null, people: null, settings: null, plugins: null, plugin: null, link: null, restart: null, sure: '',
+  gate: null, people: null, settings: null, plugins: null, plugin: null, updates: null, link: null, restart: null, sure: '',
   prefs: { zoom: '90', contrast: '', motion: '' },
 };
 
@@ -48,7 +48,7 @@ const input = (i, f, v, err, more = '') => `<input id="${i}" data-f="${f}" value
 const check = (i, f, v, label) => `<label class="chk"><input type="checkbox" id="${i}" data-f="${f}"${v ? ' checked' : ''}><b>${label}</b></label>`;
 const table = (caption, cols, rows, cls = []) => `<table role="table"><caption class="vh">${caption}</caption><thead role="rowgroup"><tr role="row">${cols.map(c => `<th role="columnheader" scope="col"${c.sort ? ` aria-sort="${c.sort}"` : ''}>${c.h || c}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.map((r, n) => `<tr role="row"${cls[n] ? ` class="${cls[n]}"` : ''}>${r.map((c, i) => i ? `<td role="cell"${i === r.length - 1 && cols[i].act ? ' class="act"' : ` data-l="${e(cols[i].l || cols[i])}"`}>${c}</td>` : `<th role="rowheader" scope="row">${c}</th>`).join('')}</tr>`).join('')}</tbody></table>`;
 const act = { act: 1, h: '<span class="vh">Actions</span>' };
-const PAGE = { 'request-counts': 'Turn on request counts', overview: 'Overview', routes: 'Routes', services: 'Services', middlewares: 'Middlewares', certificates: 'Certificates', preferences: 'Settings', access: 'People and sign-in', plugins: 'Plugins', restart: 'Restart Traefik' };
+const PAGE = { 'request-counts': 'Turn on request counts', overview: 'Overview', routes: 'Routes', services: 'Services', middlewares: 'Middlewares', certificates: 'Certificates', preferences: 'Settings', access: 'People and sign-in', plugins: 'Plugins', updates: 'Updates', restart: 'Restart Traefik' };
 const crumbs = (trail, here) => `<nav class="crumbs" aria-label="Breadcrumb"><ol>${trail.map(h => `<li><a href="#${h}">${PAGE[h]}</a>${ic('chev')}</li>`).join('')}<li aria-current="page">${e(here)}</li></ol></nav>`;
 const head = (t, p, b = '') => `<div class="head"><div><h1 tabindex="-1">${e(t)}</h1>${p ? `<p class="soft">${e(p)}</p>` : ''}</div>${b ? `<div class="row acts">${b}</div>` : ''}</div>`;
 const add = (h, t) => isAdmin() ? `<a class="btn go" href="#${h}">${ic('plus')}${t}</a>` : '';
@@ -318,7 +318,7 @@ export const screen = c => {
 };
 export const asRoute = it => { const d = routeForm(it); return { ...d, svc: svcOf(it), mw: mwOf(it), id: it.name }; };
 
-const inSettings = (cur, body) => `<div class="head"><div><h1 tabindex="-1">Settings</h1></div></div><nav class="sub" aria-label="Settings">${[['preferences', 'Display', 'eye'], ...(isAdmin() ? [['access', 'People and sign-in', 'ppl'], ['plugins', 'Plugins', 'plug'], ['restart', 'Restart Traefik', 'wait']] : [])].map(([h, t, n]) => `<a href="#${h}"${h === cur ? ' aria-current="page"' : ''}>${ic(n)}<span>${t}</span></a>`).join('')}</nav>${body}`;
+const inSettings = (cur, body) => `<div class="head"><div><h1 tabindex="-1">Settings</h1></div></div><nav class="sub" aria-label="Settings">${[['preferences', 'Display', 'eye'], ...(isAdmin() ? [['access', 'People and sign-in', 'ppl'], ['plugins', 'Plugins', 'plug'], ...(S.D.canUpdate ? [['updates', 'Updates', 'up']] : []), ['restart', 'Restart Traefik', 'wait']] : [])].map(([h, t, n]) => `<a href="#${h}"${h === cur ? ' aria-current="page"' : ''}>${ic(n)}<span>${t}</span></a>`).join('')}</nav>${body}`;
 V.preferences = () => inSettings('preferences', `<div class="prefs"><fieldset><legend><h2>Zoom</h2></legend><div class="zoom">${['80', '90', '100', '115', '130'].map(v => `<label><input type="radio" name="zoom" id="zoom-${v}" value="${v}"${S.prefs.zoom === v ? ' checked' : ''}><span>${v}%${v === '90' ? ' <small>Default</small>' : ''}</span></label>`).join('')}</div></fieldset><fieldset><legend><h2>Comfort</h2></legend><label class="chk"><input type="checkbox" id="contrast"${S.prefs.contrast ? ' checked' : ''}><b>Stronger contrast</b></label><label class="chk"><input type="checkbox" id="motion"${S.prefs.motion ? ' checked' : ''}><b>Less motion</b></label></fieldset><p class="soft">${e(S.D.version)} · <a href="${e(S.D.source)}" target="_blank" rel="noopener">Source code</a> · AGPL-3.0</p></div>`);
 const ago = t => {
   if (!t) return 'Never';
@@ -369,6 +369,18 @@ V['request-counts'] = () => {
     : !p ? '<p class="soft" role="status">Loading</p>' : p.error ? problems(p.error)
       : `<h2>Changes to Traefik's main config file</h2>${diffHtml(p.before, p.after)}<p>Traefik restarts, so your sites stop answering for a few seconds.</p><div class="save"><button class="go" data-a="countson">Apply and restart Traefik</button><a class="btn" href="#routes">Cancel</a></div>`;
   return trail + `<div class="form"><div id="rstate" role="status">${state}</div>${r.state === 'failed' ? problems(r.error) : ''}${body}</div>`;
+};
+
+const UPDATE_OF = { traefik: 'Traefik', manager: 'Traefik Manager' };
+const updateState = (it, u) => u.busy === 'updating' && u.which === it.id ? ['wait', 'Updating'] : { available: ['warn', it.latest && it.latest !== it.version ? `${it.latest} is available` : 'A newer image is available'], current: ['ok', 'Up to date'], updated: ['ok', 'Updated'], failed: ['bad', 'Failed'], pinned: ['ok', 'Pinned to one image'] }[it.state];
+V.updates = () => {
+  if (!isAdmin()) return adminOnly('updates', 'do this');
+  if (!S.D.canUpdate) return inSettings('updates', '<p>Updates are not turned on. The README explains how.</p>');
+  const u = S.updates;
+  if (!u) return inSettings('updates', '<p class="soft" role="status">Loading</p>');
+  if (u.error) return inSettings('updates', problems(u.error, u.problems) + '<div class="row"><button class="go" data-a="checkupdates">Check for updates</button></div>');
+  const items = u.items || [], action = it => it.state === 'available' ? `<button class="btn" data-a="doupdate" data-id="${it.id}"${u.busy ? ' disabled' : ''}>${S.sure === 'update-' + it.id ? 'Press again to update' : 'Update'}<span class="vh"> ${UPDATE_OF[it.id]}</span></button>` : '';
+  return inSettings('updates', `<div class="stackv"><div class="row"><button class="go" data-a="checkupdates"${u.busy ? ' disabled' : ''}>${u.busy === 'checking' ? 'Checking' : 'Check for updates'}</button></div><div role="status">${table('Updates', ['Name', 'Version', 'Status', act], items.map(it => { const s = updateState(it, u); return [`<b>${UPDATE_OF[it.id]}</b>`, e(it.version || ''), `${s ? st(s) : ''}${it.error ? `<p class="soft any">${e(it.error)}</p>` : ''}`, action(it)]; }))}</div>${items.some(it => it.state === 'available') ? '<p class="soft">Updating restarts it, so your sites or this panel stop answering for a moment.</p>' : ''}</div>`);
 };
 V.restart = () => {
   const r = S.restart || {};

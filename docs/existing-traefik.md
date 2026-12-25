@@ -91,7 +91,7 @@ services:
       control: {ipv4_address: 172.30.80.2}
 
   traefik-manager:
-    image: ghcr.io/aaronburt/traefik-manager:0.1
+    image: ghcr.io/aaronburt/traefik-manager:latest
     restart: unless-stopped
     user: "1000:1000" # the owner of ./traefik/dynamic
     read_only: true
@@ -411,7 +411,7 @@ machine. It has no network and can only restart one container.
       - restarter:/run/restarter:ro
 
   restarter:
-    image: ghcr.io/aaronburt/traefik-manager:0.1
+    image: ghcr.io/aaronburt/traefik-manager:latest
     command: [restarter]
     restart: unless-stopped
     user: "0:0"
@@ -447,7 +447,7 @@ first.
     networks: [control, plugins]
 
   oauth:
-    image: ghcr.io/aaronburt/traefik-manager-oauth:0.1
+    image: ghcr.io/aaronburt/traefik-manager-oauth:latest
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]

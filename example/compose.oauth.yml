@@ -10,7 +10,7 @@ services:
     networks: [plugins]
 
   oauth:
-    image: ghcr.io/aaronburt/traefik-manager-oauth:0.1
+    image: ghcr.io/aaronburt/traefik-manager-oauth:latest
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
