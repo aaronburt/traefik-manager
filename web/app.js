@@ -275,7 +275,14 @@ const startSetup = async token => {
   history.replaceState(null, '', '#overview');
   render();
 };
-const enter = async () => { await load(); running = S.D.version; S.gate = null; $('#root').innerHTML = ''; S.view = ''; nav(true); $('#main h1')?.focus(); poll(); };
+let told = 0;
+const active = () => {
+  if (!S.D || Date.now() - told < 60000) return;
+  told = Date.now();
+  api('GET', '/api/me').catch(() => {});
+};
+for (const type of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(type, active, { capture: true, passive: true });
+const enter = async () => { await load(); told = 0; running = S.D.version; S.gate = null; $('#root').innerHTML = ''; S.view = ''; nav(true); $('#main h1')?.focus(); active(); poll(); };
 const gateErr = field => x => { $('#gerr').innerHTML = gerr(x.message); $(field)?.focus(); };
 
 const payload = (kind, d) => {
