@@ -1,0 +1,25 @@
+# Adds the single sign-on plugin to the test setup:
+#   docker compose -f compose.yml -f compose.oauth.yml up -d --build --wait
+# Then turn it on under Settings, Plugins.
+services:
+  manager:
+    environment:
+      PLUGINS: oauth=http://oauth:9100
+    networks: [plugins]
+
+  oauth:
+    build: {context: .., target: oauth}
+    image: traefik-manager-oauth
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [plugins]
+    healthcheck: # as in the image, but quick to notice the start
+      test: [CMD, /oauth-plugin, healthcheck]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+
+networks:
+  plugins:
