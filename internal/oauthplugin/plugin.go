@@ -14,16 +14,14 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/aaronburt/traefik-manager/internal/plugin"
+	"github.com/aaronburt/traefik-manager/internal/version"
 )
-
-// Version is shown in the manager's list of plugins.
-const Version = "1.0.0"
 
 var manifest = plugin.Manifest{
 	Protocol: plugin.Protocol,
 	Name:     "OAuth sign-in",
 	Type:     plugin.SignIn,
-	Version:  Version,
+	Version:  version.Version,
 	Button:   "Sign in with single sign-on",
 	Fields: []plugin.Field{
 		{Key: "issuer", Label: "Provider address (issuer URL)", Kind: "url", Required: true},

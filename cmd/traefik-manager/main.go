@@ -24,6 +24,7 @@ import (
 	"github.com/aaronburt/traefik-manager/internal/server"
 	"github.com/aaronburt/traefik-manager/internal/store"
 	"github.com/aaronburt/traefik-manager/internal/traefik"
+	"github.com/aaronburt/traefik-manager/internal/version"
 )
 
 func env(key, def string) string {
@@ -120,7 +121,7 @@ func serve() error {
 	defer stop()
 	done := make(chan error, 1)
 	go func() { done <- h.ListenAndServe() }()
-	slog.Info("listening", "address", h.Addr, "traefik", redactedURL(m.Traefik.Base))
+	slog.Info("listening", "version", version.Version, "address", h.Addr, "traefik", redactedURL(m.Traefik.Base))
 	select {
 	case err := <-done:
 		return err

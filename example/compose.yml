@@ -16,8 +16,7 @@ services:
       control: {ipv4_address: 172.30.80.2}
 
   manager:
-    build: ..
-    image: traefik-manager
+    image: ghcr.io/aaronburt/traefik-manager:0.1
     restart: unless-stopped
     # The owner of ./traefik/dynamic on this machine.
     user: "${MANAGER_UID:-1000}:${MANAGER_GID:-1000}"
@@ -43,8 +42,7 @@ services:
   # Optional. Single sign-on, which stays off until an admin turns it on. Leave
   # it out, with PLUGINS above, to do without.
   oauth:
-    build: {context: .., target: oauth}
-    image: traefik-manager-oauth
+    image: ghcr.io/aaronburt/traefik-manager-oauth:0.1
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -53,7 +51,7 @@ services:
 
   # Optional. Leave it out, with RESTARTER_SOCKET above, to do without restarts.
   restarter:
-    image: traefik-manager
+    image: ghcr.io/aaronburt/traefik-manager:0.1
     command: [restarter]
     restart: unless-stopped
     user: "0:0"
