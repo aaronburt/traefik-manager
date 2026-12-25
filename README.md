@@ -34,6 +34,10 @@ and `docker compose down` in `try/`.
 4. `docker compose logs manager` shows a one-time link that creates the first
    admin. Open it in a browser.
 
+Traefik's API has no password, and it returns password hashes from your
+middlewares. The example makes it listen only on a private network that just
+Traefik and the manager join. Keep it that way if you write your own setup.
+
 Traefik mounts its configuration read-only. Mount the dynamic **folder**, not
 single files: Traefik does not notice when a mounted file is replaced.
 

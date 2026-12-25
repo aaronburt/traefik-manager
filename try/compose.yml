@@ -20,7 +20,9 @@ services:
       - ./traefik.yml:/etc/traefik/traefik.yml:ro
       - dynamic:/etc/traefik/dynamic:ro
       - logs:/var/log/traefik
-    networks: [try]
+    networks:
+      sites:
+      control: {ipv4_address: 172.30.81.2}
     depends_on:
       sample: {condition: service_completed_successfully}
 
@@ -43,7 +45,7 @@ services:
       - logs:/traefik/logs:ro
       - data:/data
       - restarter:/run/restarter:ro
-    networks: [try]
+    networks: [control]
     depends_on: [traefik]
     healthcheck: # as in the image, but quick to notice the start
       test: [CMD, /traefik-manager, healthcheck]
@@ -71,10 +73,10 @@ services:
   # Two small sites that answer with the request they got.
   site-one:
     image: traefik/whoami
-    networks: [try]
+    networks: [sites]
   site-two:
     image: traefik/whoami
-    networks: [try]
+    networks: [sites]
 
 volumes:
   dynamic:
@@ -83,5 +85,7 @@ volumes:
   restarter:
 
 networks:
-  try:
-    ipam: {config: [{subnet: 172.30.81.0/24}]}
+  sites:
+  # Traefik's API answers on this network only.
+  control:
+    ipam: {config: [{subnet: 172.30.81.0/24, ip_range: 172.30.81.128/25}]}
