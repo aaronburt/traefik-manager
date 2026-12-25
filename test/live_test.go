@@ -29,6 +29,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -44,7 +45,7 @@ import (
 var (
 	tag = flag.String("traefik", "v3.8", "Traefik image tag")
 	// Old Traefik releases can't talk to a new Docker.
-	labels = flag.Bool("labels", true, "check routes from Docker labels too")
+	labels = flag.Bool("labels", true, "check that routes from Docker labels are reported")
 )
 
 const static = `entryPoints:
@@ -303,15 +304,12 @@ func TestLive(t *testing.T) {
 	}
 	t.Log("Traefik", o.Version)
 	if *labels {
-		var hello struct {
-			Source, ReadOnly string
-			Status           struct{ Level string }
-		}
-		eventually(t, "the Docker route shows", func() bool { return c.do("GET", "/api/config/http/routers/hello@docker", nil, &hello) == 200 })
-		if hello.Source != "docker" || hello.ReadOnly == "" || hello.Status.Level != "ok" {
-			t.Fatalf("docker route: %+v", hello)
-		}
-		c.want(422, "DELETE", "/api/config/http/routers/hello@docker", nil, nil)
+		eventually(t, "the Docker route is named in the notifications", func() bool {
+			var notes []struct{ Title, Text string }
+			c.do("GET", "/api/notifications", nil, &notes)
+			return slices.ContainsFunc(notes, func(n struct{ Title, Text string }) bool { return strings.Contains(n.Text, "hello@docker") })
+		})
+		c.want(404, "GET", "/api/config/http/routers/hello@docker", nil, nil)
 	}
 
 	// Refusals: a misspelled setting, a bad rule, a missing service, a name in use.

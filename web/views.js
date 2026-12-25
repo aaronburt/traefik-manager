@@ -3,7 +3,7 @@ import { TYPES, MATCH, STRATEGIES, get, bare, yaml, rule, showAddr, routeForm, r
 
 /* D is the server's latest answer to /api/state. The rest is what this page keeps. */
 export const S = {
-  D: null, view: '', from: '', forms: {}, f: { q: '', st: '', src: '', sort: 'name', dir: 1 },
+  D: null, view: '', from: '', forms: {}, f: { q: '', st: '', sort: 'name', dir: 1 },
   gate: null, people: null, settings: null, plugins: null, plugin: null, link: null, restart: null, sure: '',
   prefs: { zoom: '90', contrast: '', motion: '' },
 };
@@ -20,9 +20,11 @@ const PROTOS = ['http', 'tcp', 'udp'];
 export const all = (what, set = S.D.draft) => PROTOS.flatMap(p => set[`${p}/${what}`] || []);
 export const find = (proto, what, name, set = S.D.draft) => (set[`${proto}/${what}`] || []).find(i => i.name === bare(name));
 /* A name inside a Docker entry means another Docker entry, unless it says otherwise. */
-const full = (it, n) => { n = String(n ?? ''); return it.source === 'file' || n.includes('@') ? bare(n) : `${n}@${it.source}`; };
+const full = (it, n) => bare(String(n ?? ''));
 const protoOf = it => it.kind.split('/')[0];
-const builtIn = n => n.endsWith('@internal');
+/* A name such as api@internal points at something that is not in the files. */
+const builtIn = n => /@(?!file$)[^@]+$/.test(n);
+const elsewhere = n => n.endsWith('@internal') ? 'Part of Traefik' : 'Not in the config files';
 const svcOf = it => full(it, get(it.definition, 'service'));
 const mwOf = it => (get(it.definition, 'middlewares') || []).map(m => full(it, m));
 export const id = (screen, it) => `${screen}/${protoOf(it)}/${encodeURIComponent(it.name)}`;
@@ -35,7 +37,7 @@ const entryPoints = d => {
   return [...known, ...d.ep.filter(n => !known.some(p => p.name === n)).map(name => ({ name, port: 0 }))];
 };
 const port = n => { const p = S.D.overview.entryPoints.find(p => p.name === n); return p ? `${n}, port ${p.port}` : n; };
-const mwLabel = it => { const t = it && (typeOf(it.definition) || Object.keys(it.definition)[0]); return !it ? 'Missing' : TYPES[t]?.[0] || t || 'Empty'; };
+const mwLabel = it => { const t = it && (typeOf(it.definition) || Object.keys(it.definition)[0]); return !it ? 'Missing' : TYPES[t]?.[0] || (t ? 'Written in code' : 'Empty'); };
 export const blankRoute = () => {
   const o = S.D.overview, eps = o.entryPoints.filter(p => p.protocol !== 'udp' && p.name !== 'traefik'), ep = eps.find(p => p.port === 443) || eps.find(p => p.tls) || eps.find(p => !p.redirectsTo) || eps[0];
   const r = o.resolvers.find(r => r.challenge === 'dns') || o.resolvers[0];
@@ -58,8 +60,8 @@ const crumbs = (trail, here) => `<nav class="crumbs" aria-label="Breadcrumb"><ol
 const head = (t, p, b = '') => `<div class="head"><div><h1 tabindex="-1">${e(t)}</h1>${p ? `<p class="soft">${e(p)}</p>` : ''}</div>${b ? `<div class="row acts">${b}</div>` : ''}</div>`;
 const add = (h, t) => canEdit() ? `<a class="btn go" href="#${h}">${ic('plus')}${t}</a>` : '';
 const changed = c => c ? `<span class="tag new">${c === 'added' ? 'New' : 'Edited'}, not applied</span>` : '';
-const source = it => it.source !== 'file' ? `<span class="tag">${ic('lock')}${e(cap(it.source))}</span>` : it.readOnly ? `<span class="tag">${ic('lock')}Read-only</span>` : '';
-const label = it => e(it.source === 'file' ? it.name : it.name.replace(/@[^@]*$/, ''));
+const source = it => it.readOnly ? `<span class="tag">${ic('lock')}Read-only</span>` : '';
+const label = it => e(it.name);
 const proto = it => protoOf(it) === 'http' ? '' : `<span class="tag">${protoOf(it).toUpperCase()}</span>`;
 const open = (screen, it) => { const w = canEdit() && !it.readOnly ? 'Edit' : 'View'; return `<a class="btn" href="#${id(screen, it)}" aria-label="${w} ${e(it.name)}">${w}</a>`; };
 const usedBy = it => it.usedBy.length ? e(it.usedBy.map(bare).join(', ')) : '<span class="soft">No routes</span>';
@@ -122,7 +124,7 @@ V.overview = () => {
     const k = e(routeKey(r)), mw = mwOf(r);
     return `<li><div class="slot${mw.length ? ' node' : ''}" data-n="m-${k}" data-route="${k}">${mw.length ? `<ol aria-label="Middlewares for ${e(r.name)}, in order">${mw.map((m, i) => `<li>${i ? ic('chev') : ''}${find(protoOf(r), 'middlewares', m) ? `<a href="#${linkTo(`${protoOf(r)}/middlewares`, m)}">${e(m)}</a>` : e(m)}</li>`).join('')}</ol>` : `<span class="vh">${e(r.name)} has no middlewares</span>`}</div></li>`;
   };
-  const svc = ([p, n]) => { const s = find(p, 'services', n, L), l = s ? serversOf(s).length : 0; return `<li><div class="node${s || builtIn(n) ? '' : ' bad'}" data-n="s-${e(p + '/' + n)}"><div><b>${e(n)}</b><small>${s ? get(s.definition, 'loadBalancer') ? many(l, 'server') : e(cap(Object.keys(s.definition)[0] || '')) : builtIn(n) ? 'Part of Traefik' : 'Missing'}</small></div></div></li>`; };
+  const svc = ([p, n]) => { const s = find(p, 'services', n, L), l = s ? serversOf(s).length : 0; return `<li><div class="node${s || builtIn(n) ? '' : ' bad'}" data-n="s-${e(p + '/' + n)}"><div><b>${e(n)}</b><small>${s ? get(s.definition, 'loadBalancer') ? many(l, 'server') : e(cap(Object.keys(s.definition)[0] || '')) : builtIn(n) ? elsewhere(n) : 'Missing'}</small></div></div></li>`; };
   return h + `<section aria-labelledby="mh"><h2 id="mh" class="vh">Where traffic goes</h2>
  <div id="map"><svg aria-hidden="true"></svg>
  <div class="ep"><h3>Entry points</h3><ul>${eps.map(p => `<li><div class="node" data-n="e-${e(p.name)}"><div><b>${e(p.name)}</b><small>Port ${p.port}${p.protocol === 'udp' ? ' UDP' : ''}${p.redirectsTo ? '. Redirects to ' + e(p.redirectsTo.replace(/^:/, '')) : ''}</small></div></div></li>`).join('')}</ul></div>
@@ -134,7 +136,7 @@ V.overview = () => {
 const httpsOf = r => { const t = get(r.definition, 'tls'); return !t ? 'Off' : get(t, 'certResolver') ? 'Automatic' : 'Uploaded'; };
 export const routeRows = () => {
   const f = S.f, q = f.q.toLowerCase();
-  const l = all('routers').filter(r => (!q || (r.name + ' ' + shown(r) + ' ' + String(get(r.definition, 'rule')) + ' ' + svcOf(r)).toLowerCase().includes(q)) && (!f.st || r.status.level === f.st) && (!f.src || (r.source === 'file') === (f.src === 'file')));
+  const l = all('routers').filter(r => (!q || (r.name + ' ' + shown(r) + ' ' + String(get(r.definition, 'rule')) + ' ' + svcOf(r)).toLowerCase().includes(q)) && (!f.st || r.status.level === f.st));
   const key = { name: r => r.name, addr: shown, svc: svcOf, st: r => ({ bad: 0, warn: 1, wait: 2, ok: 3 })[r.status.level] }[f.sort];
   l.sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * f.dir; });
   const sh = (k, l) => ({ l, h: `<button data-a="sort" data-k="${k}" id="sort-${k}">${l}${f.sort === k ? ic(f.dir > 0 ? 'up' : 'down') : ''}</button>`, sort: f.sort === k ? (f.dir > 0 ? 'ascending' : 'descending') : '' });
@@ -144,7 +146,7 @@ export const routeRows = () => {
     `<span class="any">${e(svcOf(r))}</span>`, protoOf(r) === 'udp' ? '<span class="soft">None</span>' : httpsOf(r), st(stOf(r)), open('route', r)]));
   return all('routers').length ? '<div class="empty"><h2>No routes match</h2><button data-a="clear">Clear filters</button></div>' : `<div class="empty"><h2>No routes yet</h2></div>`;
 };
-V.routes = () => `<div class="bar"><h1 tabindex="-1">Routes</h1><div class="tools" role="search"><div class="f"><label class="vh" for="q">Search routes</label><input id="q" type="search" placeholder="Search routes" value="${e(S.f.q)}" autocomplete="off"></div><div class="f"><label class="vh" for="fst">Status</label><select id="fst">${opt({ '': 'Any status', ok: 'Working', warn: 'Warning', bad: 'Not working', wait: 'Not checked yet' }, S.f.st)}</select></div><div class="f"><label class="vh" for="fsrc">Managed by</label><select id="fsrc">${opt({ '': 'Any source', file: 'Managed here', other: 'Set elsewhere' }, S.f.src)}</select></div></div>${add('new-route', 'Add route')}</div><div id="rows">${routeRows()}</div>`;
+V.routes = () => `<div class="bar"><h1 tabindex="-1">Routes</h1><div class="tools" role="search"><div class="f"><label class="vh" for="q">Search routes</label><input id="q" type="search" placeholder="Search routes" value="${e(S.f.q)}" autocomplete="off"></div><div class="f"><label class="vh" for="fst">Status</label><select id="fst">${opt({ '': 'Any status', ok: 'Working', warn: 'Warning', bad: 'Not working', wait: 'Not checked yet' }, S.f.st)}</select></div></div>${add('new-route', 'Add route')}</div><div id="rows">${routeRows()}</div>`;
 
 const serverState = (s, u) => { const v = s.serverStatus?.[u]; return !get(get(s.definition, 'loadBalancer'), 'healthCheck') ? ['wait', 'Not checked'] : !v ? ['wait', 'First check pending'] : v === 'UP' ? ['ok', 'Up'] : ['bad', 'Down']; };
 V.services = () => {
@@ -203,8 +205,8 @@ export const routeFlow = d => {
     [d.ep.length ? d.ep.map(port).join(' and ') : 'Any entry point', 'Arrives on'],
     ...(udp ? [] : [[d.custom != null ? d.custom || 'No rule yet' : d.addr.map(a => showAddr(a, d.proto) || 'No address yet').join(' or '), 'Matches', d.custom != null ? !d.custom : d.addr.some(a => !a.host), d.custom != null]]),
     ...(d.tls === 'off' || udp ? [] : [[c.length ? 'Certificate for ' + c.flatMap(x => x.domains).join(', ') : d.custom != null ? 'The certificate that fits the address' : get(d.tlsRest, 'passthrough') ? 'The service itself' : d.tls === 'file' ? 'No uploaded certificate covers this address' : 'A new certificate, requested on apply', 'Secured by', !c.length && d.tls === 'file' && d.custom == null && !get(d.tlsRest, 'passthrough')]]),
-    ...d.mw.map(m => { const it = find(d.proto, 'middlewares', m); return [m, it || builtIn(m) ? it ? mwLabel(it) : 'Part of Traefik' : 'This middleware is missing', !it && !builtIn(m)]; }),
-    [d.svc || 'No service chosen', svc ? get(svc.definition, 'loadBalancer') ? 'Answered by ' + many(serversOf(svc).length, 'server') : 'Answered by' : known ? 'Part of Traefik' : d.svc ? 'This service does not exist' : 'Choose where visitors go', !known],
+    ...d.mw.map(m => { const it = find(d.proto, 'middlewares', m); return [m, it || builtIn(m) ? it ? mwLabel(it) : elsewhere(m) : 'This middleware is missing', !it && !builtIn(m)]; }),
+    [d.svc || 'No service chosen', svc ? get(svc.definition, 'loadBalancer') ? 'Answered by ' + many(serversOf(svc).length, 'server') : 'Answered by' : known ? elsewhere(d.svc) : d.svc ? 'This service does not exist' : 'Choose where visitors go', !known],
   ].map(([b, s, bad, mono]) => `<li class="${bad ? 'bad' : ''}"><div><span>${e(s)}</span><b${mono ? ' class="mono"' : ''}>${bad ? '<span class="vh">Problem: </span>' : ''}${e(b)}</b></div></li>`).join('')}</ol>`;
 };
 export const tryUrl = d => d.tryv ?? (d.custom == null && d.addr[0].host ? 'https://' + d.addr[0].host.replace('*', 'any') + (['prefix', 'exact'].includes(d.addr[0].match) ? d.addr[0].path : '/') : '');
@@ -237,7 +239,7 @@ const routeBody = d => {
  <section><h2>Destination</h2>${fld('svc', 'Service', `<select id="svc" data-f="svc"${desc('svc', 0, E.svc)}><option value="">Choose a service</option>${lostSvc ? `<option value="${e(d.svc)}" selected>${e(d.svc)}${builtIn(d.svc) ? '' : ' (missing)'}</option>` : ''}${opt(Object.fromEntries(svcs.map(s => [s, s])), d.svc)}</select>`, '', E.svc)}</section>
  ${udp ? '' : `<fieldset id="tls"><legend><h2>HTTPS</h2></legend><div>${[...new Set([...S.D.overview.resolvers.map(r => 'r:' + r.name), ...(d.tls.startsWith('r:') ? [d.tls] : []), 'file', 'off'])].map((v, i) => `<label class="chk"><input type="radio" name="tls" data-f="tls" data-r id="tls-${i}" value="${e(v)}"${d.tls === v ? ' checked' : ''}><b>${v === 'file' ? 'Uploaded certificate' : v === 'off' ? 'Off' : e(resolver(v.slice(2)))}</b></label>`).join('')}</div>
  ${d.tls === 'off' ? '' : fld('opt', 'TLS rules', `<select id="opt" data-f="opt">${opt(Object.fromEntries([...tlsRules().map(o => [o.name, `${o.name}: ${tlsName(get(o.definition, 'minVersion'))} or newer`]), ...(tlsRules().some(o => o.name === d.opt) ? [] : [[d.opt, d.opt]])]), d.opt)}</select>`)}</fieldset>
- <section><h2>Middlewares</h2>${d.mw.length ? `<ol class="chain">${d.mw.map((m, i) => `<li><div><b>${e(m)}</b> <span class="hint">${e(builtIn(m) ? 'Part of Traefik' : mwLabel(find(d.proto, 'middlewares', m)))}</span></div>
+ <section><h2>Middlewares</h2>${d.mw.length ? `<ol class="chain">${d.mw.map((m, i) => `<li><div><b>${e(m)}</b> <span class="hint">${e(builtIn(m) ? elsewhere(m) : mwLabel(find(d.proto, 'middlewares', m)))}</span></div>
  <button type="button" class="icon bare" id="up${i}" data-a="mv" data-i="${i}" data-d="-1" aria-label="Move ${e(m)} earlier" aria-disabled="${!i}">${ic('up')}</button><button type="button" class="icon bare" id="dn${i}" data-a="mv" data-i="${i}" data-d="1" aria-label="Move ${e(m)} later" aria-disabled="${i === d.mw.length - 1}">${ic('down')}</button><button type="button" class="icon bare" data-a="delmw" data-i="${i}" aria-label="Remove ${e(m)}">${ic('x')}</button></li>`).join('')}</ol>` : ''}
  ${avail.length ? `<div class="f"><label for="addmw">Add a middleware</label><div class="srow"><select id="addmw">${opt(Object.fromEntries(avail.map(m => [m.name, `${m.name} (${mwLabel(m)})`])))}</select><button type="button" data-a="addmw">Add</button></div></div>` : `<p class="soft">${d.mw.length ? 'All middlewares added.' : 'No middlewares yet.'}</p>`}</section>`}
  <fieldset id="ep"><legend><h2>Entry points</h2></legend><div>${eps.map((p, i) => `<label class="chk"><input type="checkbox" id="ep-${i}" data-f="ep" value="${e(p.name)}"${d.ep.includes(p.name) ? ' checked' : ''}><span><b>${e(p.name)}</b> ${p.port ? `<span class="hint">Port ${p.port}</span>` : ''}</span></label>`).join('') || `<p class="soft">${S.D.overview.connected ? `Traefik has no ${d.proto.toUpperCase()} entry points.` : "Traefik can't be reached, so its entry points aren't listed."}</p>`}</div>${E['ep-0'] ? `<span class="err">${ic('bad')}${e(E['ep-0'])}</span>` : ''}</fieldset>
@@ -256,8 +258,9 @@ const serviceBody = d => {
  ${buttons('Save service', d.isNew ? '' : 'Delete service')}</form>`;
 };
 const middlewareBody = d => {
-  const E = d.err, T = TYPES[d.type];
-  return `<form id="form" class="form" novalidate>${d.isNew ? `<div class="two">${fld('name', 'Middleware name', input('name', 'name', d.name, E.name), '', E.name)}${fld('proto', 'Traffic type', `<select id="proto" data-f="proto" data-r>${opt({ http: PROTO.http, tcp: PROTO.tcp }, d.proto)}</select>`)}</div>${d.proto === 'http' ? fld('type', 'What it does', `<select id="type" data-f="type" data-r>${opt({ ...Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [k, v[0]])), yaml: 'Something else, as YAML' }, d.type)}</select>`) : ''}` : ''}
+  const E = d.err, T = TYPES[d.type], code = d.type === 'yaml';
+  return `<form id="form" class="form" novalidate>${d.isNew ? `<div class="two">${fld('name', 'Middleware name', input('name', 'name', d.name, E.name), '', E.name)}${fld('proto', 'Traffic type', `<select id="proto" data-f="proto" data-r>${opt({ http: PROTO.http, tcp: PROTO.tcp }, d.proto)}</select>`)}</div>${d.proto === 'http' && !code ? fld('type', 'What it does', `<select id="type" data-f="type" data-r>${opt(Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [k, v[0]])), d.type)}</select>`) : ''}` : ''}
+ ${d.proto === 'http' ? `<div class="row"><button type="button" class="toggle" data-a="codemode" aria-pressed="${code}">Code</button></div>` : ''}
  ${T ? (T[1].map(([k, l, t]) => { const i = 'v-' + k, f = 'v.' + k; return t === 'bool' ? check(i, f, d.v[k], l) : fld(i, l, t === 'list' ? `<textarea id="${i}" data-f="${f}" rows="4" class="mono" spellcheck="false"${desc(i, k === 'users', E[i])}>${e(d.v[k])}</textarea>` : input(i, f, d.v[k], E[i], 'inputmode="numeric" class="short"'), k === 'users' ? 'New passwords are stored scrambled.' : '', E[i]); }).join('') || '<p class="soft">Nothing to set up.</p>') + extraBox(d, `Extra ${d.type} settings`)
     : `<div class="yaml">${codeBox('yaml', 'yaml', d.yaml || '', 'Middleware settings', E.yaml)}</div>`}
  ${buttons('Save middleware', d.isNew ? '' : 'Delete middleware')}</form>`;
@@ -268,8 +271,8 @@ const ROLES = { viewer: 'Viewer: can only look', editor: 'Editor: can change rou
 const personBody = d => `<form id="form" class="form" novalidate>${fld('name', 'Name', input('name', 'name', d.name, d.err.name), '', d.err.name)}${fld('email', 'Email', input('email', 'email', d.email, d.err.email, 'type="email"'), '', d.err.email)}${fld('role', 'Role', `<select id="role" data-f="role">${opt(ROLES, d.role)}</select>`)}${buttons('Add person')}</form>`;
 
 const readOnly = (it, extra = '') => {
-  const why = it.readOnly || '', kind = it.kind.split('/')[1];
-  const body = `<div class="changes">${why ? noteBox('', `<p>${e(it.source === 'file' ? why : `Set by ${cap(it.source)}, so it can't be edited here.`)}</p>${kind === 'routers' && canEdit() ? '<p>An editable copy takes priority over this route.</p><button data-a="copyroute">Make an editable copy</button>' : ''}`) : ''}${factList(facts(it.kind, it.definition, it.addresses, resolver))}<details><summary>Show as YAML</summary><pre class="rule">${e(it.yaml)}</pre></details></div>`;
+  const why = it.readOnly || '';
+  const body = `<div class="changes">${why ? noteBox('', `<p>${e(why)}</p>`) : ''}${factList(facts(it.kind, it.definition, it.addresses, resolver))}<details><summary>Show as YAML</summary><pre class="rule">${e(it.yaml)}</pre></details></div>`;
   return extra ? `<div class="edit"><div>${body}</div><aside aria-label="Route preview">${extra}</aside></div>` : body;
 };
 const editing = (what, form) => (proto, name) => {

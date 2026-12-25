@@ -129,24 +129,26 @@ func (v view) items(p store.Person, kind string) []item {
 		it.Status, it.Servers = health(live, kind, copies, exists)
 		finish(it)
 	}
-	if live != nil {
-		for _, x := range live.Items[kind] {
-			if x.Provider == "file" || x.Provider == "internal" {
-				continue
-			}
-			def := map[string]any{}
-			for k, v := range x.Raw {
-				if !slices.Contains([]string{"name", "provider", "status", "error", "using", "usedBy", "serverStatus", "type", "priorityStr", "metadata"}, k) {
-					def[k] = v
-				}
-			}
-			it := item{Kind: kind, Name: x.Name, Source: x.Provider, ReadOnly: "Set outside the files, by " + x.Provider + ".", Def: def, UsedBy: strList(x.Raw["usedBy"])}
-			it.Status, it.Servers = health(live, kind, []traefik.Item{x}, true)
-			finish(it)
-		}
-	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+// outside names the routes that Traefik serves from somewhere other than the
+// files, such as Docker labels.
+func outside(live *traefik.State) []string {
+	var names []string
+	if live == nil {
+		return names
+	}
+	for _, kind := range []string{"http/routers", "tcp/routers", "udp/routers"} {
+		for _, x := range live.Items[kind] {
+			if x.Provider != "file" && x.Provider != "internal" {
+				names = append(names, x.Name)
+			}
+		}
+	}
+	sort.Strings(names)
+	return names
 }
 
 func strList(v any) []string {
@@ -284,7 +286,11 @@ func (in input) value(kind string) (map[string]any, error) {
 		if in.Definition != nil || in.Addresses != nil || in.Extra != "" {
 			return nil, errors.New("send either yaml or a definition, not both")
 		}
-		return parseYAML(in.YAML)
+		v, err := parseYAML(in.YAML)
+		if err == nil && what == "middlewares" && len(v) != 1 {
+			err = errors.New("a middleware needs exactly one type")
+		}
+		return v, err
 	}
 	v := in.Definition
 	if v == nil {
@@ -344,7 +350,25 @@ func (in input) value(kind string) (map[string]any, error) {
 			into[k] = e
 		}
 	}
+	// Traefik reads a file with two, then fails to build the middleware.
+	if what == "middlewares" && len(v) != 1 {
+		return nil, errors.New("a middleware needs exactly one type")
+	}
 	return v, nil
+}
+
+// readYAML lets the page turn what someone typed back into form fields.
+func (s *Server) readYAML(w http.ResponseWriter, r *http.Request, _ store.Person) {
+	var in struct{ YAML string }
+	if !read(w, r, &in) {
+		return
+	}
+	v, err := parseYAML(in.YAML)
+	if err != nil {
+		problem(w, http.StatusUnprocessableEntity, "%s", sentence(err))
+		return
+	}
+	reply(w, 200, map[string]any{"definition": v})
 }
 
 func sentence(err error) string {
@@ -842,6 +866,13 @@ func (s *Server) notes(v view, p store.Person) []note {
 		if minor > traefik.LibraryMinor {
 			out = append(out, note{Level: "warn", Title: "Traefik is newer than this manager", Text: fmt.Sprintf("The manager checks files with Traefik 3.%d, so it may refuse newer settings.", traefik.LibraryMinor), Kind: "overview"})
 		}
+	}
+	if names := outside(live); len(names) > 0 {
+		title := fmt.Sprintf("%d routes are not in the config files", len(names))
+		if len(names) == 1 {
+			title = "1 route is not in the config files"
+		}
+		out = append(out, note{Level: "warn", Title: title, Text: "Traefik serves " + strings.Join(names, ", ") + ", which the manager doesn't show. Turn that provider off in traefik.yml, or move the routes into the files.", Kind: "overview"})
 	}
 	for _, x := range files.FileProblems(minor) {
 		out = append(out, note{"bad", x.File + " is broken", x.Message + ". Traefik ignores every change until this is fixed, and would lose all file routes if it restarted.", "file", x.File})

@@ -144,6 +144,7 @@ func (s *Server) Handler() http.Handler {
 	as(store.Editor, "POST /api/certificates", s.upload)
 	as(store.Editor, "DELETE /api/changes/{proto}/{kind}/{name}", s.discard)
 	as(store.Editor, "POST /api/hash", s.hash)
+	as(store.Editor, "POST /api/yaml", s.readYAML)
 	as(store.Editor, "POST /api/apply", s.apply)
 	as(store.Editor, "POST /api/applied/{id}/confirm", s.confirm)
 	as(store.Editor, "POST /api/applied/{id}/undo", s.undo)

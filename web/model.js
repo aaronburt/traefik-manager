@@ -128,6 +128,12 @@ export const middlewareDef = d => {
   return { [d.type]: v };
 };
 
+/* The form's settings as the YAML that code mode starts from. */
+export const middlewareCode = d => {
+  const v = middlewareDef(d)[d.type], inner = (Object.keys(v).length ? yaml(v) : '') + (d.extra?.trim() ? d.extra.replace(/\s+$/, '') + '\n' : '');
+  return inner ? `${d.type}:\n${indent(inner, '  ')}`.trimEnd() : `${d.type}: {}`;
+};
+
 /* ---------- what a definition says, in words, for reviewing a change ---------- */
 const yes = b => b ? 'On' : 'Off';
 export const facts = (kind, v, addresses, resolver) => {

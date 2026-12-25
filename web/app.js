@@ -1,5 +1,5 @@
 // Talks to the server, keeps unsaved edits, and reacts to what people do.
-import { TYPES, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, tlsDef, lines, showAddr } from './model.js';
+import { TYPES, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, showAddr } from './model.js';
 import { S, V, NAV, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, routeRows, routeFlow, tryUrl, tryResult, routeKey, epsOf, svcKey, hasMw, redirects, asRoute, asYaml, tlsRules, gutter, canEdit, isAdmin } from './views.js';
 
 const $ = s => document.querySelector(s);
@@ -237,7 +237,7 @@ const WRONG = {
         cleanAddress(a, !tcp);
         if (!a.host) E['h' + i] = 'Enter a domain.';
         else if (!(tcp && a.host === '*') && (!HOST.test(a.host) || tcp && a.host.startsWith('*'))) E['h' + i] = `"${a.host}" is not a valid domain. Use a form like app.example.com.`;
-        else for (const r of S.D.draft[d.proto + '/routers']) if (r.name !== d.id && r.source === 'file' && r.addresses && !d.prio && !r.definition.priority && r.addresses.some(b => showAddr(b) === showAddr(a)) && (!d.ep.length || !r.definition.entryPoints || r.definition.entryPoints.some(p => d.ep.includes(p)))) E['h' + i] = `${r.name} already uses this address. Change it, or set a priority.`;
+        else for (const r of S.D.draft[d.proto + '/routers']) if (r.name !== d.id && r.addresses && !d.prio && !r.definition.priority && r.addresses.some(b => showAddr(b) === showAddr(a)) && (!d.ep.length || !r.definition.entryPoints || r.definition.entryPoints.some(p => d.ep.includes(p)))) E['h' + i] = `${r.name} already uses this address. Change it, or set a priority.`;
         if (!tcp && a.match !== 'all') { a.path = a.path.trim(); if (a.match !== 'regex' && !a.path.startsWith('/')) E['p' + i] = 'Start the path with a slash, such as /shop.'; else if (!a.path) E['p' + i] = 'Enter a pattern.'; else if (a.path.includes('`')) E['p' + i] = 'Remove the backtick from the path.'; }
       });
     }
@@ -351,7 +351,7 @@ const ACT = {
   menu: () => { const o = !$('#nav').classList.contains('open'); menu(o); if (o) $('#nav a').focus(); },
   toastgo: () => { const f = undoFn; $('#toasts').innerHTML = ''; f?.(); }, toastx: () => { $('#toasts').innerHTML = ''; $('#main')?.focus(); },
   sort: t => { const f = S.f, k = t.dataset.k; f.dir = f.sort === k ? -f.dir : 1; f.sort = k; $('#rows').innerHTML = routeRows(); $('#sort-' + k).focus(); },
-  clear: () => { Object.assign(S.f, { q: '', st: '', src: '' }); render('#q'); },
+  clear: () => { Object.assign(S.f, { q: '', st: '' }); render('#q'); },
   jump: t => { const x = $('#' + t.dataset.id); const box = x?.closest('details'); if (box) box.open = true; x?.focus(); x?.scrollIntoView({ block: 'center' }); },
   addaddr: () => edit(d => d.addr.push({ host: '', match: 'all', path: '' }), '#h' + form().addr.length),
   deladdr: t => { edit(d => { d.addr.splice(+t.dataset.i, 1); d.err = {}; }, '#h0'); say('Address removed'); },
@@ -360,14 +360,24 @@ const ACT = {
   mv: t => { if (t.getAttribute('aria-disabled') === 'true') return; const i = +t.dataset.i, n = +t.dataset.d, j = i + n; edit(d => { [d.mw[i], d.mw[j]] = [d.mw[j], d.mw[i]]; }, `#${n < 0 ? 'up' : 'dn'}${j}`); say(`${form().mw[j]} is now ${j + 1} of ${form().mw.length}`); },
   delmw: t => { const m = form().mw[+t.dataset.i]; edit(d => d.mw.splice(+t.dataset.i, 1), '#addmw'); say(m + ' removed'); },
   addmw: () => { const m = $('#addmw').value; edit(d => d.mw.push(m), '#addmw'); say(`${m} added as number ${form().mw.length}`); },
-  copyroute: () => {
-    const [proto, name] = screenOf(S.view).args, it = find(proto, 'routers', name), d = asRoute(it), free = (n, i = 2) => { const t = i > 2 ? `${n}-${i - 1}` : n; return find(proto, 'routers', t) ? free(n, i + 1) : t; }, n = bare(name).replace(/@.*/, '').replace(/[^\w.-]/g, '-');
-    S.forms['new-route'] = { ...d, id: undefined, isNew: true, name: free(n + '-copy'), prio: proto === 'udp' ? '' : String((+d.prio || rule(d).length) + 100), dirty: true };
-    go('new-route');
-  },
   copy: t => copy($('#' + t.dataset.from), 'YAML copied.'), copylink: () => copy($('#linkv'), 'Link copied.'),
   addurl: () => edit(d => d.servers.push({ url: '', rest: {} }), '#u' + form().servers.length),
   delurl: t => edit(d => { d.servers.splice(+t.dataset.i, 1); d.err = {}; }, '#u0'),
+  /* Swaps the middleware form for its YAML and back. */
+  codemode: t => {
+    const d = form();
+    run(t, async () => {
+      if (d.type !== 'yaml') { await hashUsers(d); Object.assign(d, { was: d.type, yaml: middlewareCode(d), type: 'yaml' }); }
+      else if (!d.yaml?.trim()) Object.assign(d, { type: d.was || 'headers', v: {}, extra: '', yaml: undefined });
+      else {
+        const { definition } = await api('POST', '/api/yaml', { yaml: d.yaml });
+        const f = middlewareForm({ kind: d.proto + '/middlewares', name: d.id, definition });
+        if (f.type === 'yaml') { d.err = { yaml: "The form can't show this, so it stays in code." }; return render('#yaml'); }
+        Object.assign(d, { type: f.type, v: f.v, scheme: f.scheme, extra: f.extra, yaml: undefined });
+      }
+      d.err = {}; d.dirty = true; render('[data-a=codemode]');
+    }, x => { d.err = { yaml: x.message }; render('#yaml'); });
+  },
   asyaml: () => edit(d => { d.yaml = asYaml(d); d.err = {}; }, '#yaml'),
   del: remove, undo,
   keep: t => run(t, async () => { await api('POST', `/api/applied/${t.dataset.id}/confirm`); await load(); update(); $('#main').focus(); toast('Changes kept.'); }),
@@ -483,7 +493,7 @@ document.addEventListener('input', ev => {
 });
 document.addEventListener('change', ev => {
   const t = ev.target;
-  if (t.id === 'fst' || t.id === 'fsrc') { S.f[t.id === 'fst' ? 'st' : 'src'] = t.value; $('#rows').innerHTML = routeRows(); say(many(document.querySelectorAll('#rows tbody tr').length, 'route') + ' shown'); }
+  if (t.id === 'fst') { S.f.st = t.value; $('#rows').innerHTML = routeRows(); say(many(document.querySelectorAll('#rows tbody tr').length, 'route') + ' shown'); }
   if (t.name === 'zoom') { S.prefs.zoom = t.value; applyPrefs(); }
   if (t.id === 'contrast' || t.id === 'motion') { S.prefs[t.id] = t.checked ? (t.id === 'contrast' ? 'more' : 'less') : ''; applyPrefs(); }
   if (t.dataset.role) run(t, async () => { await api('PATCH', '/api/people/' + enc(t.dataset.role), { role: t.value }); S.people.find(p => p.id === t.dataset.role).role = t.value; toast('Role changed.'); }, x => { toast(x.message); render('#' + CSS.escape(t.id)); });

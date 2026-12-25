@@ -288,6 +288,14 @@ func TestPageAndState(t *testing.T) {
 	}
 }
 
+func TestMiddlewareCode(t *testing.T) {
+	for y, ok := range map[string]bool{"compress: {}": true, "compress: {}\nheaders: {frameDeny: true}": false, "- a": false} {
+		if _, err := (input{YAML: y}).value("http/middlewares"); (err == nil) != ok {
+			t.Errorf("%q: %v", y, err)
+		}
+	}
+}
+
 func TestSameNames(t *testing.T) {
 	if !sameNames([]string{"b", "a"}, []string{"a", "b"}) || sameNames([]string{"a"}, []string{"a", "b"}) {
 		t.Fatal("names compared wrongly")

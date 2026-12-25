@@ -70,8 +70,15 @@ single files: Traefik does not notice when a mounted file is replaced.
    seconds** unless it is confirmed. The last apply can be undone at any time,
    as long as nobody has edited those files since.
 
-Read-only in the manager: entry points, Docker label routes, TOML files, files
+Read-only in the manager: entry points, TOML files, files
 with Go templates (`{{`), and entries that share values through YAML anchors.
+
+## Routes from elsewhere
+
+The manager shows what is in the config files only. If Traefik also takes routes
+from Docker labels or another provider, it keeps serving them, and
+Notifications names them. Turn that provider off in `traefik.yml`, or move the
+routes into the files.
 
 ## Restarting Traefik
 
@@ -162,6 +169,7 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `GET /api/certificates` | Uploaded and automatic |
 | `POST /api/certificates` | Form with `certificate`, `key` and optional `replace` (an id) |
 | `POST /api/hash` | `{password}`, answers the hash that the basicAuth middleware stores |
+| `POST /api/yaml` | `{yaml}`, answers `{definition}` |
 | `POST /api/test-address` | `{url}`, answers the routes that match, winner first |
 | `GET /api/changes` | Before and after each pending change |
 | `DELETE /api/changes/{section}/{name}` | Discard one. Certificates use `tls/certificates` |
