@@ -106,12 +106,10 @@ const frame = () => {
   $('#bell').setAttribute('aria-label', `Notifications, ${n}`);
   $('#menu').setAttribute('aria-label', n ? `Menu, ${many(n, 'notification')}` : 'Menu'); $('#menu').classList.toggle('dot', !!n);
   if (html !== noteHtml || !list.innerHTML) { const had = list.contains(document.activeElement); noteHtml = html; list.innerHTML = html; if (had) $('#notesx').focus(); }
-  const o = S.D.overview;
-  $('#ver').textContent = o.connected ? `Traefik ${o.version.replace(/^v/, '')}` : 'Traefik not connected';
   keepBar();
 };
 const render = focus => {
-  if (S.gate) { $('#root').innerHTML = gate(); document.title = 'Sign in | Traefik control panel'; $(focus || 'h1')?.focus(); return; }
+  if (S.gate) { $('#root').innerHTML = gate(); document.title = 'Sign in | Traefik Manager'; $(focus || 'h1')?.focus(); return; }
   if (!$('#app')) { $('#root').innerHTML = shell(); noteHtml = ''; }
   const sc = screenOf(S.view);
   $('#main').innerHTML = sc ? screen(sc) : V[S.view]();
@@ -122,7 +120,7 @@ const render = focus => {
   if ($('#try')) testAddress();
   if (S.view === 'overview') requestAnimationFrame(drawMap);
   if (focus) ($(focus) || $('#main h1'))?.focus();
-  document.title = ($('#main h1')?.textContent || '') + ' | Traefik control panel';
+  document.title = ($('#main h1')?.textContent || '') + ' | Traefik Manager';
 };
 const refresh = () => {
   const d = form(); if (!$('#flow') || !d) return;
