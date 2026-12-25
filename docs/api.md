@@ -35,6 +35,8 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `POST /api/applied/{id}/confirm`, `/undo` | |
 | `POST`, `GET /api/restart` | Start a restart, then ask how it went |
 | `GET`, `POST /api/counts/setup` | See the change that turns on request counts, then apply it |
+| `GET /api/visits?period=&domain=&route=` | Who requested a domain. `period` is `1h`, `24h` or `7d`. Admins only |
+| `GET`, `POST /api/visits/setup` | See the change that turns on visitor details, then apply it |
 | `GET /api/updates`, `POST /api/updates/check` | What can be updated, and look for newer images |
 | `POST /api/updates/{id}` | Update `traefik` or `manager`, after a check found something |
 | `GET`, `POST /api/people`, `PATCH`, `DELETE /api/people/{id}` | |
