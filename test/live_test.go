@@ -243,6 +243,7 @@ func TestLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { st.Close() })
 	mgr := &config.Manager{Dir: dyn, TraefikDir: "/etc/traefik/dynamic", DefaultFile: "manager.yml", Store: st, ConfirmTime: 4 * time.Second, LandTime: 10 * time.Second,
 		Traefik: &traefik.Client{Base: "http://127.0.0.1:18080", HTTP: http.DefaultClient}}
 	public, _ := url.Parse("http://panel.test:18000")

@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -101,7 +100,7 @@ func Open(dir string) (*Store, error) {
 	if s.lock, err = os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0o600); err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(s.lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := lock(s.lock); err != nil {
 		return nil, fmt.Errorf("another manager is using %s; stop it first", dir)
 	}
 	s.raw, err = os.ReadFile(s.path)

@@ -20,7 +20,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/aaronburt/traefik-manager/internal/store"
@@ -337,9 +336,7 @@ func (m *Manager) write(files map[string]string) error {
 			return err
 		}
 		if st != nil { // keep the owner, where the manager is allowed to
-			if o, ok := st.Sys().(*syscall.Stat_t); ok {
-				_ = os.Chown(p, int(o.Uid), int(o.Gid))
-			}
+			store.KeepOwner(p, st)
 		}
 	}
 	return nil

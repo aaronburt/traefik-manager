@@ -28,6 +28,7 @@ func setup(t *testing.T) (*Server, *httptest.Server, *http.Client) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { st.Close() })
 	h := httptest.NewUnstartedServer(nil)
 	h.Start()
 	t.Cleanup(h.Close)

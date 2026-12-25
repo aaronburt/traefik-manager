@@ -24,6 +24,7 @@ func newManager(t *testing.T, files map[string]string) *Manager {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { st.Close() })
 	return &Manager{Dir: dir, TraefikDir: "/dyn", DefaultFile: "manager.yml", Store: st, ConfirmTime: time.Minute,
 		Traefik: &traefik.Client{Base: "http://127.0.0.1:1", HTTP: http.DefaultClient}}
 }
