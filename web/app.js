@@ -1,11 +1,9 @@
-// Talks to the server, keeps unsaved edits, and reacts to what people do.
 import { TYPES, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, showAddr } from './model.js';
 import { S, V, NAV, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, routeRows, routeFlow, tryUrl, tryResult, routeKey, epsOf, svcKey, hasMw, redirects, asRoute, asYaml, tlsRules, gutter, isAdmin } from './views.js';
 
 const $ = s => document.querySelector(s);
 const enc = encodeURIComponent;
 
-/* ---------- server ---------- */
 class Failed extends Error { constructor(status, message, problems) { super(message); this.status = status; this.problems = problems || []; } }
 const api = async (method, path, body, background) => {
   const headers = {}, files = body instanceof FormData;
@@ -19,13 +17,11 @@ const api = async (method, path, body, background) => {
   } catch { throw new Failed(0, "The panel can't be reached. Check your connection and try again."); }
   if (r.ok) return out;
   if (r.status === 401 && S.D) toGate({ error: 'You were signed out. Sign in again.' });
-  /* An answer without a reason came from Traefik, not from the manager. */
   if (!out?.error) throw new Failed(0, `The panel can't be reached (${r.status}). Try again in a moment.`);
   throw new Failed(r.status, out.error, out.problems);
 };
 const at = (kind, name) => `/api/config/${kind}/${enc(name)}`;
 
-/* The page is filled once. After that the server sends only what changed. */
 let stream = null, syncs = 0, timer = 0, offline = false, lost = false;
 const unreachable = () => new Failed(0, "The panel can't be reached. Check your connection and try again.");
 
@@ -47,7 +43,6 @@ const merge = (D, m) => {
 const connect = () => {
   const cut = new AbortController(), s = { id: '', synced: -1, waits: [], over: null };
   let quiet = 0;
-  /* end(x) drops the stream, and says why to whoever is waiting. */
   s.end = x => {
     if (s.over) return;
     s.over = x || unreachable(); clearTimeout(quiet); cut.abort();
@@ -59,7 +54,7 @@ const connect = () => {
     if (s.over) return;
     const was = s.synced >= 0;
     s.end(x);
-    if (!was || !S.D) return; // whoever is waiting hears about it
+    if (!was || !S.D) return;
     if (s.over.status === 401) return toGate({ error: 'You were signed out. Sign in again.' });
     offline = true; keepBar(); poll(3000);
   };
@@ -72,7 +67,6 @@ const connect = () => {
     if ((m.state || news) && shown) update();
     s.waits = s.waits.filter(w => w.n > s.synced || w.ok());
   };
-  /* The server speaks every 2 seconds, so silence means the line is dead. */
   const beat = () => { clearTimeout(quiet); quiet = setTimeout(() => dropped(unreachable()), 10000); };
   (async () => {
     beat();
@@ -90,7 +84,6 @@ const connect = () => {
   return s;
 };
 
-/* Brings S.D up to date now, connecting first if need be. */
 const load = async () => {
   let s = stream;
   try {
@@ -103,7 +96,7 @@ const load = async () => {
     }
   } catch (x) {
     s.end(x);
-    if (x.status === 404) return load(); // the server restarted: connect again
+    if (x.status === 404) return load();
     if (S.D && x.status !== 401) { offline = true; keepBar(); }
     throw x;
   }
@@ -113,17 +106,14 @@ const load = async () => {
     if (lost) { lost = false; if (!S.D.lastApplied) toast('The panel is back. The change was undone.'); }
   }
 };
-/* Reconnects after a break. While a change waits to be kept, it also makes a
-   new request, to find out whether the panel can still be reached. */
 const poll = wait => {
   clearTimeout(timer);
   timer = setTimeout(async () => {
     if (!S.D) return;
-    if (!document.hidden && (!stream || offline || S.D.lastApplied?.confirmBy)) try { await load(); } catch { /* shown by load */ }
+    if (!document.hidden && (!stream || offline || S.D.lastApplied?.confirmBy)) try { await load(); } catch { }
     if (S.D) poll();
   }, wait ?? 3000);
 };
-/* Fresh data arrived while someone may be typing: leave forms alone. */
 const update = () => {
   frame();
   if (screenOf(S.view) || pluginId(S.view) || ['access', 'plugins', 'restart', 'preferences'].includes(S.view)) return;
@@ -137,11 +127,9 @@ const update = () => {
   scrollTo(0, y);
 };
 
-/* ---------- feedback ---------- */
 let undoFn = null;
 const toast = (msg, label, fn) => { undoFn = fn; $('#toasts').innerHTML = `<div class="toast"><span>${e(msg)}</span>${label ? `<button data-a="toastgo">${e(label)}</button>` : ''}<button class="icon bare" data-a="toastx" aria-label="Dismiss message">${ic('x')}</button></div>`; };
 const say = t => { $('#say').textContent = ''; setTimeout(() => { $('#say').textContent = t; }, 30); };
-/* Runs a step that talks to the server, once at a time, and says what went wrong. */
 let busy = false;
 const run = async (button, fn, onError = x => toast(x.message)) => {
   if (busy) return;
@@ -151,7 +139,6 @@ const run = async (button, fn, onError = x => toast(x.message)) => {
   finally { busy = false; if (button?.isConnected) button.disabled = false; }
 };
 
-/* Bar for a change that is undone unless someone keeps it, and for a lost connection. */
 const keepBar = () => {
   const box = $('#keepbox'); if (!box) return;
   const l = S.D?.lastApplied, left = l?.confirmBy ? Math.ceil((new Date(l.confirmBy) - Date.now()) / 1000) : 0;
@@ -163,7 +150,6 @@ const keepBar = () => {
   if (!offline && left > 0) { $('#secs').textContent = many(left, 'second'); setTimeout(keepBar, 1000); }
 };
 
-/* ---------- drawing ---------- */
 const drawMap = () => {
   const m = $('#map'); if (!m) return;
   const b = m.getBoundingClientRect(), rect = n => m.querySelector(`[data-n="${CSS.escape(n)}"]`)?.getBoundingClientRect();
@@ -179,7 +165,6 @@ const drawMap = () => {
 };
 const trace = t => { const m = $('#map'); if (!m) return; const k = t?.closest?.('#map [data-route]')?.dataset.route; m.classList.toggle('on', !!k); m.querySelectorAll('path').forEach(p => p.classList.toggle('hot', !!k && p.dataset.r === k)); };
 
-/* Everything around the current screen. */
 let noteHtml = '';
 const frame = () => {
   const [n, html] = notes(), list = $('#notes');
@@ -227,7 +212,6 @@ const testAddress = () => {
   }, 300);
 };
 
-/* ---------- moving around ---------- */
 const menu = o => { const n = $('#nav'); if (!n) return; n.classList.toggle('open', o); $('#menu').setAttribute('aria-expanded', o); };
 const go = h => location.hash === '#' + h ? nav() : location.hash = h;
 const back = () => { const c = screenOf(S.view); delete S.forms[S.view]; go(c?.list || 'overview'); };
@@ -249,7 +233,7 @@ const nav = first => {
     }
     if (screenOf(h) || h === 'changes') $('#toasts').innerHTML = '';
   }
-  for (const x of ['#notes', '#me']) try { $(x)?.hidePopover(); } catch { /* not open */ }
+  for (const x of ['#notes', '#me']) try { $(x)?.hidePopover(); } catch { }
   S.view = h; menu(false);
   if (first) render(); else { render('#main h1'); scrollTo(0, 0); }
   if (h === 'access' && isAdmin()) loadPeople();
@@ -271,7 +255,6 @@ const loadPlugin = async id => {
   catch (x) { if (S.D) { toast(x.message); go('plugins'); } }
 };
 
-/* ---------- signing in ---------- */
 const toGate = async (g = {}) => {
   clearTimeout(timer);
   Object.assign(S, { D: null, view: '', forms: {}, people: null, settings: null, plugins: null, plugin: null, pform: null, link: null, restart: null, gate: { step: 'password', ...g } });
@@ -291,7 +274,6 @@ const startSetup = async token => {
 const enter = async () => { await load(); S.gate = null; $('#root').innerHTML = ''; S.view = ''; nav(true); $('#main h1')?.focus(); poll(); };
 const gateErr = field => x => { $('#gerr').innerHTML = gerr(x.message); $(field)?.focus(); };
 
-/* ---------- saving ---------- */
 const payload = (kind, d) => {
   if (d.yaml != null && (kind === 'services' || d.type === 'yaml')) return { yaml: d.yaml };
   if (kind === 'services') return { definition: serviceDef(d), extra: d.extra };
@@ -425,7 +407,6 @@ const copy = async (from, done) => {
   catch { if (from.select) from.select(); else getSelection().selectAllChildren(from); toast('Your browser blocked copying. The text is selected, so copy it yourself.'); }
 };
 
-/* ---------- buttons ---------- */
 const edit = (fn, focus) => { const d = form(); fn(d); d.dirty = true; render(focus); };
 const ACT = {
   leave: () => go(V[S.from] ? S.from : 'overview'), cancel: back, skip: () => $('#main').focus(),
@@ -444,7 +425,6 @@ const ACT = {
   copy: t => copy($('#' + t.dataset.from), 'YAML copied.'), copylink: () => copy($('#linkv'), 'Link copied.'),
   addurl: () => edit(d => d.servers.push({ url: '', rest: {} }), '#u' + form().servers.length),
   delurl: t => edit(d => { d.servers.splice(+t.dataset.i, 1); d.err = {}; }, '#u0'),
-  /* Swaps the middleware form for its YAML and back. */
   codemode: t => {
     const d = form();
     run(t, async () => {
@@ -478,7 +458,7 @@ const ACT = {
   gate: () => toGate(),
   copykey: async t => {
     try { await navigator.clipboard.writeText(S.gate.secret); t.textContent = 'Copied'; say('Setup key copied'); }
-    catch { getSelection().selectAllChildren($('#skey')); say('Setup key selected. Copy it from the page.'); } // no clipboard over plain http
+    catch { getSelection().selectAllChildren($('#skey')); say('Setup key selected. Copy it from the page.'); }
   },
   peek: t => { const p = $('#pass'), s = p.type === 'password'; p.type = s ? 'text' : 'password'; t.textContent = s ? 'Hide' : 'Show'; t.setAttribute('aria-pressed', s); },
   reset: t => run(t, async () => { const p = S.people.find(p => p.id === t.dataset.id), r = await api('POST', `/api/people/${enc(p.id)}/reset`); S.link = { name: p.name, url: r.setupLink }; render('#link'); }),
@@ -513,7 +493,6 @@ const SUBMIT = {
   },
 };
 
-/* ---------- search (combobox pattern) ---------- */
 let pi = 0, pl = [];
 const palList = q => {
   const l = [...NAV.map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ...(isAdmin() ? [['People and sign-in', 'Page', 'access'], ['Plugins', 'Page', 'plugins'], ['Restart Traefik', 'Page', 'restart']] : []),
@@ -532,7 +511,6 @@ const palette = () => {
 };
 const pick = h => { $('#pal').close(); go(h); };
 
-/* ---------- events ---------- */
 $('#pal').addEventListener('close', () => setTimeout(() => { if (document.activeElement === document.body) $('#main h1')?.focus(); }));
 document.addEventListener('click', ev => {
   const t = ev.target.closest('[data-a]');
@@ -556,13 +534,11 @@ document.addEventListener('keydown', ev => {
     if (ev.key === 'Enter' && pl[pi]) { ev.preventDefault(); pick(pl[pi][2]); }
   }
 });
-/* What else changes when a field that shapes the form does. */
 const reshape = (d, f, c) => {
   if (f === 'proto' && c.kind === 'routers') { const eps = S.D.overview.entryPoints.filter(p => p.name !== 'traefik' && (p.protocol === 'udp') === (d.proto === 'udp')); Object.assign(d, { ep: d.proto === 'http' ? d.ep.filter(n => eps.some(p => p.name === n)) : eps.length === 1 ? [eps[0].name] : [], svc: '', mw: [], custom: null, tls: 'off', err: {} }); }
   if (f === 'proto' && c.kind === 'middlewares') Object.assign(d, d.proto === 'http' ? { type: 'headers', v: {}, extra: '', yaml: undefined } : { type: 'yaml', yaml: '' }, { err: {} });
   if (f === 'type') Object.assign(d, { v: {}, extra: '', yaml: '', err: {} });
 };
-/* The email on a setup link is not theirs to change. A read-only field would be left out by password managers. */
 document.addEventListener('beforeinput', ev => { if ('fixed' in ev.target.dataset) ev.preventDefault(); });
 document.addEventListener('input', ev => {
   const t = ev.target, f = t.dataset.f;
@@ -588,7 +564,6 @@ document.addEventListener('change', ev => {
 });
 document.addEventListener('mouseover', ev => trace(ev.target));
 document.addEventListener('focusin', ev => trace(ev.target));
-/* A hidden tab needs no news. It asks again when it is looked at. */
 document.addEventListener('visibilitychange', () => { if (document.hidden) stream?.end(); else if (S.D) poll(0); });
 addEventListener('hashchange', () => nav());
 addEventListener('beforeunload', ev => { if (Object.values(S.forms).some(d => d.dirty)) ev.preventDefault(); });
@@ -598,9 +573,9 @@ document.fonts?.ready.then(() => S.D && drawMap());
 const applyPrefs = () => {
   const d = document.documentElement;
   for (const [k, v] of Object.entries(S.prefs)) v ? d.dataset[k] = v : delete d.dataset[k];
-  try { localStorage.traefikManager = JSON.stringify(S.prefs); } catch { /* private window */ }
+  try { localStorage.traefikManager = JSON.stringify(S.prefs); } catch { }
 };
-try { Object.assign(S.prefs, JSON.parse(localStorage.traefikManager || '{}')); } catch { /* start with the defaults */ }
+try { Object.assign(S.prefs, JSON.parse(localStorage.traefikManager || '{}')); } catch { }
 applyPrefs();
 
 const failedSSO = location.hash.match(/^#sign-in-failed-(\w+)$/);

@@ -1,5 +1,4 @@
 @echo off
-rem Starts the test setup and shows where to open it.
 cd /d "%~dp0"
 docker compose up -d --build --wait || exit /b 1
 echo.

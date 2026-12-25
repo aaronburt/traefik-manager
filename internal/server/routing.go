@@ -26,7 +26,7 @@ import (
 )
 
 type status struct {
-	Level   string   `json:"level"` // ok, warn, bad or wait
+	Level   string   `json:"level"`
 	Text    string   `json:"text"`
 	Details []string `json:"details,omitempty"`
 }
@@ -34,13 +34,13 @@ type status struct {
 type item struct {
 	Kind     string            `json:"kind"`
 	Name     string            `json:"name"`
-	Source   string            `json:"source"` // file, docker and so on
+	Source   string            `json:"source"`
 	File     string            `json:"file,omitempty"`
 	ReadOnly string            `json:"readOnly,omitempty"`
-	Change   string            `json:"change,omitempty"` // added or edited, not applied yet
+	Change   string            `json:"change,omitempty"`
 	Def      map[string]any    `json:"definition"`
 	YAML     string            `json:"yaml"`
-	Rule     []traefik.Address `json:"addresses,omitempty"` // routes only; missing when the rule is hand-written
+	Rule     []traefik.Address `json:"addresses,omitempty"`
 	UsedBy   []string          `json:"usedBy"`
 	Status   status            `json:"status"`
 	Servers  map[string]string `json:"serverStatus,omitempty"`
@@ -48,11 +48,10 @@ type item struct {
 
 func kindOf(r *http.Request) string { return r.PathValue("proto") + "/" + r.PathValue("kind") }
 
-// view is one consistent look at the files, the pending changes and Traefik.
 type view struct {
 	files, draft config.Set
 	drafts       map[string]store.Draft
-	live         *traefik.State // nil when Traefik can't be reached
+	live         *traefik.State
 }
 
 func (s *Server) look(r *http.Request) (view, error) {
@@ -63,10 +62,8 @@ func (s *Server) look(r *http.Request) (view, error) {
 	return view{files, draft, drafts, s.Config.Live(r.Context())}, nil
 }
 
-// applied is the same view without the pending changes.
 func (v view) applied() view { return view{files: v.files, draft: v.files, live: v.live} }
 
-// items lists entries as they will be after applying, with their live status.
 func (v view) items(p store.Person, kind string) []item {
 	files, draft, drafts, live := v.files, v.draft, v.drafts, v.live
 	out := []item{}
@@ -79,7 +76,7 @@ func (v view) items(p store.Person, kind string) []item {
 			it.Rule = traefik.ParseRule(proto, rule)
 		}
 		it.Def, it.YAML = shown(p, kind, it.Def)
-		if !full(p) { // Traefik's reasons can quote the settings
+		if !full(p) {
 			it.Status.Details, it.Servers = nil, places(it.Servers)
 		}
 		out = append(out, it)
@@ -104,8 +101,6 @@ func (v view) items(p store.Person, kind string) []item {
 	return out
 }
 
-// outside names the routes that Traefik serves from somewhere other than the
-// files, such as Docker labels.
 func outside(live *traefik.State) []string {
 	var names []string
 	if live == nil {
@@ -219,9 +214,6 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request, p store.Person) {
 	problem(w, http.StatusNotFound, "%s does not exist.", r.PathValue("name"))
 }
 
-// input is an entry as the editing screens send it. YAML, when given, is the
-// whole entry. Otherwise it is Definition, with Addresses turned into its rule
-// and Extra (the "Advanced YAML" box) merged in.
 type input struct {
 	Definition map[string]any    `json:"definition"`
 	Addresses  []traefik.Address `json:"addresses"`
@@ -296,14 +288,14 @@ func (in input) value(kind string) (map[string]any, error) {
 			return nil, err
 		}
 		into := v
-		if what == "services" { // the box holds loadBalancer settings
+		if what == "services" {
 			lb, ok := v["loadBalancer"].(map[string]any)
 			if !ok {
 				return nil, errors.New("extra settings need a loadBalancer")
 			}
 			into = lb
 		}
-		if what == "middlewares" { // and here the settings of its one type
+		if what == "middlewares" {
 			for _, t := range v {
 				m, ok := t.(map[string]any)
 				if !ok || len(v) != 1 {
@@ -321,14 +313,12 @@ func (in input) value(kind string) (map[string]any, error) {
 			into[k] = e
 		}
 	}
-	// Traefik reads a file with two, then fails to build the middleware.
 	if what == "middlewares" && len(v) != 1 {
 		return nil, errors.New("a middleware needs exactly one type")
 	}
 	return v, nil
 }
 
-// readYAML lets the page turn what someone typed back into form fields.
 func (s *Server) readYAML(w http.ResponseWriter, r *http.Request, _ store.Person) {
 	var in struct{ YAML string }
 	if !read(w, r, &in) {
@@ -476,8 +466,7 @@ func (s *Server) undo(w http.ResponseWriter, r *http.Request, _ store.Person) {
 
 func (s *Server) testAddress(w http.ResponseWriter, r *http.Request, p store.Person) {
 	var in struct {
-		URL string
-		// An edit that isn't saved yet, to test it as well.
+		URL   string
 		Name  string
 		Route *input
 	}
@@ -555,8 +544,8 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request, p store.Person) 
 }
 
 type cert struct {
-	ID       string    `json:"id,omitempty"` // uploaded certificates only
-	Source   string    `json:"source"`       // file, or the resolver's name
+	ID       string    `json:"id,omitempty"`
+	Source   string    `json:"source"`
 	Domains  []string  `json:"domains"`
 	Issuer   string    `json:"issuer"`
 	From     time.Time `json:"notBefore,omitzero"`
@@ -576,13 +565,10 @@ func covers(cert, host string) bool {
 	return ok && dot && strings.EqualFold(c, h)
 }
 
-// sameNames ignores the order, because Traefik sorts the names it reports.
 func sameNames(a, b []string) bool {
 	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
 }
 
-// certs lists the certificates. Why one failed is for admins, because it can
-// hold what a DNS provider or a file said.
 func (s *Server) certs(v view, p store.Person) []cert {
 	out := s.allCerts(v)
 	for i := range out {
@@ -655,7 +641,6 @@ func (s *Server) allCerts(v view) []cert {
 			out = append(out, c)
 		}
 	}
-	// Domains that should have an automatic certificate and don't.
 	if live != nil && live.HasCerts {
 		for _, u := range uses {
 			for _, h := range u.hosts {
@@ -682,11 +667,9 @@ func (s *Server) allCerts(v view) []cert {
 		}
 		domains = append(domains, out[i].Domains...)
 	}
-	// Traefik keeps its reasons in its log only.
 	if s.LogFile != "" {
 		why := traefik.RenewalErrors(s.LogFile, domains)
 		for i, c := range out {
-			// A third of its life left is when Traefik should have renewed it.
 			if c.Source == "file" || !c.Until.IsZero() && s.Now().Before(c.Until.Add(-c.Until.Sub(c.From)/3)) {
 				continue
 			}
@@ -711,11 +694,9 @@ func (s *Server) certificates(w http.ResponseWriter, r *http.Request, p store.Pe
 
 type resolver struct {
 	Name      string `json:"name"`
-	Challenge string `json:"challenge"` // dns, http, tls, or empty when unknown
+	Challenge string `json:"challenge"`
 }
 
-// resolvers reads the names from Traefik's main config file, and adds any that
-// routes already use.
 func (s *Server) resolvers(live *traefik.State, draft config.Set) []resolver {
 	out := []resolver{}
 	var static struct {
@@ -768,7 +749,7 @@ type overview struct {
 	EntryPoints []traefik.EntryPoint `json:"entryPoints"`
 	Resolvers   []resolver           `json:"resolvers"`
 	Pending     int                  `json:"pending"`
-	Self        string               `json:"self,omitempty"` // the route that serves this page
+	Self        string               `json:"self,omitempty"`
 }
 
 func (s *Server) summary(v view) overview {
@@ -792,7 +773,6 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, _ store.Person
 	reply(w, 200, s.summary(v))
 }
 
-// state is everything the web page shows, in one answer.
 func (s *Server) state(w http.ResponseWriter, r *http.Request, p store.Person) {
 	out, err := s.snapshot(r, p)
 	if err != nil {
@@ -802,7 +782,6 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request, p store.Person) {
 	reply(w, 200, out)
 }
 
-// snapshot is everything the web page shows to p.
 func (s *Server) snapshot(r *http.Request, p store.Person) (map[string]any, error) {
 	v, err := s.look(r)
 	if err != nil {
@@ -837,7 +816,7 @@ type note struct {
 	Level string `json:"level"`
 	Title string `json:"title"`
 	Text  string `json:"text"`
-	Kind  string `json:"kind"` // what to open to fix it
+	Kind  string `json:"kind"`
 	Name  string `json:"name,omitempty"`
 }
 
@@ -931,7 +910,7 @@ func (s *Server) notes(v view, p store.Person) []note {
 }
 
 type restartState struct {
-	State string `json:"state"` // empty, restarting, running or failed
+	State string `json:"state"`
 	Error string `json:"error,omitempty"`
 }
 
@@ -941,8 +920,6 @@ func (s *Server) setRestart(state, why string) {
 	s.mu.Unlock()
 }
 
-// restart answers before it starts, because the answer usually travels through
-// the Traefik that is about to stop. The page then asks restartStatus.
 func (s *Server) restart(w http.ResponseWriter, r *http.Request, p store.Person) {
 	if s.RestartSocket == "" {
 		problem(w, http.StatusNotImplemented, "Restarting is not set up. The README explains how.")
@@ -971,7 +948,7 @@ func (s *Server) restart(w http.ResponseWriter, r *http.Request, p store.Person)
 }
 
 func (s *Server) doRestart() {
-	time.Sleep(500 * time.Millisecond) // let the answer reach the browser
+	time.Sleep(500 * time.Millisecond)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	if err := restart.Traefik(ctx, s.RestartSocket); err != nil {
@@ -995,7 +972,6 @@ func (s *Server) restartStatus(w http.ResponseWriter, _ *http.Request, _ store.P
 	reply(w, 200, s.again)
 }
 
-// hash turns a visitor's password into what the basicAuth middleware stores.
 func (s *Server) hash(w http.ResponseWriter, r *http.Request, _ store.Person) {
 	var in struct{ Password string }
 	if !read(w, r, &in) {

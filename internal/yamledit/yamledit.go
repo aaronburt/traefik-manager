@@ -1,9 +1,3 @@
-// Package yamledit changes values in a YAML file while leaving every other
-// line exactly as its author wrote it.
-//
-// The caller edits a copy of the parsed tree. Apply compares it with the
-// original and rewrites only the lines that differ, then parses the result
-// again and refuses it unless it means exactly what was asked for.
 package yamledit
 
 import (
@@ -16,12 +10,8 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// ErrShared means the change touches a value that other entries reuse through
-// a YAML anchor, so editing it here would silently change them too.
 var ErrShared = errors.New("this value is shared with other entries through a YAML anchor (&name), so it can't be changed on its own")
 
-// Parse returns the root node of a single-document YAML file. The root is nil
-// when the file holds nothing but comments.
 func Parse(src []byte) (*yaml.Node, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(src))
 	var doc yaml.Node
@@ -40,7 +30,7 @@ func Parse(src []byte) (*yaml.Node, error) {
 	}
 	root := doc.Content[0]
 	if _, err := Value(root); err != nil {
-		return nil, err // duplicate keys and bad merges only show on decode
+		return nil, err
 	}
 	return root, nil
 }
@@ -55,7 +45,6 @@ func stripComments(src []byte) []byte {
 	return out
 }
 
-// Value decodes a node into plain Go values, following anchors and merges.
 func Value(n *yaml.Node) (any, error) {
 	if n == nil {
 		return nil, nil
@@ -65,8 +54,6 @@ func Value(n *yaml.Node) (any, error) {
 	return v, err
 }
 
-// Clone copies a tree. Aliases keep pointing at the original anchors, which is
-// what lets Apply notice when an edit would reach other entries.
 func Clone(n *yaml.Node) *yaml.Node {
 	if n == nil {
 		return nil
@@ -79,10 +66,8 @@ func Clone(n *yaml.Node) *yaml.Node {
 	return &c
 }
 
-// NewMap returns an empty block mapping.
 func NewMap() *yaml.Node { return &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"} }
 
-// Find returns the index of a key's value in a mapping, or -1.
 func Find(m *yaml.Node, key string, fold bool) int {
 	if m == nil || m.Kind != yaml.MappingNode {
 		return -1
@@ -95,7 +80,6 @@ func Find(m *yaml.Node, key string, fold bool) int {
 	return -1
 }
 
-// Put sets a key in a mapping, adding it at the end when it is new.
 func Put(m *yaml.Node, key string, v *yaml.Node) {
 	if i := Find(m, key, false); i >= 0 {
 		m.Content[i] = v
@@ -105,16 +89,13 @@ func Put(m *yaml.Node, key string, v *yaml.Node) {
 	m.Content = append(m.Content, k, v)
 }
 
-// Remove deletes the pair whose value sits at index i.
 func Remove(m *yaml.Node, i int) { m.Content = append(m.Content[:i-1:i-1], m.Content[i+1:]...) }
 
-// Apply rewrites src so that it means what want says. want is an edited Clone
-// of the tree that Parse returned for src, or nil for an empty file.
 func Apply(src []byte, want *yaml.Node) ([]byte, error) {
 	crlf := bytes.Contains(src, []byte("\r\n"))
 	text := strings.ReplaceAll(string(src), "\r\n", "\n")
 	if want != nil && want.Kind == yaml.MappingNode && len(want.Content) == 0 {
-		want = nil // an empty file and an empty mapping mean the same
+		want = nil
 	}
 	goal, err := Value(want)
 	if err != nil {
@@ -123,8 +104,6 @@ func Apply(src []byte, want *yaml.Node) ([]byte, error) {
 
 	out, err := patch(text, want, goal)
 	if err != nil {
-		// The layout defeated the line edit. Writing the tree out whole keeps
-		// the comments and the meaning, at the cost of tidying the spacing.
 		if out, err = render(want, false, 0); err != nil {
 			return nil, err
 		}
@@ -148,7 +127,6 @@ func means(text string, goal any) bool {
 }
 
 func patch(text string, want *yaml.Node, goal any) (string, error) {
-	// Each pass makes one edit and parses again, so line numbers are always right.
 	for range 500 {
 		root, err := Parse([]byte(text))
 		if err != nil {
@@ -203,8 +181,6 @@ func block(n *yaml.Node) bool {
 	return n.Kind == yaml.MappingNode && n.Style&yaml.FlowStyle == 0 && len(n.Content) > 0
 }
 
-// edit makes the first needed change inside the block mapping m. limit is the
-// first line after m.
 func edit(ls []string, m, want *yaml.Node, limit int) (string, error) {
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		k, v := m.Content[i], m.Content[i+1]
@@ -242,8 +218,6 @@ func edit(ls []string, m, want *yaml.Node, limit int) (string, error) {
 	return "", errors.New("nothing to change")
 }
 
-// trim moves end back over blank lines and comments, which belong to whatever
-// comes next.
 func trim(ls []string, start, end int) int {
 	for end-1 > start {
 		if t := strings.TrimSpace(ls[end-2]); t != "" && t[0] != '#' {
@@ -256,7 +230,6 @@ func trim(ls []string, start, end int) int {
 
 func indentOf(l string) int { return len(l) - len(strings.TrimLeft(l, " ")) }
 
-// cut removes a pair, the comment directly above it, and any comments nested in it.
 func cut(ls []string, k *yaml.Node, first bool, limit int) string {
 	start, end := k.Line, trim(ls, k.Line, limit)
 	for end < limit {
@@ -270,7 +243,6 @@ func cut(ls []string, k *yaml.Node, first bool, limit int) string {
 		for start > 1 && strings.HasPrefix(strings.TrimSpace(ls[start-2]), "#") && indentOf(ls[start-2]) == k.Column-1 {
 			start--
 		}
-		// Keep one blank line, not two, where the entry was.
 		if start > 1 && strings.TrimSpace(ls[start-2]) == "" && (end > len(ls) || strings.TrimSpace(ls[end-1]) == "") {
 			start--
 		}
@@ -291,7 +263,7 @@ func replace(ls []string, k, v, w *yaml.Node, limit int) (string, error) {
 	compact := false
 	if v.Kind == yaml.SequenceNode && n.Kind == yaml.SequenceNode {
 		compact = v.Style&yaml.FlowStyle == 0 && v.Column == k.Column
-		for i, x := range n.Content { // an unchanged item keeps its comments
+		for i, x := range n.Content {
 			for _, o := range v.Content {
 				if sameNode(o, x) {
 					n.Content[i] = o
@@ -307,7 +279,6 @@ func replace(ls []string, k, v, w *yaml.Node, limit int) (string, error) {
 	return strings.Join(ls[:k.Line-1], "") + body + strings.Join(ls[trim(ls, k.Line, limit)-1:], ""), nil
 }
 
-// inline swaps a one-line value where it stands, keeping what follows it.
 func inline(ls []string, k, v, w *yaml.Node) (string, bool) {
 	if v.Kind != yaml.ScalarNode || w.Kind != yaml.ScalarNode || v.Line != k.Line || v.Anchor != "" || strings.Contains(w.Value, "\n") || v.Value == "" {
 		return "", false
@@ -338,7 +309,7 @@ func inline(ls []string, k, v, w *yaml.Node) (string, bool) {
 			to--
 		}
 		if string(line[from:to]) != v.Value {
-			return "", false // the value runs on to the next line
+			return "", false
 		}
 	}
 	if to < 0 {
@@ -395,7 +366,6 @@ func sameNode(a, b *yaml.Node) bool {
 	return err1 == nil && err2 == nil && same(x, y)
 }
 
-// same compares values the way Traefik reads them: every scalar as text.
 func same(a, b any) bool {
 	switch x := a.(type) {
 	case map[string]any:
@@ -433,8 +403,6 @@ func same(a, b any) bool {
 	return Text(a) == Text(b)
 }
 
-// Text writes a scalar as Traefik would read it. Numbers that came through
-// JSON are floats, and Go prints large ones as 3.1536e+07.
 func Text(v any) string {
 	if f, ok := v.(float64); ok && f == float64(int64(f)) {
 		return fmt.Sprint(int64(f))
@@ -442,12 +410,10 @@ func Text(v any) string {
 	return fmt.Sprint(v)
 }
 
-// Same reports whether two decoded values mean the same to Traefik.
 func Same(a, b any) bool { return same(a, b) }
 
 func isNull(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.Tag == "!!null" }
 
-// Node turns a plain value into a node with ordinary block style.
 func Node(v any) (*yaml.Node, error) {
 	var n yaml.Node
 	if err := n.Encode(v); err != nil {

@@ -14,7 +14,6 @@ import (
 	"time"
 )
 
-// Client reads Traefik's API. The API is read-only: changes go through files.
 type Client struct {
 	Base string
 	HTTP *http.Client
@@ -24,7 +23,6 @@ type Client struct {
 	at   time.Time
 }
 
-// Item is one router, service or middleware as Traefik runs it.
 type Item struct {
 	Name         string            `json:"name"`
 	Provider     string            `json:"provider"`
@@ -35,7 +33,6 @@ type Item struct {
 	Raw          map[string]any    `json:"-"`
 }
 
-// EntryPoint is a port that Traefik listens on.
 type EntryPoint struct {
 	Name     string `json:"name"`
 	Port     int    `json:"port"`
@@ -44,7 +41,6 @@ type EntryPoint struct {
 	TLS      bool   `json:"tls"`
 }
 
-// Certificate is one that Traefik serves.
 type Certificate struct {
 	Fingerprint string    `json:"certFingerprint"`
 	SANs        []string  `json:"sans"`
@@ -56,18 +52,15 @@ type Certificate struct {
 	Status      string    `json:"status"`
 }
 
-// State is everything read from the API in one go. Items are keyed by
-// "http/routers" and so on.
 type State struct {
 	Version      string
 	Minor        int
 	EntryPoints  []EntryPoint
 	Items        map[string][]Item
 	Certificates []Certificate
-	HasCerts     bool // the version has a certificates endpoint
+	HasCerts     bool
 }
 
-// ItemKinds are the lists the API serves.
 var ItemKinds = []string{"http/routers", "http/services", "http/middlewares", "tcp/routers", "tcp/services", "tcp/middlewares", "udp/routers", "udp/services"}
 
 var errNotFound = errors.New("not found")
@@ -116,7 +109,6 @@ func list[T any](ctx context.Context, c *Client, path string) ([]T, error) {
 	}
 }
 
-// State returns the live state, at most maxAge old.
 func (c *Client) State(ctx context.Context, maxAge time.Duration) (*State, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -135,7 +127,6 @@ func (c *Client) State(ctx context.Context, maxAge time.Duration) (*State, error
 
 var version = regexp.MustCompile(`^v?3\.(\d+)`)
 
-// Minor reads 7 out of "3.7.17", or returns -1 for anything but Traefik 3.
 func Minor(v string) int {
 	m := version.FindStringSubmatch(v)
 	if m == nil {
@@ -202,9 +193,6 @@ func (c *Client) read(ctx context.Context) (*State, error) {
 	return s, nil
 }
 
-// Live finds the copies of a file entry that Traefik runs. An entry point
-// with its own defaults makes Traefik run one copy per entry point, named
-// "<entry point>-<name>".
 func (s *State) Live(kind, name string) []Item {
 	var copies []Item
 	for _, it := range s.Items[kind] {
@@ -224,7 +212,6 @@ func (s *State) Live(kind, name string) []Item {
 	return copies
 }
 
-// Has reports whether Traefik knows an entry such as "auth@docker".
 func (s *State) Has(kind, name string) bool {
 	for _, it := range s.Items[kind] {
 		if it.Name == name {

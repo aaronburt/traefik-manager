@@ -28,22 +28,20 @@ import (
 	"github.com/aaronburt/traefik-manager/internal/yamledit"
 )
 
-// Manager holds changes until they are applied, then writes them.
 type Manager struct {
-	Dir         string // the dynamic configuration folder, as the manager sees it
-	TraefikDir  string // the same folder, as Traefik sees it
-	DefaultFile string // where new entries go
+	Dir         string
+	TraefikDir  string
+	DefaultFile string
 	Store       *store.Store
 	Traefik     *traefik.Client
 	ConfirmTime time.Duration
-	LandTime    time.Duration // how long to wait for Traefik to pick a change up
+	LandTime    time.Duration
 
-	mu    sync.Mutex // held while files or drafts change
+	mu    sync.Mutex
 	timer *time.Timer
-	why   atomic.Value // the last reason Traefik could not be read
+	why   atomic.Value
 }
 
-// Error is a refusal that the person can act on.
 type Error struct {
 	Message  string    `json:"error"`
 	Problems []Problem `json:"problems,omitempty"`
@@ -54,7 +52,6 @@ func (e *Error) Error() string { return e.Message }
 
 func refuse(f string, a ...any) error { return &Error{Message: fmt.Sprintf(f, a...)} }
 
-// Live returns Traefik's state, or nil when it can't be reached.
 func (m *Manager) Live(ctx context.Context) *traefik.State {
 	s, err := m.Traefik.State(ctx, 2*time.Second)
 	why := ""
@@ -74,7 +71,6 @@ func minor(s *traefik.State) int {
 	return s.Minor
 }
 
-// Sets returns the files as they are, and as they would be after applying.
 func (m *Manager) Sets() (live, draft Set, drafts map[string]store.Draft, err error) {
 	if live, err = Load(m.Dir); err != nil {
 		return
@@ -82,8 +78,6 @@ func (m *Manager) Sets() (live, draft Set, drafts map[string]store.Draft, err er
 	drafts = m.Store.Get().Drafts
 	draft, err = live.With(drafts)
 	if err != nil {
-		// A file was broken by hand after the drafts were saved. Show what is
-		// there; Changes and Apply report the reason.
 		return live, live, drafts, nil
 	}
 	return
@@ -91,7 +85,6 @@ func (m *Manager) Sets() (live, draft Set, drafts map[string]store.Draft, err er
 
 var nameOK = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-// Save checks a change and keeps it until it is applied. A nil value deletes.
 func (m *Manager) Save(ctx context.Context, by, kind, name string, value map[string]any, create bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -125,7 +118,7 @@ func (m *Manager) Save(ctx context.Context, by, kind, name string, value map[str
 	if exists {
 		d.File, d.Base = old.File, old.Value
 		if p, ok := drafts[old.Key()]; ok {
-			d.Base = p.Base // keep noticing edits made by hand since the first draft
+			d.Base = p.Base
 		}
 	}
 	key := kind + "/" + name
@@ -134,7 +127,7 @@ func (m *Manager) Save(ctx context.Context, by, kind, name string, value map[str
 		next[k] = v
 	}
 	if value == nil && !exists || value != nil && exists && yamledit.Same(old.Value, value) {
-		delete(next, key) // back to what the file says
+		delete(next, key)
 	} else {
 		next[key] = d
 	}
@@ -148,8 +141,6 @@ func (m *Manager) Save(ctx context.Context, by, kind, name string, value map[str
 	return m.Store.Update(func(s *store.Data) error { s.Drafts = next; return nil })
 }
 
-// check refuses a draft that Traefik would reject. Problems that were there
-// before, or that belong to other entries, don't block it.
 func (m *Manager) check(ctx context.Context, files Set, next map[string]store.Draft, before Set, key string) error {
 	after, err := files.With(next)
 	if err != nil {
@@ -174,12 +165,11 @@ func (m *Manager) check(ctx context.Context, files Set, next map[string]store.Dr
 	return nil
 }
 
-// Change is one saved change, ready to review.
 type Change struct {
 	Kind     string         `json:"kind"`
 	Name     string         `json:"name"`
 	File     string         `json:"file"`
-	Action   string         `json:"action"` // added, edited or deleted
+	Action   string         `json:"action"`
 	Before   map[string]any `json:"before"`
 	After    map[string]any `json:"after"`
 	By       string         `json:"by"`
@@ -187,7 +177,6 @@ type Change struct {
 	Conflict string         `json:"conflict,omitempty"`
 }
 
-// Changes lists what the next apply would do.
 func (m *Manager) Changes() ([]Change, error) {
 	files, _, drafts, err := m.Sets()
 	if err != nil {
@@ -216,7 +205,6 @@ func changes(files Set, drafts map[string]store.Draft) []Change {
 	return out
 }
 
-// Discard drops one saved change. Others that rely on it are checked on apply.
 func (m *Manager) Discard(kind, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -235,17 +223,14 @@ func (m *Manager) Discard(kind, name string) error {
 	return err
 }
 
-// Result says what an apply did.
 type Result struct {
 	ID        string     `json:"id"`
 	Applied   int        `json:"applied"`
-	Landed    bool       `json:"landed"` // Traefik reports the new settings
+	Landed    bool       `json:"landed"`
 	Problems  []Problem  `json:"problems,omitempty"`
-	ConfirmBy *time.Time `json:"confirmBy,omitempty"` // undone at this time unless confirmed
+	ConfirmBy *time.Time `json:"confirmBy,omitempty"`
 }
 
-// Apply writes every saved change and waits for Traefik to pick it up. self is
-// the address that the manager is reached on.
 func (m *Manager) Apply(ctx context.Context, by string, self *url.URL) (*Result, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -306,7 +291,6 @@ func (m *Manager) Apply(ctx context.Context, by string, self *url.URL) (*Result,
 		a.Deadline = time.Now().UTC().Add(m.ConfirmTime)
 		res.ConfirmBy = &a.Deadline
 	}
-	// The record goes first, so a crash halfway through can still be undone.
 	if err := m.Store.Update(func(s *store.Data) error { s.Applied = a; return nil }); err != nil {
 		return nil, err
 	}
@@ -341,7 +325,7 @@ func (m *Manager) write(files map[string]string) error {
 		if err := store.WriteFile(p, []byte(c), mode); err != nil {
 			return err
 		}
-		if st != nil { // keep the owner, where the manager is allowed to
+		if st != nil {
 			store.KeepOwner(p, st)
 		}
 	}
@@ -360,13 +344,11 @@ func (m *Manager) restore(a *store.Applied) error {
 	return nil
 }
 
-// land waits until Traefik's API shows the changes.
 func (m *Manager) land(ctx context.Context, cs []Change, after Set) (bool, []Problem) {
 	end := time.Now().Add(m.LandTime)
 	for {
 		s, err := m.Traefik.State(ctx, 0)
 		if err == nil && m.landed(s, cs) {
-			// Traefik fills in the errors a moment after it lists the entries.
 			time.Sleep(300 * time.Millisecond)
 			if s2, err := m.Traefik.State(ctx, 0); err == nil {
 				s = s2
@@ -395,7 +377,7 @@ func (m *Manager) landed(s *traefik.State, cs []Change) bool {
 			}
 		}
 		if !slices.Contains(traefik.ItemKinds, c.Kind) {
-			continue // the API does not serve these
+			continue
 		}
 		items := s.Live(c.Kind, c.Name)
 		if c.After == nil {
@@ -416,9 +398,6 @@ func (m *Manager) landed(s *traefik.State, cs []Change) bool {
 	return true
 }
 
-// contains reports whether the API's copy holds what the file says. The API
-// leaves out empty values. Entry points and middlewares are skipped on routers,
-// because an entry point's own defaults change them.
 func contains(have map[string]any, want map[string]any, router bool) bool {
 	for k, w := range want {
 		if router && (strings.EqualFold(k, "entryPoints") || strings.EqualFold(k, "middlewares")) {
@@ -454,8 +433,6 @@ func contains(have map[string]any, want map[string]any, router bool) bool {
 	return true
 }
 
-// loose compares two scalars, ignoring that JSON numbers are floats and that
-// 60s and 1m0s are the same time.
 func loose(a, b any) bool {
 	x, y := yamledit.Text(a), yamledit.Text(b)
 	if strings.EqualFold(x, y) {
@@ -495,8 +472,6 @@ func liveProblems(s *traefik.State, cs []Change, after Set) []Problem {
 	return out
 }
 
-// touchesSelf reports whether the changes reach the route that serves the
-// manager, which could lock everyone out.
 func touchesSelf(self *url.URL, before, after Set, live *traefik.State, drafts map[string]store.Draft) bool {
 	name := func(s Set) string {
 		if hits := traefik.Match(self, s.Candidates(live)); len(hits) > 0 {
@@ -506,7 +481,7 @@ func touchesSelf(self *url.URL, before, after Set, live *traefik.State, drafts m
 	}
 	a, b := name(before), name(after)
 	if a == "" {
-		return false // reached some other way, such as a published port
+		return false
 	}
 	if a != b {
 		return true
@@ -532,8 +507,6 @@ func touchesSelf(self *url.URL, before, after Set, live *traefik.State, drafts m
 	return false
 }
 
-// Candidates lists every web route that could answer a request: the ones in
-// the files, and the ones Traefik gets from elsewhere, such as Docker labels.
 func (s Set) Candidates(live *traefik.State) []traefik.Candidate {
 	var out []traefik.Candidate
 	tlsOn := map[string]bool{}
@@ -564,7 +537,6 @@ func (s Set) Candidates(live *traefik.State) []traefik.Candidate {
 	return out
 }
 
-// Confirm keeps a change that was waiting for confirmation.
 func (m *Manager) Confirm(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -577,7 +549,6 @@ func (m *Manager) Confirm(id string) error {
 	})
 }
 
-// Undo puts the files back as they were before the last apply.
 func (m *Manager) Undo(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -601,7 +572,6 @@ func (m *Manager) undo(id string) error {
 	return m.Store.Update(func(s *store.Data) error { s.Applied = nil; return nil })
 }
 
-// Resume picks up a confirmation that was running when the manager stopped.
 func (m *Manager) Resume() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -625,7 +595,6 @@ func (m *Manager) arm(a *store.Applied) {
 		}
 		if err := m.undo(a.ID); err != nil {
 			slog.Error("could not undo an unconfirmed change", "error", err)
-			// Stop asking for a confirmation that can no longer help.
 			_ = m.Store.Update(func(s *store.Data) error { s.Applied.Deadline = time.Time{}; return nil })
 			return
 		}
@@ -633,7 +602,6 @@ func (m *Manager) arm(a *store.Applied) {
 	})
 }
 
-// ReadyToRestart lists reasons why a restarted Traefik would lose its routes.
 func (m *Manager) ReadyToRestart(ctx context.Context) ([]Problem, error) {
 	files, err := Load(m.Dir)
 	if err != nil {
@@ -642,7 +610,6 @@ func (m *Manager) ReadyToRestart(ctx context.Context) ([]Problem, error) {
 	return files.FileProblems(minor(m.Live(ctx))), nil
 }
 
-// CertInfo describes an uploaded certificate.
 type CertInfo struct {
 	Domains   []string  `json:"domains"`
 	NotBefore time.Time `json:"notBefore"`
@@ -660,7 +627,6 @@ func info(c *x509.Certificate) CertInfo {
 	return CertInfo{d, c.NotBefore, c.NotAfter, c.Issuer.CommonName, hex.EncodeToString(sum[:])}
 }
 
-// CertInfo reads the certificate that a definition points to.
 func (m *Manager) CertInfo(v map[string]any) (CertInfo, error) {
 	s := str(v, "certFile")
 	b := []byte(s)
@@ -689,14 +655,11 @@ func (m *Manager) CertInfo(v map[string]any) (CertInfo, error) {
 	}
 }
 
-// local turns a path that Traefik sees into one that the manager sees.
 func (m *Manager) local(p string) (string, bool) {
 	rel, ok := strings.CutPrefix(path.Clean(p), path.Clean(m.TraefikDir)+"/")
 	return filepath.Join(m.Dir, filepath.FromSlash(rel)), ok
 }
 
-// Upload stores a certificate and saves a change that makes Traefik use it.
-// replace names an uploaded certificate that it takes over from, if any.
 func (m *Manager) Upload(ctx context.Context, by string, cert, key []byte, replace string) (string, CertInfo, error) {
 	pair, err := tls.X509KeyPair(cert, key)
 	if err != nil {
@@ -710,8 +673,6 @@ func (m *Manager) Upload(ctx context.Context, by string, cert, key []byte, repla
 	if time.Now().After(ci.NotAfter) {
 		return "", ci, refuse("This certificate expired on %s.", ci.NotAfter.Format("2 January 2006"))
 	}
-	// A new name for each upload makes Traefik notice the change, since it
-	// watches the YAML files and not the certificates.
 	name := "cert"
 	if len(ci.Domains) > 0 {
 		name = strings.Trim(regexp.MustCompile(`[^a-z0-9]+`).ReplaceAllString(strings.ReplaceAll(strings.ToLower(ci.Domains[0]), "*", "wildcard"), "-"), "-")
@@ -755,7 +716,6 @@ func (m *Manager) Upload(ctx context.Context, by string, cert, key []byte, repla
 	return id, ci, nil
 }
 
-// removeUnused deletes the files of an upload that was never applied.
 func (m *Manager) removeUnused(v map[string]any) {
 	files, draft, _, err := m.Sets()
 	if err != nil {

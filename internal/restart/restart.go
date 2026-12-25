@@ -1,9 +1,3 @@
-// Package restart restarts Traefik's container without giving the manager
-// control of Docker.
-//
-// Access to the Docker socket is control of the whole host. So a second, tiny
-// container holds the socket. It listens on a Unix socket shared with the
-// manager, and the only thing it can do is restart one named container.
 package restart
 
 import (
@@ -28,7 +22,6 @@ func dial(socket string, timeout time.Duration) *http.Client {
 	}}
 }
 
-// Handler serves POST /restart by restarting container through Docker.
 func Handler(docker, container string) http.Handler {
 	c := dial(docker, time.Minute)
 	mux := http.NewServeMux()
@@ -52,7 +45,6 @@ func Handler(docker, container string) http.Handler {
 	return mux
 }
 
-// Serve runs the helper until it fails.
 func Serve(listen, docker, container string) error {
 	if container == "" {
 		return errors.New("set TRAEFIK_CONTAINER to the name of Traefik's container")
@@ -64,8 +56,6 @@ func Serve(listen, docker, container string) error {
 	if err != nil {
 		return err
 	}
-	// The manager runs as another user. Only containers that mount this
-	// folder can reach the socket.
 	if err := os.Chmod(listen, 0o666); err != nil {
 		return err
 	}
@@ -73,7 +63,6 @@ func Serve(listen, docker, container string) error {
 	return (&http.Server{Handler: Handler(docker, container), ReadHeaderTimeout: 5 * time.Second}).Serve(l)
 }
 
-// Traefik asks the helper to restart Traefik.
 func Traefik(ctx context.Context, socket string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://restarter/restart", nil)
 	if err != nil {

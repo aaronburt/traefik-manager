@@ -15,7 +15,7 @@ type person struct {
 	Name       string     `json:"name"`
 	Email      string     `json:"email"`
 	Role       string     `json:"role"`
-	Ready      bool       `json:"ready"` // has set a password and TOTP
+	Ready      bool       `json:"ready"`
 	LastActive *time.Time `json:"lastActive"`
 }
 
@@ -57,7 +57,6 @@ func (s *Server) addPerson(w http.ResponseWriter, r *http.Request, _ store.Perso
 	}, func() { reply(w, http.StatusCreated, map[string]string{"id": id, "setupLink": link}) })
 }
 
-// edit changes the data unless f returns a reason not to.
 func (s *Server) edit(w http.ResponseWriter, f func(*store.Data) string, done func()) {
 	msg := ""
 	err := s.Store.Update(func(d *store.Data) error {
@@ -110,9 +109,6 @@ func (s *Server) changePerson(w http.ResponseWriter, r *http.Request, _ store.Pe
 	}, none(w))
 }
 
-// resetPerson makes a new setup link and signs the person out everywhere. The
-// old password and TOTP stop working when they use the link. Admins who reset
-// themselves keep the session they are in, because it shows them the link.
 func (s *Server) resetPerson(w http.ResponseWriter, r *http.Request, _ store.Person) {
 	link, mine := "", ""
 	if c, err := r.Cookie(s.cookieName()); err == nil {

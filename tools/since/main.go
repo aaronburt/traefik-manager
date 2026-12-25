@@ -1,4 +1,3 @@
-// Command since lists the settings that each Traefik 3.x release added.
 package main
 
 import (

@@ -1,5 +1,3 @@
-// Turns Traefik's own definitions into form fields and back.
-
 export const TYPES = {
   headers: ['Response headers', [['stsSeconds', 'Tell browsers to use HTTPS for (seconds)', 'num'], ['frameDeny', 'Block the site from being shown in a frame', 'bool'], ['contentTypeNosniff', 'Stop browsers guessing file types', 'bool']]],
   compress: ['Compression', []],
@@ -12,7 +10,6 @@ export const TYPES = {
 export const MATCH = { all: 'Any path', prefix: 'Starts with', exact: 'Exactly', regex: 'Regex' };
 export const STRATEGIES = { wrr: 'Taking turns', p2c: 'Picking the less busy of two servers', hrw: 'Keeping each visitor on one server', leasttime: 'Picking the fastest server' };
 
-/* Traefik ignores the case of setting names, so reading them has to as well. */
 export const get = (o, k) => {
   if (!o || typeof o !== 'object') return undefined;
   if (k in o) return o[k];
@@ -23,8 +20,6 @@ const without = (o, keys) => Object.fromEntries(Object.entries(o || {}).filter((
 export const bare = n => String(n ?? '').replace(/@file$/, '');
 const on = v => v === true || String(v).toLowerCase() === 'true';
 
-/* ---------- YAML text ---------- */
-/* Text that YAML would read as a number, a date, true and so on needs quotes. */
 const plainText = v => /^[A-Za-z_/][\w./-]*$/.test(v) && !/^(true|false|null|yes|no|on|off|y|n)$/i.test(v);
 const scalar = v => v === null || v === undefined ? 'null' : typeof v === 'string' && !plainText(v) ? JSON.stringify(v) : String(v);
 export const yaml = (v, pad = '') => {
@@ -42,7 +37,6 @@ export const yaml = (v, pad = '') => {
 };
 const indent = (t, pad) => t.replace(/\s+$/, '').split('\n').map(l => l && pad + l).join('\n') + '\n';
 
-/* ---------- routes ---------- */
 const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const addrRule = (a, p) => {
   if (p === 'tcp') return `HostSNI(\`${a.host}\`)`;
@@ -55,7 +49,6 @@ const ROUTE = ['rule', 'entryPoints', 'middlewares', 'service', 'priority', 'tls
 
 export const routeForm = it => {
   const v = it.definition, t = get(v, 'tls'), proto = it.kind.split('/')[0];
-  /* A name may be written as shop@file. Keep it that way unless it changes. */
   const names = [get(v, 'service'), get(t, 'options'), ...(get(v, 'middlewares') || [])].filter(n => n && bare(n) !== n);
   return {
     proto, name: it.name, isNew: false, err: {}, written: Object.fromEntries(names.map(n => [bare(n), n])),
@@ -83,7 +76,6 @@ export const routeDef = d => {
 };
 export const routeYaml = d => yaml({ [d.proto]: { routers: { [d.name || 'new-route']: routeDef(d) } } }) + (d.extra.trim() ? indent(d.extra, '      ') : '');
 
-/* ---------- services ---------- */
 const lbKeys = p => p === 'http' ? ['servers', 'strategy', 'healthCheck', 'sticky'] : ['servers'];
 const urlKey = p => p === 'http' ? 'url' : 'address';
 export const serviceForm = it => {
@@ -110,7 +102,6 @@ export const serversOf = it => {
   return l.map(s => String(get(s, 'url') ?? get(s, 'address') ?? ''));
 };
 
-/* ---------- middlewares ---------- */
 export const typeOf = v => { const k = Object.keys(v || {}); return k.length === 1 ? Object.keys(TYPES).find(t => t.toLowerCase() === k[0].toLowerCase()) : undefined; };
 const fieldsOf = t => [...TYPES[t][1].map(f => f[0]), ...(t === 'redirectScheme' ? ['scheme'] : [])];
 export const middlewareForm = it => {
@@ -128,15 +119,12 @@ export const middlewareDef = d => {
   return { [d.type]: v };
 };
 
-/* The form's settings as the YAML that code mode starts from. */
 export const middlewareCode = d => {
   const v = middlewareDef(d)[d.type], inner = (Object.keys(v).length ? yaml(v) : '') + (d.extra?.trim() ? d.extra.replace(/\s+$/, '') + '\n' : '');
   return inner ? `${d.type}:\n${indent(inner, '  ')}`.trimEnd() : `${d.type}: {}`;
 };
 
-/* ---------- what a definition says, in words, for reviewing a change ---------- */
 const yes = b => b ? 'On' : 'Off';
-/* Viewers get no settings of a middleware, only its type: full is false for them. */
 export const facts = (kind, v, addresses, resolver, full = true) => {
   if (!v) return {};
   const [proto, what] = kind.split('/'), it = { kind, name: '', definition: v, addresses }, rest = t => t.trim() ? { 'Other settings': t.trim().split('\n') } : {};
@@ -163,7 +151,6 @@ export const tlsName = v => ({ VersionTLS10: 'TLS 1.0', VersionTLS11: 'TLS 1.1',
 export const tlsForm = (name, v) => ({ id: name, min: get(v, 'minVersion') || 'VersionTLS12', sni: on(get(v, 'sniStrict')), extra: yaml(without(v, ['minVersion', 'sniStrict'])).trimEnd(), err: {} });
 export const tlsDef = d => ({ minVersion: d.min, ...(d.sni ? { sniStrict: true } : {}) });
 
-/* ---------- line comparison ---------- */
 export const diff = (x, y) => {
   const a = x ? x.trimEnd().split('\n') : [], b = y ? y.trimEnd().split('\n') : [], m = a.length, n = b.length;
   const t = Array.from({ length: m + 1 }, () => Array(n + 1).fill(0));

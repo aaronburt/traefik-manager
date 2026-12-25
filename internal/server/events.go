@@ -12,9 +12,6 @@ import (
 	"github.com/aaronburt/traefik-manager/internal/store"
 )
 
-// GET /api/events fills the page once and then sends only what changed, as
-// server-sent events. Traefik can't push, so the manager looks at it and the
-// files for each open page.
 const (
 	eventEvery = 2 * time.Second
 	maxStreams = 100
@@ -22,20 +19,19 @@ const (
 
 type stream struct {
 	person string
-	sync   chan int // a page asking to be brought up to date now
+	sync   chan int
 }
 
-// patch is what changed since the last message.
 type patch struct {
 	Sync  int                               `json:"sync,omitempty"`
 	Set   map[string]json.RawMessage        `json:"set,omitempty"`
-	Items map[string]map[string]*itemChange `json:"items,omitempty"` // by part, then kind
+	Items map[string]map[string]*itemChange `json:"items,omitempty"`
 }
 
 type itemChange struct {
 	Set    []json.RawMessage `json:"set,omitempty"`
 	Remove []string          `json:"remove,omitempty"`
-	All    []json.RawMessage `json:"all,omitempty"` // the whole list, when names repeat
+	All    []json.RawMessage `json:"all,omitempty"`
 }
 
 type entry struct {
@@ -43,7 +39,6 @@ type entry struct {
 	json json.RawMessage
 }
 
-// sent is what one page already has.
 type sent struct {
 	top   map[string]json.RawMessage
 	lists map[[2]string][]entry
@@ -83,8 +78,6 @@ func names(l []entry) (map[string]json.RawMessage, bool) {
 	return m, len(m) == len(l)
 }
 
-// diff lists what turns old into next. The second result is false when
-// nothing did.
 func diff(old, next sent) (patch, bool) {
 	p := patch{Set: map[string]json.RawMessage{}, Items: map[string]map[string]*itemChange{}}
 	for k, v := range next.top {
@@ -124,7 +117,6 @@ func diff(old, next sent) (patch, bool) {
 	return p, len(p.Set) > 0 || len(p.Items) > 0
 }
 
-// Stop ends every stream, so that the server can shut down.
 func (s *Server) Stop() {
 	s.stopping.Do(func() { close(s.done) })
 }
@@ -162,8 +154,6 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, p store.Person) 
 
 	var has *sent
 	look := func(sync int) bool {
-		// Looking again each time ends the stream with the session, and
-		// follows a change of role. It doesn't count as activity.
 		p, ok := s.person(r)
 		if !ok {
 			send(map[string]bool{"gone": true})
@@ -208,8 +198,6 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, p store.Person) 
 	}
 }
 
-// syncEvents brings one stream up to date at once, after its page changed
-// something.
 func (s *Server) syncEvents(w http.ResponseWriter, r *http.Request, p store.Person) {
 	var in struct{ N int }
 	if !read(w, r, &in) {
@@ -224,7 +212,7 @@ func (s *Server) syncEvents(w http.ResponseWriter, r *http.Request, p store.Pers
 	}
 	select {
 	case me.sync <- in.N:
-	default: // one is already waiting, and the page asks again if it has to
+	default:
 		problem(w, http.StatusTooManyRequests, "Too many requests at once.")
 		return
 	}

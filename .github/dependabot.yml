@@ -3,16 +3,12 @@ updates:
   - package-ecosystem: gomod
     directory: /
     schedule: {interval: weekly}
-    # New versions wait a week, in case one turns out to be broken or hijacked.
-    # Security updates don't wait.
     cooldown: {default-days: 7}
     groups:
       go: {patterns: ["*"]}
     ignore:
-      # A new Traefik minor needs the steps under "Working on it" in the README.
       - dependency-name: github.com/traefik/traefik/v3
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
-  # The Go image and the distroless base.
   - package-ecosystem: docker
     directory: /
     schedule: {interval: weekly}

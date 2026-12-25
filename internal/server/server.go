@@ -1,4 +1,3 @@
-// Package server is the manager's HTTP API.
 package server
 
 import (
@@ -24,24 +23,23 @@ import (
 	"github.com/aaronburt/traefik-manager/web"
 )
 
-// Server answers the API.
 type Server struct {
 	Config        *config.Manager
 	Store         *store.Store
-	PublicURL     *url.URL        // where people open the manager
-	Trusted       []netip.Prefix  // proxies whose X-Forwarded-For is believed
-	Plugins       []plugin.Plugin // named in the configuration, never added from the page
-	StaticFile    string          // Traefik's main config file, for resolver names
-	LogFile       string          // Traefik's log, for renewal errors
-	RestartSocket string          // the restart helper; empty when it isn't set up
+	PublicURL     *url.URL
+	Trusted       []netip.Prefix
+	Plugins       []plugin.Plugin
+	StaticFile    string
+	LogFile       string
+	RestartSocket string
 	Now           func() time.Time
 
 	limit *auth.Limiter
 	mu    sync.Mutex
-	first string           // digest of the first admin's setup token
-	halfs map[string]*half // sign-ins waiting for a code
+	first string
+	halfs map[string]*half
 	sso   map[string]ssoState
-	totp  map[string]string // new TOTP secrets, by setup token digest
+	totp  map[string]string
 	again restartState
 
 	streams  map[string]*stream
@@ -55,7 +53,6 @@ type half struct {
 	until  time.Time
 }
 
-// problem is the error shape of the API.
 func problem(w http.ResponseWriter, code int, f string, a ...any) {
 	reply(w, code, map[string]string{"error": fmt.Sprintf(f, a...)})
 }
@@ -98,7 +95,6 @@ type handler func(w http.ResponseWriter, r *http.Request, p store.Person)
 
 var rank = map[string]int{store.Viewer: 1, store.Admin: 2}
 
-// Handler builds the routes.
 func (s *Server) Handler() http.Handler {
 	s.limit = auth.NewLimiter()
 	s.halfs, s.sso, s.totp = map[string]*half{}, map[string]ssoState{}, map[string]string{}
@@ -189,8 +185,6 @@ func (s *Server) Handler() http.Handler {
 	}))
 }
 
-// ip is the visitor's address. X-Forwarded-For counts only when it comes from
-// a trusted proxy, since anyone can send that header.
 func (s *Server) ip(r *http.Request) string {
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
 	trusted := func(h string) bool {
@@ -219,13 +213,12 @@ func (s *Server) cookie(name, value string, age int, same http.SameSite) *http.C
 	return &http.Cookie{Name: name, Value: value, Path: "/", MaxAge: age, HttpOnly: true, Secure: s.PublicURL.Scheme == "https", SameSite: same}
 }
 
-const longest = 24 * time.Hour // a session ends after this, however busy
+const longest = 24 * time.Hour
 
 func expired(d *store.Data, x store.Session, now time.Time) bool {
 	return now.Sub(x.Seen) > time.Duration(d.IdleMinutes)*time.Minute || now.Sub(x.Created) > longest
 }
 
-// person finds who is signed in, and keeps the session alive.
 func (s *Server) person(r *http.Request) (store.Person, bool) {
 	c, err := r.Cookie(s.cookieName())
 	if err != nil {
@@ -240,7 +233,6 @@ func (s *Server) person(r *http.Request) (store.Person, bool) {
 	if i < 0 {
 		return store.Person{}, false
 	}
-	// Pages poll in the background. Those requests say so, and don't count as activity.
 	if now.Sub(x.Seen) > 30*time.Second && r.Header.Get("X-Background") == "" {
 		_ = s.Store.Update(func(d *store.Data) error {
 			if x, ok := d.Sessions[key]; ok {
@@ -258,7 +250,6 @@ func (s *Server) person(r *http.Request) (store.Person, bool) {
 	return d.People[i], true
 }
 
-// start signs a person in.
 func (s *Server) start(w http.ResponseWriter, id string) error {
 	t, now := auth.Token(), s.Now().UTC()
 	err := s.Store.Update(func(d *store.Data) error {
@@ -281,8 +272,6 @@ func (s *Server) start(w http.ResponseWriter, id string) error {
 	return err
 }
 
-// detached lets work finish after the browser goes away, which happens when a
-// change cuts the connection that asked for it.
 func detached(r *http.Request, d time.Duration) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(r.Context()), d)
 }

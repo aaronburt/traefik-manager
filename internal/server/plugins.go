@@ -17,7 +17,6 @@ import (
 	"github.com/aaronburt/traefik-manager/internal/store"
 )
 
-// A sign-in that has gone to the provider and not come back.
 type ssoState struct {
 	plugin string
 	data   map[string]string
@@ -45,7 +44,6 @@ type pluginInfo struct {
 	On        bool   `json:"on"`
 }
 
-// describe asks a plugin what it is. An unreachable one keeps its ID as a name.
 func (s *Server) describe(ctx context.Context, p plugin.Plugin) (pluginInfo, *plugin.Manifest) {
 	out := pluginInfo{ID: p.ID, Name: p.ID, On: s.Store.Get().Plugins[p.ID].On}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -71,7 +69,7 @@ func (s *Server) listPlugins(w http.ResponseWriter, r *http.Request, _ store.Per
 
 type pluginField struct {
 	plugin.Field
-	Value string `json:"value"` // empty for a secret, which is never sent back
+	Value string `json:"value"`
 	Saved bool   `json:"saved"`
 }
 
@@ -116,7 +114,7 @@ func (s *Server) setPlugin(w http.ResponseWriter, r *http.Request, _ store.Perso
 	case m == nil && in.On:
 		problem(w, http.StatusUnprocessableEntity, "The plugin is not reachable.")
 		return
-	case m == nil: // turning it off has to work, and leaves the settings alone
+	case m == nil:
 		next.Button, next.Settings = old.Button, old.Settings
 	default:
 		next.Button, next.Settings = m.Button, map[string]string{}
@@ -128,7 +126,6 @@ func (s *Server) setPlugin(w http.ResponseWriter, r *http.Request, _ store.Perso
 			}
 		}
 		for _, f := range m.Fields {
-			// A saved secret is never sent to an address it was not made for.
 			if f.Kind == "secret" && next.Settings[f.Key] == "" && sameAddresses {
 				next.Settings[f.Key] = old.Settings[f.Key]
 			}
@@ -172,7 +169,6 @@ func (s *Server) ssoFailed(w http.ResponseWriter, r *http.Request, why string, e
 	http.Redirect(w, r, "/#sign-in-failed-"+why, http.StatusFound)
 }
 
-// turnedOn finds a plugin that may sign people in, with its settings.
 func (s *Server) turnedOn(id string) (plugin.Plugin, map[string]string, bool) {
 	p, ok := s.plugin(id)
 	c := s.Store.Get().Plugins[id]
@@ -243,7 +239,6 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		s.ssoFailed(w, r, plugin.FailedProvider, nil)
 		return
 	}
-	// Single sign-on only opens accounts that an admin has added.
 	people := s.Store.Get().People
 	i := slices.IndexFunc(people, func(p store.Person) bool { return strings.EqualFold(p.Email, out.Email) })
 	if i < 0 {

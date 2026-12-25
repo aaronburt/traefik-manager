@@ -1,4 +1,3 @@
-// Command traefik-manager is the server behind the Traefik v3 control panel.
 package main
 
 import (
@@ -35,7 +34,7 @@ func env(key, def string) string {
 }
 
 func main() {
-	zerolog.SetGlobalLevel(zerolog.Disabled) // Traefik's packages log through this
+	zerolog.SetGlobalLevel(zerolog.Disabled)
 	var err error
 	switch cmd := strings.Join(os.Args[1:min(len(os.Args), 2)], ""); cmd {
 	case "":
@@ -140,8 +139,6 @@ func redactedURL(s string) string {
 	return u.Redacted()
 }
 
-// resetAccess prints a new setup link for someone who is locked out. The
-// server has to be stopped, because it holds the data file.
 func resetAccess() error {
 	if len(os.Args) != 3 {
 		return errors.New("usage: traefik-manager reset-access EMAIL")

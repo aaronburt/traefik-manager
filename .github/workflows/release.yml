@@ -1,8 +1,5 @@
 name: Release
 
-# Merging a new section into CHANGELOG.md releases it: the section on top names
-# the version. Nothing happens if that version is already released. To try a
-# failed release again, use Actions, Release, Run workflow.
 on:
   push:
     branches: [main]
@@ -61,7 +58,6 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      # Tags: 0.1.0, 0.1 and latest. A version such as 0.2.0-rc.1 gets only its own.
       - id: manager
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         env:
@@ -113,7 +109,6 @@ jobs:
           sbom: true
           push: true
 
-      # Last, so that a release never points at images that aren't there.
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}

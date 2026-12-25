@@ -1,4 +1,3 @@
-// Command oauth-plugin is the single sign-on plugin for Traefik Manager.
 package main
 
 import (
