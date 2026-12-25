@@ -1,6 +1,6 @@
 // Talks to the server, keeps unsaved edits, and reacts to what people do.
 import { TYPES, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, tlsDef, lines, showAddr } from './model.js';
-import { S, V, NAV, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, routeRows, routeFlow, tryUrl, tryResult, routeKey, epsOf, svcKey, hasMw, redirects, asRoute, asYaml, tlsRules, gutter, canEdit, isAdmin } from './views.js';
+import { S, V, NAV, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, routeRows, routeFlow, tryUrl, tryResult, routeKey, epsOf, svcKey, hasMw, redirects, asRoute, asYaml, tlsRules, gutter, canEdit, isAdmin } from './views.js';
 
 const $ = s => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -45,7 +45,7 @@ const poll = wait => {
 /* Fresh data arrived while someone may be typing: leave forms alone. */
 const update = () => {
   frame();
-  if (screenOf(S.view) || ['access', 'restart', 'preferences'].includes(S.view)) return;
+  if (screenOf(S.view) || pluginId(S.view) || ['access', 'plugins', 'restart', 'preferences'].includes(S.view)) return;
   const a = document.activeElement, inside = $('#main')?.contains(a) && a !== $('#main');
   const same = !inside ? '' : a.id ? '#' + CSS.escape(a.id) : a.getAttribute('href') ? `#main a[href="${CSS.escape(a.getAttribute('href'))}"]` : a.dataset.a ? `#main [data-a="${a.dataset.a}"]${a.dataset.id ? `[data-id="${CSS.escape(a.dataset.id)}"]` : ''}` : '#main h1';
   if (S.view === 'routes') { $('#rows').innerHTML = routeRows(); if (inside && !document.contains(a)) $(same)?.focus({ preventScroll: true }); return; }
@@ -112,8 +112,9 @@ const render = focus => {
   if (S.gate) { $('#root').innerHTML = gate(); document.title = 'Sign in | Traefik Manager'; $(focus || 'h1')?.focus(); return; }
   if (!$('#app')) { $('#root').innerHTML = shell(); noteHtml = ''; }
   const sc = screenOf(S.view);
-  $('#main').innerHTML = sc ? screen(sc) : V[S.view]();
-  const list = sc ? sc.list : S.view, sec = ['access', 'restart'].includes(list) ? 'preferences' : list;
+  const plug = pluginId(S.view);
+  $('#main').innerHTML = sc ? screen(sc) : plug ? pluginPage(plug) : V[S.view]();
+  const list = sc ? sc.list : plug ? 'plugins' : S.view, sec = ['access', 'plugins', 'restart'].includes(list) ? 'preferences' : list;
   document.querySelectorAll('[data-nav]').forEach(a => a.dataset.nav === sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   document.querySelectorAll('[data-w]').forEach(x => { x.style.width = x.dataset.w + '%'; });
   frame();
@@ -154,12 +155,12 @@ const nav = first => {
   if (h === 'main') return;
   if (h.startsWith('setup-')) return startSetup(h.slice(6));
   if (S.gate) return;
-  if (!V[h] && !screenOf(h)) h = 'overview';
+  if (!V[h] && !screenOf(h) && !pluginId(h)) h = 'overview';
   const old = S.view;
   if (h === 'changes' && old !== 'changes') S.from = screenOf(old)?.list || old || 'overview';
   if (old && old !== h) {
     S.applyError = null; S.sure = '';
-    if (old === 'access') S.sso = null;
+    if (pluginId(old)) S.plugin = S.pform = null;
     if (old === 'access' && h !== 'access') S.link = null;
     if (old === 'restart' && S.restart?.state !== 'restarting') S.restart = null;
     if (S.forms[old]) {
@@ -171,6 +172,8 @@ const nav = first => {
   S.view = h; menu(false);
   if (first) render(); else { render('#main h1'); scrollTo(0, 0); }
   if (h === 'access' && isAdmin()) loadPeople();
+  if (h === 'plugins' && isAdmin()) loadPlugins();
+  if (pluginId(h) && isAdmin()) loadPlugin(pluginId(h));
   if (h === 'restart' && isAdmin() && S.D.canRestart) watchRestart();
 };
 const loadPeople = async focus => {
@@ -178,14 +181,23 @@ const loadPeople = async focus => {
   catch (x) { if (S.D) toast(x.message); }
 };
 
+const loadPlugins = async () => {
+  try { S.plugins = await api('GET', '/api/plugins'); if (S.view === 'plugins') render('#main h1'); }
+  catch (x) { if (S.D) toast(x.message); }
+};
+const loadPlugin = async id => {
+  try { S.plugin = await api('GET', '/api/plugins/' + enc(id)); S.pform = null; if (pluginId(S.view) === id) render('#main h1'); }
+  catch (x) { if (S.D) { toast(x.message); go('plugins'); } }
+};
+
 /* ---------- signing in ---------- */
 const toGate = async (g = {}) => {
   clearTimeout(timer);
-  Object.assign(S, { D: null, view: '', forms: {}, people: null, settings: null, sso: null, link: null, restart: null, gate: { step: 'password', ...g } });
+  Object.assign(S, { D: null, view: '', forms: {}, people: null, settings: null, plugins: null, plugin: null, pform: null, link: null, restart: null, gate: { step: 'password', ...g } });
   seen = ''; offline = false; noteHtml = ''; $('#toasts').innerHTML = ''; if ($('#pal').open) $('#pal').close();
   const mine = S.gate;
   render();
-  try { const o = await api('GET', '/api/sign-in'); if (S.gate !== mine) return; Object.assign(mine, o); if ((o.sso || o.needsFirstAdmin) && mine.step === 'password' && !$('#user')?.value) render(); }
+  try { const o = await api('GET', '/api/sign-in'); if (S.gate !== mine) return; Object.assign(mine, o); if ((o.plugins.length || o.needsFirstAdmin) && mine.step === 'password' && !$('#user')?.value) render(); }
   catch (x) { if (S.gate === mine) $('#gerr') && ($('#gerr').innerHTML = gerr(x.message)); }
 };
 const startSetup = async token => {
@@ -398,17 +410,18 @@ const SUBMIT = {
     if ([...password].length < 12) return gateErr('#np')({ message: 'Use a password of at least 12 characters.' });
     if (!badCode()) run(b, async () => { await api('POST', '/api/setup/finish', { token: S.gate.token, name: $('#sname')?.value, email: $('#semail')?.value, password, code: code() }); await enter(); }, gateErr('#code'));
   },
-  ssof: b => {
-    const o = S.sso, bad = o.on && (!/^https?:\/\/[^\s/]+/.test(o.issuer.trim()) ? '#oiss' : !o.clientId.trim() ? '#ocid' : '');
-    if (bad) { $('#serr').innerHTML = gerr('Enter the provider address and the client ID.'); $(bad).focus(); return; }
-    run(b, async () => { await api('PUT', '/api/settings/sso', { on: o.on, issuer: o.issuer.trim(), clientId: o.clientId.trim(), secret: o.secret }); S.sso = null; toast('Single sign-on saved.'); await loadPeople('#ssoh'); }, x => { $('#serr').innerHTML = gerr(x.message); $('#oiss').focus(); });
+  plugf: b => {
+    const id = S.plugin.plugin.id, o = S.pform, missing = o.on && S.plugin.fields.find(f => f.required && !o.settings[f.key].trim());
+    const err = (m, at) => { $('#perr').innerHTML = gerr(m); $(at)?.focus(); };
+    if (missing) return err('Fill in every field that is needed.', '#pf-' + missing.key);
+    run(b, async () => { await api('PUT', '/api/plugins/' + enc(id), o); S.plugins = null; toast('Plugin saved.'); go('plugins'); }, x => err(x.message, '#pon'));
   },
 };
 
 /* ---------- search (combobox pattern) ---------- */
 let pi = 0, pl = [];
 const palList = q => {
-  const l = [...NAV.map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ...(isAdmin() ? [['People and sign-in', 'Server setting', 'access'], ['Restart Traefik', 'Server setting', 'restart']] : []),
+  const l = [...NAV.map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ...(isAdmin() ? [['People and sign-in', 'Page', 'access'], ['Plugins', 'Page', 'plugins'], ['Restart Traefik', 'Page', 'restart']] : []),
     ...all('routers').map(r => [r.name + ' ' + (r.addresses?.[0]?.host || ''), 'Route', id('route', r)]), ...all('services').map(r => [r.name, 'Service', id('service', r)]), ...all('middlewares').map(r => [r.name, 'Middleware', id('middleware', r)]), ...(canEdit() ? [['Add route', 'Action', 'new-route']] : [])];
   pl = l.filter(x => x.join(' ').toLowerCase().includes(q.toLowerCase())).slice(0, 8); pi = 0; palDraw();
 };
@@ -459,7 +472,7 @@ document.addEventListener('input', ev => {
   if (t.id === 'pq') return palList(t.value);
   if (t.id === 'q') { S.f.q = t.value; $('#rows').innerHTML = routeRows(); return; }
   if (t.id === 'try') { const d = form(); if (d) d.tryv = t.value; return testAddress(); }
-  if (t.closest('#ssof')) { const o = S.sso; if (t.id === 'oon') o.on = t.checked; else o[{ oiss: 'issuer', ocid: 'clientId', osec: 'secret' }[t.id]] = t.value; return; }
+  if (t.closest('#plugf')) { if (t.id === 'pon') S.pform.on = t.checked; else S.pform.settings[t.dataset.pf] = t.value; return; }
   const d = form();
   if (!f || !d || !t.closest('#form')) return;
   if (t.closest('.code')) t.previousElementSibling.textContent = gutter(t.value);

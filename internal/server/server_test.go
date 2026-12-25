@@ -22,6 +22,8 @@ import (
 
 	"github.com/aaronburt/traefik-manager/internal/auth"
 	"github.com/aaronburt/traefik-manager/internal/config"
+	"github.com/aaronburt/traefik-manager/internal/oauthplugin"
+	"github.com/aaronburt/traefik-manager/internal/plugin"
 	"github.com/aaronburt/traefik-manager/internal/store"
 	"github.com/aaronburt/traefik-manager/internal/traefik"
 )
@@ -117,6 +119,9 @@ func TestVisitorAddress(t *testing.T) {
 
 func TestSingleSignOn(t *testing.T) {
 	s, h, c := setup(t)
+	plug := httptest.NewServer(oauthplugin.Handler(time.Now))
+	defer plug.Close()
+	s.Plugins = []plugin.Plugin{{ID: "oauth", URL: plug.URL}}
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	email, verified, nonce := "", true, ""
 	idp := &oidctest.Server{Algorithms: []string{"ES256"}, PublicKeys: []oidctest.PublicKey{{PublicKey: key.Public(), KeyID: "k", Algorithm: "ES256"}}}
@@ -143,7 +148,7 @@ func TestSingleSignOn(t *testing.T) {
 
 	try := func() (int, string) {
 		c.Jar, _ = cookiejar.New(nil)
-		res, err := c.Get(h.URL + "/auth/start")
+		res, err := c.Get(h.URL + "/auth/start/oauth")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -157,7 +162,7 @@ func TestSingleSignOn(t *testing.T) {
 		t.Fatal("worked while switched off")
 	}
 	_ = s.Store.Update(func(d *store.Data) error {
-		d.SSO = store.SSO{On: true, Issuer: p.URL, ClientID: "panel", Secret: "x"}
+		d.Plugins = map[string]store.Plugin{"oauth": {On: true, Settings: map[string]string{"issuer": p.URL, "clientId": "panel", "clientSecret": "x"}}}
 		return nil
 	})
 	if code, why := try(); code != 200 {
@@ -172,9 +177,67 @@ func TestSingleSignOn(t *testing.T) {
 		t.Fatal("stranger:", code, why)
 	}
 	c.Jar, _ = cookiejar.New(nil)
-	res, err := c.Get(h.URL + "/auth/callback?code=c&state=made-up")
+	res, err := c.Get(h.URL + "/auth/callback/oauth?code=c&state=made-up")
 	if err != nil || res.Request.URL.Fragment != "sign-in-failed-expired" {
 		t.Fatal(err, res.Request.URL)
+	}
+}
+
+func TestPluginSettings(t *testing.T) {
+	s, h, c := setup(t)
+	plug := httptest.NewServer(oauthplugin.Handler(time.Now))
+	defer plug.Close()
+	s.Plugins = []plugin.Plugin{{ID: "oauth", URL: plug.URL}}
+	w := httptest.NewRecorder()
+	if err := s.start(w, "1"); err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(h.URL)
+	c.Jar.SetCookies(u, w.Result().Cookies())
+	call := func(method, path, body string) (int, string) {
+		req, _ := http.NewRequest(method, h.URL+path, strings.NewReader(body))
+		res, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b)
+	}
+	saved := func() store.Plugin { return s.Store.Get().Plugins["oauth"] }
+	put := func(body string) (int, string) { return call("PUT", "/api/plugins/oauth", body) }
+
+	if code, b := call("GET", "/api/plugins", ""); code != 200 || !strings.Contains(b, `"name":"OAuth sign-in"`) || !strings.Contains(b, `"reachable":true,"on":false`) {
+		t.Fatal(code, b)
+	}
+	if code, b := put(`{"on":false,"settings":{"issuer":"https://a.example","clientId":"id","clientSecret":"hush"}}`); code != 204 {
+		t.Fatal(code, b)
+	}
+	if code, b := call("GET", "/api/plugins/oauth", ""); code != 200 || strings.Contains(b, "hush") || !strings.Contains(b, "/auth/callback/oauth") {
+		t.Fatal("the secret was sent back:", code, b)
+	}
+	put(`{"on":false,"settings":{"issuer":"https://a.example","clientId":"other","clientSecret":""}}`)
+	if saved().Settings["clientSecret"] != "hush" {
+		t.Error("an empty secret did not keep the saved one")
+	}
+	put(`{"on":false,"settings":{"issuer":"https://b.example","clientId":"other","clientSecret":""}}`)
+	if saved().Settings["clientSecret"] != "" {
+		t.Error("the secret went to another provider")
+	}
+	if code, b := put(`{"on":true,"settings":{"issuer":"http://a.example","clientId":"id"}}`); code != 422 || !strings.Contains(b, "https://") || saved().On {
+		t.Error("turned on over http:", code, b)
+	}
+
+	_ = s.Store.Update(func(d *store.Data) error {
+		d.Plugins["oauth"] = store.Plugin{On: true, Settings: map[string]string{"issuer": "https://a.example"}}
+		return nil
+	})
+	plug.Close()
+	if code, b := call("GET", "/api/plugins", ""); code != 200 || !strings.Contains(b, `"reachable":false,"on":true`) {
+		t.Error(code, b)
+	}
+	if code, b := put(`{"on":false}`); code != 204 || saved().On || saved().Settings["issuer"] != "https://a.example" {
+		t.Error("turning off an unreachable plugin:", code, b, saved())
 	}
 }
 

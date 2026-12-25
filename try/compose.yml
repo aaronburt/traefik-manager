@@ -39,16 +39,32 @@ services:
       TRAEFIK_LOG_FILE: /traefik/logs/traefik.log
       RESTARTER_SOCKET: /run/restarter/restarter.sock
       TRUSTED_PROXIES: 172.30.81.0/24
+      PLUGINS: oauth=http://oauth:9100
     volumes:
       - dynamic:/dynamic
       - ./traefik.yml:/traefik/traefik.yml:ro
       - logs:/traefik/logs:ro
       - data:/data
       - restarter:/run/restarter:ro
-    networks: [control]
+    networks: [control, plugins]
     depends_on: [traefik]
     healthcheck: # as in the image, but quick to notice the start
       test: [CMD, /traefik-manager, healthcheck]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+
+  # The single sign-on plugin. It is off until turned on under Settings.
+  oauth:
+    build: {context: .., target: oauth}
+    image: traefik-manager-oauth
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [plugins]
+    healthcheck: # as in the image, but quick to notice the start
+      test: [CMD, /oauth-plugin, healthcheck]
       interval: 30s
       timeout: 5s
       start_period: 20s
@@ -86,6 +102,7 @@ volumes:
 
 networks:
   sites:
+  plugins:
   # Traefik's API answers on this network only.
   control:
     ipam: {config: [{subnet: 172.30.81.0/24, ip_range: 172.30.81.128/25}]}

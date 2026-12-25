@@ -3,9 +3,7 @@ package server
 import (
 	"errors"
 	"net/http"
-	"net/url"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/aaronburt/traefik-manager/internal/auth"
@@ -133,11 +131,7 @@ func (s *Server) settings(w http.ResponseWriter, _ *http.Request, _ store.Person
 	d := s.Store.Get()
 	reply(w, 200, map[string]any{
 		"idleMinutes": d.IdleMinutes,
-		"sso": map[string]any{
-			"on": d.SSO.On, "issuer": d.SSO.Issuer, "clientId": d.SSO.ClientID, "hasSecret": d.SSO.Secret != "",
-			"redirect": s.callback(),
-		},
-		"canRestart": s.RestartSocket != "",
+		"canRestart":  s.RestartSocket != "",
 	})
 }
 
@@ -153,32 +147,4 @@ func (s *Server) setIdle(w http.ResponseWriter, r *http.Request, _ store.Person)
 		d.IdleMinutes = in.Minutes
 		return ""
 	}, none(w))
-}
-
-func (s *Server) setSSO(w http.ResponseWriter, r *http.Request, _ store.Person) {
-	var in struct {
-		On                       bool
-		Issuer, ClientID, Secret string
-	}
-	if !read(w, r, &in) {
-		return
-	}
-	in.Issuer, in.ClientID = strings.TrimSpace(in.Issuer), strings.TrimSpace(in.ClientID)
-	old := s.Store.Get().SSO
-	if in.Secret == "" && in.Issuer == old.Issuer {
-		in.Secret = old.Secret // never sent to a provider it was not made for
-	}
-	next := store.SSO{On: in.On, Issuer: in.Issuer, ClientID: in.ClientID, Secret: in.Secret}
-	if in.On {
-		u, err := url.Parse(in.Issuer)
-		if err != nil || u.Scheme != "https" || u.Host == "" || in.ClientID == "" {
-			problem(w, http.StatusUnprocessableEntity, "Enter the provider address, starting with https://, and the client ID.")
-			return
-		}
-		if _, _, err := s.provider(r.Context(), next); err != nil {
-			problem(w, http.StatusUnprocessableEntity, "The provider did not answer as expected: %s", err)
-			return
-		}
-	}
-	s.edit(w, func(d *store.Data) string { d.SSO = next; return "" }, none(w))
 }

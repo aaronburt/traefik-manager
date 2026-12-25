@@ -40,12 +40,11 @@ type Session struct {
 	Seen    time.Time `json:"seen"`
 }
 
-// SSO is the single sign-on setup. It is off until an admin turns it on.
-type SSO struct {
-	On       bool   `json:"on"`
-	Issuer   string `json:"issuer"`
-	ClientID string `json:"clientId"`
-	Secret   string `json:"secret,omitempty"`
+// Plugin is what an admin chose for one plugin. Plugins are off until turned on.
+type Plugin struct {
+	On       bool              `json:"on"`
+	Button   string            `json:"button,omitempty"` // kept, so the sign-in page needs no call to the plugin
+	Settings map[string]string `json:"settings,omitempty"`
 }
 
 // Draft is one change waiting to be applied. A nil Value deletes the entry.
@@ -77,7 +76,7 @@ type Data struct {
 	People      []Person           `json:"people"`
 	Sessions    map[string]Session `json:"sessions"`
 	IdleMinutes int                `json:"idleMinutes"`
-	SSO         SSO                `json:"sso"`
+	Plugins     map[string]Plugin  `json:"plugins,omitempty"`
 	Drafts      map[string]Draft   `json:"drafts"`
 	Applied     *Applied           `json:"applied,omitempty"`
 }

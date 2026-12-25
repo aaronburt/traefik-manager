@@ -18,5 +18,7 @@ jobs:
           persist-credentials: false
       - name: Test
         run: docker build --target test .
-      - name: Build the image
-        run: docker build .
+      - name: Build the images
+        run: |
+          docker build .
+          docker build --target oauth .

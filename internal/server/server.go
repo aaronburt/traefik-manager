@@ -19,6 +19,7 @@ import (
 
 	"github.com/aaronburt/traefik-manager/internal/auth"
 	"github.com/aaronburt/traefik-manager/internal/config"
+	"github.com/aaronburt/traefik-manager/internal/plugin"
 	"github.com/aaronburt/traefik-manager/internal/store"
 	"github.com/aaronburt/traefik-manager/web"
 )
@@ -27,11 +28,12 @@ import (
 type Server struct {
 	Config        *config.Manager
 	Store         *store.Store
-	PublicURL     *url.URL       // where people open the manager
-	Trusted       []netip.Prefix // proxies whose X-Forwarded-For is believed
-	StaticFile    string         // Traefik's main config file, for resolver names
-	LogFile       string         // Traefik's log, for renewal errors
-	RestartSocket string         // the restart helper; empty when it isn't set up
+	PublicURL     *url.URL        // where people open the manager
+	Trusted       []netip.Prefix  // proxies whose X-Forwarded-For is believed
+	Plugins       []plugin.Plugin // named in the configuration, never added from the page
+	StaticFile    string          // Traefik's main config file, for resolver names
+	LogFile       string          // Traefik's log, for renewal errors
+	RestartSocket string          // the restart helper; empty when it isn't set up
 	Now           func() time.Time
 
 	limit *auth.Limiter
@@ -123,8 +125,8 @@ func (s *Server) Handler() http.Handler {
 	open("POST /api/sign-out", s.signOut)
 	open("POST /api/setup/start", s.setupStart)
 	open("POST /api/setup/finish", s.setupFinish)
-	open("GET /auth/start", s.ssoStart)
-	open("GET /auth/callback", s.ssoCallback)
+	open("GET /auth/start/{id}", s.ssoStart)
+	open("GET /auth/callback/{id}", s.ssoCallback)
 
 	as(store.Viewer, "GET /api/me", s.me)
 	as(store.Viewer, "GET /api/state", s.state)
@@ -153,7 +155,9 @@ func (s *Server) Handler() http.Handler {
 	as(store.Admin, "DELETE /api/people/{id}", s.removePerson)
 	as(store.Admin, "GET /api/settings", s.settings)
 	as(store.Admin, "PUT /api/settings/idle", s.setIdle)
-	as(store.Admin, "PUT /api/settings/sso", s.setSSO)
+	as(store.Admin, "GET /api/plugins", s.listPlugins)
+	as(store.Admin, "GET /api/plugins/{id}", s.getPlugin)
+	as(store.Admin, "PUT /api/plugins/{id}", s.setPlugin)
 	as(store.Admin, "POST /api/restart", s.restart)
 	as(store.Admin, "GET /api/restart", s.restartStatus)
 

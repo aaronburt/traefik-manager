@@ -24,8 +24,6 @@ import (
 	"github.com/aaronburt/traefik-manager/internal/yamledit"
 )
 
-func logSSO(why string, err error) { slog.Warn("single sign-on failed", "why", why, "error", err) }
-
 const hidden = "(hidden)"
 
 // redact hides credentials from people who can't edit.

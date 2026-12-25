@@ -4,7 +4,7 @@ import { TYPES, MATCH, STRATEGIES, get, bare, yaml, rule, showAddr, routeForm, r
 /* D is the server's latest answer to /api/state. The rest is what this page keeps. */
 export const S = {
   D: null, view: '', from: '', forms: {}, f: { q: '', st: '', src: '', sort: 'name', dir: 1 },
-  gate: null, people: null, settings: null, link: null, restart: null, sure: '',
+  gate: null, people: null, settings: null, plugins: null, plugin: null, link: null, restart: null, sure: '',
   prefs: { zoom: '90', contrast: '', motion: '' },
 };
 
@@ -53,7 +53,7 @@ const input = (i, f, v, err, more = '') => `<input id="${i}" data-f="${f}" value
 const check = (i, f, v, label) => `<label class="chk"><input type="checkbox" id="${i}" data-f="${f}"${v ? ' checked' : ''}><b>${label}</b></label>`;
 const table = (caption, cols, rows) => `<table role="table"><caption class="vh">${caption}</caption><thead role="rowgroup"><tr role="row">${cols.map(c => `<th role="columnheader" scope="col"${c.sort ? ` aria-sort="${c.sort}"` : ''}>${c.h || c}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.map(r => `<tr role="row">${r.map((c, i) => i ? `<td role="cell"${i === r.length - 1 && cols[i].act ? ' class="act"' : ` data-l="${e(cols[i].l || cols[i])}"`}>${c}</td>` : `<th role="rowheader" scope="row">${c}</th>`).join('')}</tr>`).join('')}</tbody></table>`;
 const act = { act: 1, h: '<span class="vh">Actions</span>' };
-const PAGE = { overview: 'Overview', routes: 'Routes', services: 'Services', middlewares: 'Middlewares', certificates: 'Certificates', preferences: 'Settings', access: 'People and sign-in', restart: 'Restart Traefik' };
+const PAGE = { overview: 'Overview', routes: 'Routes', services: 'Services', middlewares: 'Middlewares', certificates: 'Certificates', preferences: 'Settings', access: 'People and sign-in', plugins: 'Plugins', restart: 'Restart Traefik' };
 const crumbs = (trail, here) => `<nav class="crumbs" aria-label="Breadcrumb"><ol>${trail.map(h => `<li><a href="#${h}">${PAGE[h]}</a>${ic('chev')}</li>`).join('')}<li aria-current="page">${e(here)}</li></ol></nav>`;
 const head = (t, p, b = '') => `<div class="head"><div><h1 tabindex="-1">${e(t)}</h1>${p ? `<p class="soft">${e(p)}</p>` : ''}</div>${b ? `<div class="row acts">${b}</div>` : ''}</div>`;
 const add = (h, t) => canEdit() ? `<a class="btn go" href="#${h}">${ic('plus')}${t}</a>` : '';
@@ -299,14 +299,14 @@ export const screen = c => {
   if (d.readOnly) { delete S.forms[S.view]; const r = c.kind === 'routers' && protoOf(d.it) === 'http' ? side(asRoute(d.it)) : ''; return crumbs(trail, bare(d.it.name)) + head(bare(d.it.name)) + readOnly(d.it, r); }
   const t = c.title(d), own = d.id && c.kind === 'routers' && d.id === S.D.overview.self && d.proto === 'http';
   const h = crumbs(trail, t) + head(d.id && d.id === t ? 'Edit ' + bare(t) : t) + (own ? noteBox('warn', '<p><b>This route serves this page.</b> If you lose access, the change is undone after 60 seconds.</p>') : '') + errors(d) + c.body(d);
-  return c.list === 'access' ? inSettings('access', h) : h;
+  return h;
 };
 /* A read-only route as a form, with names that still point at the right entries from a file. */
 export const asRoute = it => { const d = routeForm(it); return { ...d, svc: svcOf(it), mw: mwOf(it), id: it.name }; };
 
 /* ---------- settings ---------- */
-const inSettings = (cur, body) => `<div class="set"><nav class="sub" aria-label="Settings">${[['Your settings', [['preferences', 'Display', 'eye']]], ...(isAdmin() ? [['Server settings', [['access', 'People and sign-in', 'ppl'], ['restart', 'Restart Traefik', 'wait']]]] : [])].map(([g, l], i) => `<div><p id="g-${i}">${g}</p><ul aria-labelledby="g-${i}">${l.map(([h, t, n]) => `<li><a href="#${h}"${h === cur ? ' aria-current="page"' : ''}>${ic(n)}<span>${t}</span></a></li>`).join('')}</ul></div>`).join('')}</nav><div>${body}</div></div>`;
-V.preferences = () => inSettings('preferences', crumbs(['preferences'], 'Display') + head('Display') + `<div class="prefs"><fieldset><legend><h2>Zoom</h2></legend><div class="zoom">${['80', '90', '100', '115', '130'].map(v => `<label><input type="radio" name="zoom" id="zoom-${v}" value="${v}"${S.prefs.zoom === v ? ' checked' : ''}><span>${v}%${v === '90' ? ' <small>Default</small>' : ''}</span></label>`).join('')}</div></fieldset><fieldset><legend><h2>Comfort</h2></legend><label class="chk"><input type="checkbox" id="contrast"${S.prefs.contrast ? ' checked' : ''}><b>Stronger contrast</b></label><label class="chk"><input type="checkbox" id="motion"${S.prefs.motion ? ' checked' : ''}><b>Less motion</b></label></fieldset></div>`);
+const inSettings = (cur, body) => `<div class="head"><div><h1 tabindex="-1">Settings</h1></div></div><nav class="sub" aria-label="Settings">${[['preferences', 'Display', 'eye'], ...(isAdmin() ? [['access', 'People and sign-in', 'ppl'], ['plugins', 'Plugins', 'plug'], ['restart', 'Restart Traefik', 'wait']] : [])].map(([h, t, n]) => `<a href="#${h}"${h === cur ? ' aria-current="page"' : ''}>${ic(n)}<span>${t}</span></a>`).join('')}</nav>${body}`;
+V.preferences = () => inSettings('preferences', `<div class="prefs"><fieldset><legend><h2>Zoom</h2></legend><div class="zoom">${['80', '90', '100', '115', '130'].map(v => `<label><input type="radio" name="zoom" id="zoom-${v}" value="${v}"${S.prefs.zoom === v ? ' checked' : ''}><span>${v}%${v === '90' ? ' <small>Default</small>' : ''}</span></label>`).join('')}</div></fieldset><fieldset><legend><h2>Comfort</h2></legend><label class="chk"><input type="checkbox" id="contrast"${S.prefs.contrast ? ' checked' : ''}><b>Stronger contrast</b></label><label class="chk"><input type="checkbox" id="motion"${S.prefs.motion ? ' checked' : ''}><b>Less motion</b></label></fieldset></div>`);
 const ago = t => {
   if (!t) return 'Never';
   const m = (Date.now() - new Date(t)) / 6e4, f = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
@@ -314,24 +314,44 @@ const ago = t => {
 };
 const SHORT = { viewer: 'Viewer', editor: 'Editor', admin: 'Admin' };
 const minutes = n => n % 60 ? many(n, 'minute') : many(n / 60, 'hour');
+const adminOnly = (cur, what) => inSettings(cur, `<p class="soft">Only admins can ${what}.</p>`);
 V.access = () => {
-  if (!isAdmin()) return crumbs(['preferences'], PAGE.access) + head(PAGE.access, 'Only admins can see this.');
-  const P = S.people, C = S.settings, top = crumbs(['preferences'], PAGE.access) + head(PAGE.access, '', `<a class="btn go" href="#new-person">${ic('plus')}Add person</a>`);
+  if (!isAdmin()) return adminOnly('access', 'see this');
+  const P = S.people, C = S.settings, top = `<div class="bar"><h2>People</h2><a class="btn go end" href="#new-person">${ic('plus')}Add person</a></div>`;
   if (!P || !C) return inSettings('access', top + '<p class="soft" role="status">Loading</p>');
-  const o = S.sso ||= { on: C.sso.on, issuer: C.sso.issuer, clientId: C.sso.clientId, secret: '' };
   return inSettings('access', top + (S.link ? `<div class="note" id="link" tabindex="-1">${ic('keyi')}<div class="stackv">${fld('linkv', `Setup link for ${e(S.link.name)}`, `<div class="linkbox"><input id="linkv" readonly class="mono" value="${e(S.link.url)}" aria-describedby="linkv-h"><button data-a="copylink">Copy link</button></div>`, 'Send it to them privately. It works once, for 3 days.')}</div></div>` : '') +
     table('People', ['Name', 'Role', 'Signs in with', 'Last active', act], P.map(p => { const me = p.id === S.D.me.id; return [
       `<b class="any">${e(p.name)}</b>${me ? ' <span class="soft">(you)</span>' : ''}<span class="hint blk any">${e(p.email)}</span>`,
       me ? SHORT[p.role] : `<label class="vh" for="role-${e(p.id)}">Role for ${e(p.name)}</label><select id="role-${e(p.id)}" class="pick" data-role="${e(p.id)}">${opt(SHORT, p.role)}</select>`,
       p.ready ? 'Password and TOTP' : '<span class="soft">Not set up yet</span>', ago(p.lastActive),
       `<button data-a="reset" data-id="${e(p.id)}" aria-label="New setup link for ${e(p.name)}">New link</button>${me ? '' : ` <button data-a="delperson" data-id="${e(p.id)}" aria-label="${S.sure === p.id ? 'Confirm: remove' : 'Remove'} ${e(p.name)}">${S.sure === p.id ? 'Confirm' : 'Remove'}</button>`}`]; })) +
-    `<section class="gap stackv narrow"><h2>Sign-in rules</h2>${fld('idle', 'Sign out after no activity for', `<select id="idle">${opt(Object.fromEntries([...new Set([15, 30, 240, C.idleMinutes])].sort((a, b) => a - b).map(n => [n, minutes(n)])), C.idleMinutes)}</select>`)}</section>
- <section class="gap stackv" aria-labelledby="ssoh"><h2 id="ssoh">Single sign-on (OAuth)</h2><form id="ssof" class="form" novalidate><div id="serr"></div><label class="chk"><input type="checkbox" id="oon"${o.on ? ' checked' : ''}><b>Offer single sign-on</b></label>${fld('oiss', 'Provider address (issuer URL)', `<input id="oiss" type="url" placeholder="https://login.example.com" ${plain} value="${e(o.issuer)}">`)}${fld('ocid', 'Client ID', `<input id="ocid" ${plain} value="${e(o.clientId)}">`)}${fld('osec', 'Client secret', `<input id="osec" type="password" autocomplete="off" value="${e(o.secret)}"${C.sso.hasSecret ? ' aria-describedby="osec-h"' : ''}>`, C.sso.hasSecret ? 'Leave empty to keep the saved one.' : '')}<div class="f"><span class="lab">Redirect address to give your provider</span><code class="rule">${e(C.sso.redirect)}</code></div><div class="save"><button class="go">Save single sign-on</button></div></form></section>`);
+    `<section class="gap stackv narrow"><h2>Sign-in rules</h2>${fld('idle', 'Sign out after no activity for', `<select id="idle">${opt(Object.fromEntries([...new Set([15, 30, 240, C.idleMinutes])].sort((a, b) => a - b).map(n => [n, minutes(n)])), C.idleMinutes)}</select>`)}</section>`);
+};
+/* Plugins are named in the compose file. The page turns them on and sets them up. */
+export const pluginId = v => v?.match(/^plugin\/([a-z0-9-]+)$/)?.[1];
+const plugState = p => p.reachable ? p.on ? ['ok', 'On'] : ['off', 'Off'] : ['bad', 'Not reachable'];
+V.plugins = () => {
+  if (!isAdmin()) return adminOnly('plugins', 'see this');
+  const l = S.plugins;
+  if (!l) return inSettings('plugins', '<p class="soft" role="status">Loading</p>');
+  return inSettings('plugins', (l.length ? table('Plugins', ['Name', 'Type', 'Version', 'Status', act], l.map(p => [`<b class="any">${e(p.name)}</b>`, p.type === 'sign-in' ? 'Sign-in' : '', e(p.version), st(plugState(p)), `<a class="btn" href="#plugin/${e(p.id)}" aria-label="Settings for ${e(p.name)}">Settings</a>`])) : '<p>No plugins yet.</p>') + '<p class="soft gap-s">Add plugins in your compose file.</p>');
+};
+const fieldInput = (f, o) => {
+  const hint = f.kind === 'secret' && f.saved ? 'Leave empty to keep the saved one.' : '', i = 'pf-' + f.key;
+  return fld(e(i), e(f.label), `<input id="${e(i)}" data-pf="${e(f.key)}" type="${f.kind === 'secret' ? 'password' : f.kind === 'url' ? 'url' : 'text'}" ${f.kind === 'secret' ? 'autocomplete="off"' : plain}${f.required ? ' aria-required="true"' : ''}${hint ? ` aria-describedby="${e(i)}-h"` : ''} value="${e(o.settings[f.key] ?? '')}">`, hint);
+};
+export const pluginPage = id => {
+  const d = S.plugin?.plugin.id === id ? S.plugin : null, name = d ? d.plugin.name : id;
+  const top = crumbs(['preferences', 'plugins'], name) + head(name);
+  if (!isAdmin()) return top + '<p class="soft">Only admins can see this.</p>';
+  if (!d) return top + '<p class="soft" role="status">Loading</p>';
+  const o = S.pform ||= { on: d.plugin.on, settings: Object.fromEntries(d.fields.map(f => [f.key, f.value])) };
+  return top + `<form id="plugf" class="form" novalidate><div id="perr"></div>${d.plugin.reachable ? '' : noteBox('warn', '<p>The plugin is not reachable, so it can only be turned off.</p>')}<label class="chk"><input type="checkbox" id="pon"${o.on ? ' checked' : ''}><b>Turn on</b></label>${d.fields.map(f => fieldInput(f, o)).join('')}${d.plugin.reachable ? `<div class="f"><span class="lab">Redirect address to give your provider</span><code class="rule">${e(d.callback)}</code></div>` : ''}<div class="save"><button class="go">Save plugin</button><a class="btn" href="#plugins">Cancel</a></div></form>`;
 };
 V.restart = () => {
-  const r = S.restart || {}, top = crumbs(['preferences'], PAGE.restart) + head(PAGE.restart);
-  if (!isAdmin()) return top + '<p class="soft">Only admins can do this.</p>';
-  return inSettings('restart', top + `<div class="form"><div id="rstate" role="status">${r.state === 'restarting' ? st(['wait', 'Restarting']) : r.state === 'running' ? st(['ok', 'Traefik is running again']) : r.state === 'failed' ? st(['bad', "Traefik didn't come back"]) : ''}</div>${r.error ? problems(r.error, r.problems) : ''}${S.D.canRestart ? `<p>Your sites stop answering for a few seconds.</p><div class="save"><button class="go" data-a="restart"${r.state === 'restarting' ? ' disabled' : ''}>Restart Traefik</button></div>` : '<p>Restarting is not set up. The README explains how.</p>'}</div>`);
+  const r = S.restart || {};
+  if (!isAdmin()) return adminOnly('restart', 'do this');
+  return inSettings('restart', `<div class="form"><div id="rstate" role="status">${r.state === 'restarting' ? st(['wait', 'Restarting']) : r.state === 'running' ? st(['ok', 'Traefik is running again']) : r.state === 'failed' ? st(['bad', "Traefik didn't come back"]) : ''}</div>${r.error ? problems(r.error, r.problems) : ''}${S.D.canRestart ? `<p>Your sites stop answering for a few seconds.</p><div class="save"><button class="go" data-a="restart"${r.state === 'restarting' ? ' disabled' : ''}>Restart Traefik</button></div>` : '<p>Restarting is not set up. The README explains how.</p>'}</div>`);
 };
 
 /* ---------- frame ---------- */
@@ -353,9 +373,9 @@ const SSO_FAILED = { provider: 'The sign-in provider did not answer as expected.
 export const gerr = t => `<p class="err" role="alert">${ic('bad')}${e(t)}</p>`;
 export const gate = () => {
   const g = S.gate, code = l => fld('code', l, '<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7">');
-  const err = `<div id="gerr">${g.error ? gerr(g.error) : ''}</div>`, sso = g.sso;
+  const err = `<div id="gerr">${g.error ? gerr(g.error) : ''}</div>`, sso = g.plugins?.length;
   const body = {
-    password: () => `<h1 tabindex="-1">Sign in</h1>${sso ? `<a class="btn go" href="/auth/start">${ic('keyi')}Sign in with single sign-on</a><p class="or">or use a password</p>` : ''}${g.needsFirstAdmin ? '<p>There is no account yet. Open the setup link that the manager printed in its log.</p>' : `<form id="signin" novalidate>${err}${fld('user', 'Email or username', '<input id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false">')}<div class="f"><label for="pass">Password</label><div class="srow"><input id="pass" name="password" type="password" autocomplete="current-password"><button type="button" data-a="peek" aria-pressed="false">Show</button></div></div><button class="${sso ? '' : 'go'}">Continue</button></form>`}`,
+    password: () => `<h1 tabindex="-1">Sign in</h1>${sso ? `${g.plugins.map(p => `<a class="btn go" href="/auth/start/${e(p.id)}">${ic('keyi')}${e(p.button)}</a>`).join('')}<p class="or">or use a password</p>` : ''}${g.needsFirstAdmin ? '<p>There is no account yet. Open the setup link that the manager printed in its log.</p>' : `<form id="signin" novalidate>${err}${fld('user', 'Email or username', '<input id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false">')}<div class="f"><label for="pass">Password</label><div class="srow"><input id="pass" name="password" type="password" autocomplete="current-password"><button type="button" data-a="peek" aria-pressed="false">Show</button></div></div><button class="${sso ? '' : 'go'}">Continue</button></form>`}`,
     code: () => `<h1 tabindex="-1">Enter your code</h1><form id="codef" novalidate>${err}${code('6-digit code')}<button class="go">Sign in</button><button type="button" class="bare" data-a="gate">Back</button></form>`,
     badlink: () => `<h1 tabindex="-1">This link doesn't work</h1><p>${e(g.error)}</p><button data-a="gate">Go to sign-in</button>`,
     setup: () => `<h1 tabindex="-1">${g.first ? 'Create the first admin' : 'Set up your account'}</h1><form id="setup" novalidate>${err}${g.first ? fld('sname', 'Name', '<input id="sname" autocomplete="name">') + fld('semail', 'Email', '<input id="semail" type="email" autocomplete="username">') : `<p>${e(g.name)}, ${e(g.email)}</p><input class="vh" tabindex="-1" aria-hidden="true" autocomplete="username" value="${e(g.email)}" readonly>`}${fld('np', 'New password', '<input id="np" type="password" autocomplete="new-password" aria-describedby="np-h">', 'At least 12 characters.')}<div class="f"><h2>Add this panel to your authenticator app</h2><img class="qr" src="${e(g.qr)}" alt="QR code for your authenticator app"><p>Setup key: <code>${e(g.secret.replace(/(.{4})(?=.)/g, '$1 '))}</code></p></div>${code('6-digit code from the app')}<button class="go">Finish and sign in</button></form>`,
