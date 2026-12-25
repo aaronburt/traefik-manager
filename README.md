@@ -1,4 +1,4 @@
-# Traefik manager
+# Traefik Manager
 
 A control panel for Traefik v3. It edits Traefik's dynamic YAML files, checks
 every change with Traefik's own code, and reads Traefik's API to show what is
