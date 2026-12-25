@@ -3,20 +3,26 @@ name: Release
 on:
   push:
     branches: [main]
-    paths: [CHANGELOG.md]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency: release
+concurrency:
+  group: release
+  queue: max
 
 jobs:
-  prepare:
+  check:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: check
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      version: ${{ steps.next.outputs.version }}
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,30 +33,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Release from main."; exit 1; }
-          version=$(.github/notes.sh)
-          if [ -z "$version" ]; then echo "CHANGELOG.md has no version yet."; exit 0; fi
-          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$version" --jq '.[].ref')
-          if printf '%s\n' "$tags" | grep -qxF "refs/tags/v$version"; then echo "v$version is already released."; exit 0; fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-  check:
-    needs: prepare
-    if: needs.prepare.outputs.version
-    uses: ./.github/workflows/ci.yml
-
-  publish:
-    needs: [prepare, check]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: write
-      packages: write
-    env:
-      VERSION: ${{ needs.prepare.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref' | sed -nE 's#^refs/tags/v([0-9]+\.[0-9]+(\.[0-9]+)?)$#\1#p' | sort -V)
+          previous=$(printf '%s\n' "$tags" | tail -n 1)
+          if [ -n "$previous" ]; then
+            status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...v$previous" --jq .status)
+            case "$status" in ahead|identical) echo "::error::v$previous already has this commit."; exit 1 ;; esac
+          fi
+          major=$(cat .github/major)
+          minor=$(printf '%s\n' "$tags" | awk -F. -v major="$major" '$1 == major { print $2 }' | sort -n | tail -n 1)
+          echo "version=$major.$(( ${minor:--1} + 1 ))" >> "$GITHUB_OUTPUT"
+          echo "previous=${previous:+v$previous}" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -64,9 +56,9 @@ jobs:
           DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
         with:
           images: ghcr.io/${{ github.repository }}
+          flavor: latest=false
           tags: &tags |
-            type=semver,pattern={{version}},value=${{ env.VERSION }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ env.VERSION }}
+            type=raw,value=${{ steps.next.outputs.version }}
           labels: &manager |
             org.opencontainers.image.title=Traefik Manager
             org.opencontainers.image.description=A control panel for Traefik v3
@@ -76,7 +68,7 @@ jobs:
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          build-args: VERSION=${{ env.VERSION }}
+          build-args: VERSION=${{ steps.next.outputs.version }}
           tags: ${{ steps.manager.outputs.tags }}
           labels: ${{ steps.manager.outputs.labels }}
           annotations: ${{ steps.manager.outputs.annotations }}
@@ -90,6 +82,7 @@ jobs:
           DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
         with:
           images: ghcr.io/${{ github.repository }}-oauth
+          flavor: latest=false
           tags: *tags
           labels: &oauth |
             org.opencontainers.image.title=OAuth sign-in for Traefik Manager
@@ -101,7 +94,7 @@ jobs:
           context: .
           target: oauth
           platforms: linux/amd64,linux/arm64
-          build-args: VERSION=${{ env.VERSION }}
+          build-args: VERSION=${{ steps.next.outputs.version }}
           tags: ${{ steps.oauth.outputs.tags }}
           labels: ${{ steps.oauth.outputs.labels }}
           annotations: ${{ steps.oauth.outputs.annotations }}
@@ -109,10 +102,19 @@ jobs:
           sbom: true
           push: true
 
+      - name: Move latest to this release
+        env:
+          VERSION: ${{ steps.next.outputs.version }}
+        run: |
+          for image in "ghcr.io/$GITHUB_REPOSITORY" "ghcr.io/$GITHUB_REPOSITORY-oauth"; do
+            image=$(printf '%s' "$image" | tr '[:upper:]' '[:lower:]')
+            docker buildx imagetools create --tag "$image:latest" "$image:$VERSION"
+          done
+
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.next.outputs.version }}
+          PREVIOUS: ${{ steps.next.outputs.previous }}
         run: |
-          .github/notes.sh "$VERSION" > "$RUNNER_TEMP/notes.md"
-          case "$VERSION" in *-*) set -- --prerelease ;; *) set -- --latest ;; esac
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md" "$@"
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --latest --generate-notes ${PREVIOUS:+--notes-start-tag "$PREVIOUS"}

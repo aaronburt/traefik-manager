@@ -17,7 +17,7 @@ services:
       control: {ipv4_address: 172.30.80.2}
 
   manager:
-    image: ghcr.io/aaronburt/traefik-manager:0.1
+    image: ghcr.io/aaronburt/traefik-manager:latest
     container_name: traefik-manager
     restart: unless-stopped
     # The owner of ./traefik/dynamic on this machine.
@@ -42,7 +42,7 @@ services:
 
   # Optional. Leave it out, with RESTARTER_SOCKET above, to do without restarts.
   restarter:
-    image: ghcr.io/aaronburt/traefik-manager:0.1
+    image: ghcr.io/aaronburt/traefik-manager:latest
     command: [restarter]
     restart: unless-stopped
     user: "0:0"
