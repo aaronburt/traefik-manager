@@ -1,27 +1,32 @@
 # Traefik Manager
 
-A control panel for Traefik v3. It edits Traefik's dynamic YAML files, checks
-every change with Traefik's own code, and reads Traefik's API to show what is
-running. It supports Traefik 3.x only.
+A web control panel for Traefik v3. See how requests reach your services, and
+change routes, services, middlewares and certificates without editing YAML by
+hand.
 
-It runs only in Docker, on 64-bit x86 (amd64) and ARM (arm64), such as a
-Raspberry Pi with a 64-bit system.
+![The overview: entry points, routes, middlewares and services, with one server down](docs/images/overview.png)
 
-One program serves the web page (`web/`, plain HTML, CSS and JavaScript with no
-build step) and the JSON API behind it.
+- **See what is running.** A map from entry points to services, with server
+  status and certificate problems.
+- **Edit in forms or YAML.** HTTP, TCP and UDP. Test a web address to see which
+  route answers it.
+- **Review before anything changes.** Traefik's own code checks each change,
+  and you can undo the last apply.
+- **Keep your files.** It edits Traefik's dynamic YAML files, and your comments
+  and layout stay.
+- **Sign in safely.** A password and a code from an authenticator app, with
+  admin and viewer accounts.
 
-## Try it first
+![Reviewing two changes, with the values before and after](docs/images/review.png)
 
-`try/` runs the panel with sample sites on ports 8880 and 8843, open to this
-computer only. It needs Docker, and no domain. On Windows:
+It supports Traefik 3.x only, and runs only in Docker, on 64-bit x86 (amd64) and
+ARM (arm64), such as a Raspberry Pi with a 64-bit system.
 
-- Start: `try\start.cmd`. It prints a link that creates your account.
-- Stop: `try\stop.cmd`, or `try\stop.cmd reset` to delete its data too.
+## Install
 
-Elsewhere, run `docker compose up -d --build --wait`, `docker compose logs manager`
-and `docker compose down` in `try/`.
-
-## Set it up
+- **Already running Traefik?** [Add the manager to it](docs/existing-traefik.md).
+- **Starting from nothing?** Use the setup below.
+- **Just looking?** [Try it first](#try-it-first), no domain needed.
 
 `example/` holds a complete Docker Compose setup. Get it from the source code of
 the [latest release](https://github.com/aaronburt/traefik-manager/releases/latest).
@@ -43,7 +48,16 @@ Traefik and the manager join. Keep it that way if you write your own setup.
 Traefik mounts its configuration read-only. Mount the dynamic **folder**, not
 single files: Traefik does not notice when a mounted file is replaced.
 
-Already running Traefik? [Add the manager to it](docs/existing-traefik.md).
+## Try it first
+
+`try/` runs the panel with sample sites on ports 8880 and 8843, open to this
+computer only. It needs Docker, and no domain. On Windows:
+
+- Start: `try\start.cmd`. It prints a link that creates your account.
+- Stop: `try\stop.cmd`, or `try\stop.cmd reset` to delete its data too.
+
+Elsewhere, run `docker compose up -d --build --wait`, `docker compose logs manager`
+and `docker compose down` in `try/`.
 
 ## Updating
 
@@ -65,23 +79,6 @@ release notes say which. Use the same tag for the manager and its OAuth plugin:
 
 - `ghcr.io/aaronburt/traefik-manager`
 - `ghcr.io/aaronburt/traefik-manager-oauth`
-
-## Settings
-
-| Variable | Default | |
-| --- | --- | --- |
-| `PUBLIC_URL` | required | The address people open |
-| `DYNAMIC_DIR` | `/dynamic` | The dynamic folder, as the manager sees it |
-| `TRAEFIK_DYNAMIC_DIR` | `/etc/traefik/dynamic` | The same folder, as Traefik sees it |
-| `DEFAULT_FILE` | `manager.yml` | Where new entries go |
-| `DATA_DIR` | `/data` | People, sessions, settings and pending changes |
-| `TRAEFIK_API_URL` | `http://traefik:8080` | May hold a username and password |
-| `TRAEFIK_STATIC_FILE` | none | `traefik.yml`, to list certificate resolvers |
-| `TRAEFIK_LOG_FILE` | none | To show why a certificate failed. Needs log level `INFO` |
-| `RESTARTER_SOCKET` | none | Turns on restarting |
-| `PLUGINS` | none | Such as `oauth=http://oauth:9100`. See Plugins |
-| `TRUSTED_PROXIES` | none | Networks whose `X-Forwarded-For` is believed |
-| `LISTEN` | `:9000` | |
 
 ## How a change is made
 
@@ -161,114 +158,32 @@ COMPOSE_FILE=compose.yml:compose.oauth.yml
 For `try/`, start it with
 `docker compose -f compose.yml -f compose.oauth.yml up -d --build --wait`.
 
-### Writing one
+To make your own, see [Writing a plugin](docs/plugins.md).
 
-A plugin is an HTTP server that keeps nothing: the manager stores its settings
-and sends them with each request. The types are in
-[`internal/plugin`](internal/plugin/plugin.go).
+## Settings
 
-| Call | Receives | Answers |
+The manager is set up with environment variables. `PUBLIC_URL` is the only one
+you must set.
+
+| Variable | Default | |
 | --- | --- | --- |
-| `GET /plugin` | | `{protocol: 1, name, type: "sign-in", version, button, fields}` |
-| `POST /check` | `{settings}` | `204`, or `422 {error}` |
-| `POST /sign-in/start` | `{settings, redirectUrl, state}` | `{url, data}` |
-| `POST /sign-in/finish` | `{settings, redirectUrl, query, data}` | `{email}` or `{failure: "provider" \| "email"}` |
-
-Each entry in `fields` is `{key, label, kind, required}`, where `kind` is
-`text`, `url` or `secret`. A saved secret is never shown again, and is dropped
-if a `url` field changes. Only answer with an email address that you know
-belongs to the person.
-
-## API
-
-Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
-`{section}` is `http/routers`, `http/services`, `http/middlewares`,
-`http/serversTransports`, the same four under `tcp`, `udp/routers`,
-`udp/services`, `tls/options` or `tls/stores`.
-
-| Call | |
-| --- | --- |
-| `GET /api/sign-in` | Which plugins are on, does the first admin exist |
-| `POST /api/sign-in` | `{user, password}`, answers `{token}` |
-| `POST /api/sign-in/code` | `{token, code}` |
-| `POST /api/sign-out` | |
-| `GET /auth/start/{plugin}` | Sign in with a plugin |
-| `POST /api/setup/start` | `{token}`, answers a TOTP secret and QR code |
-| `POST /api/setup/finish` | `{token, password, code}`, plus `{name, email}` for the first admin |
-| `GET /api/me` | |
-| `GET /api/state` | Everything the web page shows, in one answer |
-| `GET /api/events` | The same, as server-sent events: everything once, then only what changed |
-| `POST /api/events/{id}/sync` | `{n}`, sends that stream its changes now, marked `sync: n` |
-| `GET /api/overview` | Version, entry points, certificate resolvers |
-| `GET /api/notifications` | What needs fixing |
-| `GET /api/config/{section}` | Entries with live status |
-| `GET`, `POST`, `PUT`, `DELETE /api/config/{section}/{name}` | `POST` adds, `PUT` replaces |
-| `GET /api/certificates` | Uploaded and automatic |
-| `POST /api/certificates` | Form with `certificate`, `key` and optional `replace` (an id) |
-| `POST /api/hash` | `{password}`, answers the hash that the basicAuth middleware stores |
-| `POST /api/yaml` | `{yaml}`, answers `{definition}` |
-| `POST /api/test-address` | `{url}`, answers the routes that match, winner first |
-| `GET /api/changes` | Before and after each pending change |
-| `DELETE /api/changes/{section}/{name}` | Discard one. Certificates use `tls/certificates` |
-| `POST /api/apply` | |
-| `POST /api/applied/{id}/confirm`, `/undo` | |
-| `POST`, `GET /api/restart` | Start a restart, then ask how it went |
-| `GET`, `POST /api/people`, `PATCH`, `DELETE /api/people/{id}` | |
-| `POST /api/people/{id}/reset` | A new setup link. It signs them out everywhere |
-| `GET /api/settings`, `PUT /api/settings/idle` | |
-| `GET /api/plugins`, `GET`, `PUT /api/plugins/{id}` | `PUT` takes `{on, settings}` |
-
-`POST` and `PUT` on an entry take one of:
-
-- `{"yaml": "..."}`, the whole entry.
-- `{"definition": {...}}` in Traefik's own shape. Routes can send
-  `"addresses": [{"host", "match": "all|prefix|exact|regex", "path"}]` instead
-  of a rule. `"extra"` holds more YAML to merge in.
-
-Requests that a page makes on a timer should send `X-Background: 1`, so that
-they don't keep an idle session alive.
-
-The page is filled from `/api/events` and stays connected while it is in view.
-A proxy in front of the manager has to pass the stream through as it arrives, so
-don't put a buffering middleware on the panel's route.
+| `PUBLIC_URL` | required | The address people open |
+| `DYNAMIC_DIR` | `/dynamic` | The dynamic folder, as the manager sees it |
+| `TRAEFIK_DYNAMIC_DIR` | `/etc/traefik/dynamic` | The same folder, as Traefik sees it |
+| `DEFAULT_FILE` | `manager.yml` | Where new entries go |
+| `DATA_DIR` | `/data` | People, sessions, settings and pending changes |
+| `TRAEFIK_API_URL` | `http://traefik:8080` | May hold a username and password |
+| `TRAEFIK_STATIC_FILE` | none | `traefik.yml`, to list certificate resolvers |
+| `TRAEFIK_LOG_FILE` | none | To show why a certificate failed. Needs log level `INFO` |
+| `RESTARTER_SOCKET` | none | Turns on restarting |
+| `PLUGINS` | none | Such as `oauth=http://oauth:9100`. See Plugins |
+| `TRUSTED_PROXIES` | none | Networks whose `X-Forwarded-For` is believed |
+| `LISTEN` | `:9000` | |
 
 ## Working on it
 
-```sh
-docker build --target test .
-```
-
-With Go installed, on Linux, this also tries it against a real Traefik. It uses
-ports 18000, 18080 and 18443:
-
-```sh
-go test -tags live ./test -traefik v3.8
-```
-
-CI runs the tests on both architectures, and fails on known vulnerabilities:
-[govulncheck](https://go.dev/doc/security/vuln/) for the Go code and
-[Grype](https://github.com/anchore/grype) for the images. It also runs every
-Monday. Dependabot opens a pull request each week for newer dependencies.
-
-`third_party/ext` stands in for an empty module that Traefik never published.
-
-When a new Traefik 3.x comes out, update the module and its `replace` lines in
-`go.mod`, `LibraryMinor`, and `internal/traefik/since.json`, which lists the
-release that added each setting:
-
-```sh
-go run ./tools/since DIR_3.0 DIR_3.1 ... # one unpacked Traefik module per release, writes since.json
-```
-
-### Releasing
-
-Add a section on top of `CHANGELOG.md`, headed by the version, such as
-`## 0.2.0`. Merging it into `main` runs CI, publishes both images, and creates
-the tag and the release with that section as its notes. If that fails, fix the
-cause and run Actions, Release, Run workflow.
-
-A version such as `0.2.0-rc.1` is published as a pre-release, and leaves
-`latest` and `0.2` alone.
+Run the tests with `docker build --target test .`. More in
+[development](docs/development.md), and the [API](docs/api.md).
 
 ## Licence
 
