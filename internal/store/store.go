@@ -12,10 +12,9 @@ import (
 	"time"
 )
 
-// Roles, from least to most powerful.
+// Roles. A viewer can only look, and an admin can do everything.
 const (
 	Viewer = "viewer"
-	Editor = "editor"
 	Admin  = "admin"
 )
 
@@ -112,6 +111,16 @@ func Open(dir string) (*Store, error) {
 	var d Data
 	if err := json.Unmarshal(s.raw, &d); err != nil {
 		return nil, fmt.Errorf("%s is damaged: %w", s.path, err)
+	}
+	// Older versions had an editor role between the two. Its people become
+	// viewers, because nobody gets more access without an admin's say.
+	for i := range d.People {
+		if d.People[i].Role == "editor" {
+			d.People[i].Role = Viewer
+			if s.raw, err = json.Marshal(d); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return s, nil
 }

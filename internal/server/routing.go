@@ -26,9 +26,9 @@ import (
 
 const hidden = "(hidden)"
 
-// redact hides credentials from people who can't edit.
+// redact hides credentials from viewers.
 func redact(role string, v map[string]any) map[string]any {
-	if v == nil || rank[role] >= rank[store.Editor] {
+	if v == nil || rank[role] >= rank[store.Admin] {
 		return v
 	}
 	return hide(v, "").(map[string]any)

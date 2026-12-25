@@ -98,8 +98,7 @@ Password and a TOTP code. Single sign-on comes from a plugin.
 | Role | Can |
 | --- | --- |
 | `viewer` | Look. Credentials in the configuration are hidden |
-| `editor` | Change, apply and undo |
-| `admin` | Also manage people and settings, and restart Traefik |
+| `admin` | Everything: change, apply and undo, manage people and settings, and restart Traefik |
 
 Locked out:
 
