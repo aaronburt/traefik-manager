@@ -252,7 +252,7 @@ func (s *Server) setupFinish(w http.ResponseWriter, r *http.Request) {
 		}
 		p := &d.People[i]
 		p.ID, p.Password, p.TOTP, p.TOTPStep, p.Setup, p.SetupUntil = id, hash, secret, step, "", time.Time{}
-		dropSessions(d, id)
+		d.DropSessions(id, "")
 		return nil
 	})
 	if refused != "" {
@@ -270,14 +270,6 @@ func (s *Server) setupFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, 200, map[string]string{"next": "done"})
-}
-
-func dropSessions(d *store.Data, id string) {
-	for k, x := range d.Sessions {
-		if x.Person == id {
-			delete(d.Sessions, k)
-		}
-	}
 }
 
 func newPerson(d *store.Data, name, email, role string) (store.Person, string) {

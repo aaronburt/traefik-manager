@@ -408,3 +408,45 @@ func TestOnlyAdminsChangeThings(t *testing.T) {
 		t.Error("the editor role still exists")
 	}
 }
+
+func TestResetSignsOut(t *testing.T) {
+	s, h, _ := setup(t)
+	_ = s.Store.Update(func(d *store.Data) error {
+		d.People = append(d.People, store.Person{ID: "2", Name: "Vi", Email: "vi@x.example", Role: store.Viewer, Password: "x"})
+		return nil
+	})
+	session := func(id string) *http.Cookie {
+		w := httptest.NewRecorder()
+		if err := s.start(w, id); err != nil {
+			t.Fatal(err)
+		}
+		return w.Result().Cookies()[0]
+	}
+	call := func(c *http.Cookie, method, path string) int {
+		r, _ := http.NewRequest(method, h.URL+path, nil)
+		r.AddCookie(c)
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	admin, elsewhere, vi, viToo := session("1"), session("1"), session("2"), session("2")
+	if got := call(admin, "POST", "/api/people/2/reset"); got != 200 {
+		t.Fatal(got)
+	}
+	if a, b := call(vi, "GET", "/api/me"), call(viToo, "GET", "/api/me"); a != 401 || b != 401 {
+		t.Error("still signed in after a reset:", a, b)
+	}
+	if got := call(elsewhere, "GET", "/api/me"); got != 200 {
+		t.Error("someone else was signed out:", got)
+	}
+	// Resetting yourself keeps this session, which has to show the link.
+	if got := call(admin, "POST", "/api/people/1/reset"); got != 200 {
+		t.Fatal(got)
+	}
+	if a, b := call(admin, "GET", "/api/me"), call(elsewhere, "GET", "/api/me"); a != 200 || b != 401 {
+		t.Error("after resetting yourself:", a, b)
+	}
+}

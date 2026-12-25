@@ -80,6 +80,15 @@ type Data struct {
 	Applied     *Applied           `json:"applied,omitempty"`
 }
 
+// DropSessions signs a person out everywhere, apart from the session keep.
+func (d *Data) DropSessions(person, keep string) {
+	for k, x := range d.Sessions {
+		if x.Person == person && k != keep {
+			delete(d.Sessions, k)
+		}
+	}
+}
+
 // Store guards the data file. Only one process can hold it at a time.
 type Store struct {
 	path string

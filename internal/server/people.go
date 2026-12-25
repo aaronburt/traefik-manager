@@ -110,11 +110,19 @@ func (s *Server) changePerson(w http.ResponseWriter, r *http.Request, _ store.Pe
 	}, none(w))
 }
 
-// resetPerson makes a new setup link. The old password and TOTP stop working
-// when the person uses it.
+// resetPerson makes a new setup link and signs the person out everywhere. The
+// old password and TOTP stop working when they use the link. Admins who reset
+// themselves keep the session they are in, because it shows them the link.
 func (s *Server) resetPerson(w http.ResponseWriter, r *http.Request, _ store.Person) {
-	link := ""
-	s.onPerson(w, r, func(_ *store.Data, p *store.Person) string { link = s.link(p); return "" },
+	link, mine := "", ""
+	if c, err := r.Cookie(s.cookieName()); err == nil {
+		mine = auth.Digest(c.Value)
+	}
+	s.onPerson(w, r, func(d *store.Data, p *store.Person) string {
+		link = s.link(p)
+		d.DropSessions(p.ID, mine)
+		return ""
+	},
 		func() { reply(w, 200, map[string]string{"setupLink": link}) })
 }
 
@@ -122,7 +130,7 @@ func (s *Server) removePerson(w http.ResponseWriter, r *http.Request, _ store.Pe
 	s.onPerson(w, r, func(d *store.Data, p *store.Person) string {
 		id := p.ID
 		d.People = slices.DeleteFunc(d.People, func(x store.Person) bool { return x.ID == id })
-		dropSessions(d, id)
+		d.DropSessions(id, "")
 		return ""
 	}, none(w))
 }
