@@ -43,6 +43,8 @@ Traefik and the manager join. Keep it that way if you write your own setup.
 Traefik mounts its configuration read-only. Mount the dynamic **folder**, not
 single files: Traefik does not notice when a mounted file is replaced.
 
+Already running Traefik? [Add the manager to it](docs/existing-traefik.md).
+
 ## Updating
 
 Read the [release notes](CHANGELOG.md), then run this in the folder with your
