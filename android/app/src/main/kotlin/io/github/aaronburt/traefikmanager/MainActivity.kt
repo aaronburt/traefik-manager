@@ -37,7 +37,6 @@ private const val GRACE = 30_000L
 
 class MainActivity : FragmentActivity() {
     private val model get() = (application as App).model
-    private var left = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,7 +73,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (model.signedIn && model.lockOn && canLock() && left > 0 && SystemClock.elapsedRealtime() - left > GRACE) model.locked = true
+        if (model.signedIn && model.lockOn && canLock() && model.left > 0 && SystemClock.elapsedRealtime() - model.left > GRACE) model.locked = true
         if (!canLock()) model.locked = false
         model.start()
         if (model.locked) unlock()
@@ -83,7 +82,7 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) {
-            left = SystemClock.elapsedRealtime()
+            model.left = SystemClock.elapsedRealtime()
             model.stop()
             Notices.schedule(this)
         }

@@ -32,6 +32,7 @@ class App : Application() {
 class Model(val app: Application) {
     val store = Store(app)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    var left = 0L
     private var job: Job? = null
     private var close: (() -> Unit)? = null
 
