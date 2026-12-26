@@ -127,7 +127,7 @@ func serve() error {
 		return err
 	}
 	s.Backup = filepath.Join(data, "traefik.yml.before")
-	if s.Alerts, err = alerts.Open(filepath.Join(data, "alerts.json"), public.String(), func() []store.Webhook { return st.Get().Webhooks }); err != nil {
+	if s.Alerts, err = alerts.Open(filepath.Join(data, "alerts.json"), public.String(), s.Hooks); err != nil {
 		return err
 	}
 	h := &http.Server{Addr: env("LISTEN", ":9000"), Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}

@@ -47,6 +47,7 @@ type Server struct {
 	halfs map[string]*half
 	sso   map[string]ssoState
 	totp  map[string]string
+	pairs map[string]pairing
 	again restartState
 
 	updates      bool
@@ -114,6 +115,7 @@ var rank = map[string]int{store.Viewer: 1, store.Admin: 2}
 func (s *Server) Handler() http.Handler {
 	s.limit = auth.NewLimiter()
 	s.halfs, s.sso, s.totp = map[string]*half{}, map[string]ssoState{}, map[string]string{}
+	s.pairs = map[string]pairing{}
 	s.streams, s.done = map[string]*stream{}, make(chan struct{})
 	if s.Now == nil {
 		s.Now = time.Now
@@ -142,6 +144,7 @@ func (s *Server) Handler() http.Handler {
 	open("POST /api/sign-out", s.signOut)
 	open("POST /api/setup/start", s.setupStart)
 	open("POST /api/setup/finish", s.setupFinish)
+	open("POST /api/devices/claim", s.claimDevice)
 	open("GET /auth/start/{id}", s.ssoStart)
 	open("GET /auth/callback/{id}", s.ssoCallback)
 
@@ -156,6 +159,13 @@ func (s *Server) Handler() http.Handler {
 	as(store.Viewer, "GET /api/config/{proto}/{kind}/{name}", s.get)
 	as(store.Viewer, "POST /api/test-address", s.testAddress)
 	as(store.Viewer, "GET /api/changes", s.changes)
+
+	as(store.Viewer, "GET /api/devices", s.devices)
+	as(store.Viewer, "POST /api/devices/pair", s.pairDevice)
+	as(store.Viewer, "DELETE /api/devices/{id}", s.removeDevice)
+	as(store.Admin, "PUT /api/devices/current/push", s.setPush)
+	as(store.Admin, "DELETE /api/devices/current/push", s.clearPush)
+	as(store.Admin, "POST /api/devices/current/mute", s.mute)
 
 	as(store.Admin, "POST /api/config/{proto}/{kind}/{name}", s.save(true))
 	as(store.Admin, "PUT /api/config/{proto}/{kind}/{name}", s.save(false))
@@ -248,6 +258,9 @@ func expired(d *store.Data, x store.Session, now time.Time) bool {
 }
 
 func (s *Server) person(r *http.Request) (store.Person, bool) {
+	if t, ok := bearer(r); ok {
+		return s.devicePerson(r, auth.Digest(t))
+	}
 	c, err := r.Cookie(s.cookieName())
 	if err != nil {
 		return store.Person{}, false
