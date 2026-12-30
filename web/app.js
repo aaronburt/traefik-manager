@@ -665,7 +665,9 @@ const pick = h => { $('#pal').close(); go(h); };
 $('#pal').addEventListener('close', () => setTimeout(() => { if (document.activeElement === document.body) $('#main h1')?.focus(); }));
 document.addEventListener('click', ev => {
   const t = ev.target.closest('[data-a]');
+  const line = !ev.target.closest('a,button,input,select,summary') && !String(getSelection()) && ev.target.closest('tr[data-go]');
   if (t) { if (t.tagName === 'A') ev.preventDefault(); ACT[t.dataset.a]?.(t); }
+  else if (line) go(line.dataset.go);
   else if ($('#nav')?.classList.contains('open') && !ev.target.closest('#nav')) menu(false);
   if (ev.target.id === 'pal') { const r = ev.target.getBoundingClientRect(); if (ev.clientY < r.top || ev.clientY > r.bottom || ev.clientX < r.left || ev.clientX > r.right) ev.target.close(); }
 });
