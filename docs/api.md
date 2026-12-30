@@ -45,6 +45,16 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `GET`, `POST /api/webhooks` | `POST` takes `{name, format, url, token}`, with `format` `discord`, `ntfy` or `json`. Addresses are not given back in full |
 | `POST /api/webhooks/{id}/test`, `DELETE /api/webhooks/{id}` | |
 | `GET /api/plugins`, `GET`, `PUT /api/plugins/{id}` | `PUT` takes `{on, settings}` |
+| `GET /api/devices`, `DELETE /api/devices/{id}` | Phones signed in with the app. Admins see everyone's |
+| `POST /api/devices/pair` | A one-use link and QR code for the app, for 5 minutes. Browser sessions only |
+| `POST /api/devices/claim` | `{code, name}` from that link, answers `{token}` |
+| `PUT`, `DELETE /api/devices/current/push` | `{url, p256dh, auth}`, a Web Push address for this phone. Admins only |
+| `POST /api/devices/current/mute` | `{key, minutes}`, no alerts about one thing on this phone |
+
+The app sends `Authorization: Bearer <token>` in place of the cookie. It gets a
+token from `/api/devices/claim`, or from `/api/sign-in/code` when that has a
+`device` name. A token lasts until the phone is removed, the person is reset or
+removed, or it goes unused for 90 days.
 
 `POST` and `PUT` on an entry take one of:
 

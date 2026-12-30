@@ -114,6 +114,9 @@ func (s *Server) resetPerson(w http.ResponseWriter, r *http.Request, _ store.Per
 	if c, err := r.Cookie(s.cookieName()); err == nil {
 		mine = auth.Digest(c.Value)
 	}
+	if t, ok := bearer(r); ok {
+		mine = auth.Digest(t)
+	}
 	s.onPerson(w, r, func(d *store.Data, p *store.Person) string {
 		link = s.link(p)
 		d.DropSessions(p.ID, mine)
