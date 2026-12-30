@@ -37,6 +37,8 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `GET`, `POST /api/counts/setup` | See the change that turns on request counts, then apply it |
 | `GET /api/visits?period=&domain=&route=` | Who requested a domain. `period` is `1h`, `24h` or `7d`. Admins only |
 | `GET`, `POST /api/visits/setup` | See the change that turns on visitor details, then apply it |
+| `GET /api/logs/traefik?level=&q=` | The newest 300 lines of Traefik's log. `level` is `debug`, `info`, `warn` or `error`. Admins only |
+| `GET /api/logs/requests?level=&q=` | The newest 300 requests. `level` is `error` (400 and up) or `server` (500 and up). Admins only |
 | `GET /api/updates`, `POST /api/updates/check` | What can be updated, and look for newer images |
 | `POST /api/updates/{id}` | Update `traefik` or `manager`, after a check found something |
 | `GET`, `POST /api/people`, `PATCH`, `DELETE /api/people/{id}` | |

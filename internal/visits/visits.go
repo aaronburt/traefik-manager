@@ -57,11 +57,14 @@ type data struct {
 type Recorder struct {
 	Path string
 	Now  func() time.Time
+	Skip func(Request) bool
 
 	mu             sync.Mutex
 	d              data
 	broken, unable string
 	saved          time.Time
+	recent         []Request
+	seeded         bool
 }
 
 func Open(path string) (*Recorder, error) {
@@ -84,6 +87,8 @@ type line struct {
 	ClientHost       string
 	RequestHost      string
 	RequestPath      string
+	RequestMethod    string
+	Duration         int64
 	RouterName       string
 	DownstreamStatus int
 	StartUTC         time.Time
@@ -183,23 +188,33 @@ func (r *Recorder) read(file string, now time.Time) (int64, error) {
 	if size-r.d.Offset > most {
 		r.d.Offset, skip = size-most, true
 	}
-	if _, err := f.Seek(r.d.Offset, io.SeekStart); err != nil {
+	if err := r.seed(f); err != nil {
 		return size, err
 	}
-	in := bufio.NewReader(io.LimitReader(f, size-r.d.Offset))
-	for {
-		b, err := in.ReadBytes('\n')
-		if errors.Is(err, io.EOF) {
-			return size, nil
-		}
-		if err != nil {
-			return size, err
-		}
+	return size, scan(f, r.d.Offset, size, func(b []byte) {
 		r.d.Offset += int64(len(b))
 		if !skip {
 			r.take(b, now)
+			r.remember(b)
 		}
 		skip = false
+	})
+}
+
+func scan(f *os.File, from, to int64, each func([]byte)) error {
+	if _, err := f.Seek(from, io.SeekStart); err != nil {
+		return err
+	}
+	in := bufio.NewReader(io.LimitReader(f, to-from))
+	for {
+		b, err := in.ReadBytes('\n')
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		each(b)
 	}
 }
 
