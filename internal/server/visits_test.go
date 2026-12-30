@@ -7,7 +7,7 @@ import (
 
 func TestVisitorDetailsNeedASignIn(t *testing.T) {
 	_, h, c := setup(t)
-	for _, path := range []string{"/api/visits", "/api/visits/setup"} {
+	for _, path := range []string{"/api/visits", "/api/visits/setup", "/api/logs/traefik", "/api/logs/requests"} {
 		res, err := c.Get(h.URL + path)
 		if err != nil {
 			t.Fatal(err)

@@ -33,6 +33,9 @@ func (s *Server) countsEnabled() bool {
 }
 
 func (s *Server) Count(ctx context.Context) {
+	if s.Visits != nil {
+		s.Visits.Skip = s.ownPolling
+	}
 	t := time.NewTicker(countEvery)
 	defer t.Stop()
 	for {

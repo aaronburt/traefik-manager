@@ -25,6 +25,7 @@ type Logs struct {
 	File    string
 	JSON    bool
 	Dir     string
+	Level   string
 }
 
 func AccessLog(b []byte) Logs {
@@ -40,6 +41,7 @@ func AccessLog(b []byte) Logs {
 	}
 	if v, ok := key(m, "log"); ok {
 		main, _ := v.(map[string]any)
+		out.Level = at(main, "level")
 		if f := at(main, "filePath"); f != "" {
 			out.Dir = path.Dir(f)
 		}

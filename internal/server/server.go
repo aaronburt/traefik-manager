@@ -196,6 +196,8 @@ func (s *Server) Handler() http.Handler {
 	as(store.Admin, "GET /api/restart", s.restartStatus)
 	as(store.Admin, "GET /api/counts/setup", s.countsPlan)
 	as(store.Admin, "POST /api/counts/setup", s.countsOn)
+	as(store.Admin, "GET /api/logs/traefik", s.traefikLog)
+	as(store.Admin, "GET /api/logs/requests", s.requestLog)
 	as(store.Admin, "GET /api/visits", s.listVisits)
 	as(store.Admin, "GET /api/visits/setup", s.visitsPlan)
 	as(store.Admin, "POST /api/visits/setup", s.visitsOn)

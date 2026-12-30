@@ -193,6 +193,20 @@ the entry point trusts it (`forwardedHeaders.trustedIPs`).
 To turn it off, remove the `accessLog` section from `traefik.yml` and restart
 Traefik. What was kept is deleted within a week.
 
+## Logs
+
+Admins can read Traefik's log and the latest requests under **Logs**, and search
+them. The page updates by itself, and holds still while you scroll down or have
+an entry open.
+
+- **Traefik** needs `TRAEFIK_LOG_FILE`, as in `example/compose.yml`, with
+  Traefik's log written to a file. It searches the last 2 MB. At Traefik's
+  default log level only errors are written; `INFO` shows more.
+- **Requests** come from the access log that [Who's requesting](#whos-requesting)
+  turns on, up to 10 seconds late. The manager remembers the last 2,000, without
+  query strings and without this panel's own background requests. After the
+  manager restarts, it only has those still in the access log.
+
 ## Alerts
 
 Admins can add webhooks under Settings, Alerts: Discord, [ntfy](https://ntfy.sh),
@@ -277,7 +291,7 @@ you must set.
 | `TRAEFIK_API_URL` | `http://traefik:8080` | May hold a username and password |
 | `TRAEFIK_STATIC_FILE` | none | `traefik.yml`, to list certificate resolvers and turn on request counts |
 | `TRAEFIK_METRICS_URL` | `/metrics` at the API address | Where the request counts are read from |
-| `TRAEFIK_LOG_FILE` | none | To show why a certificate failed. Needs log level `INFO` |
+| `TRAEFIK_LOG_FILE` | none | To show Traefik's log, and why a certificate failed, which needs log level `INFO` |
 | `RESTARTER_SOCKET` | none | Turns on restarting |
 | `PLUGINS` | none | Such as `oauth=http://oauth:9100`. See Plugins |
 | `TRUSTED_PROXIES` | none | Networks whose `X-Forwarded-For` is believed |

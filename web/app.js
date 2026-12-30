@@ -1,5 +1,5 @@
 import { TYPES, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, showAddr } from './model.js';
-import { S, V, NAV, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, routeRows, shortText, visitsOf, routeFlow, tryUrl, tryResult, asRoute, asYaml, tlsRules, gutter, isAdmin } from './views.js';
+import { S, V, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, routeRows, shortText, visitsOf, routeFlow, tryUrl, tryResult, asRoute, asYaml, tlsRules, gutter, isAdmin, navList, logRows } from './views.js';
 
 const $ = s => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -118,7 +118,7 @@ const update = () => {
   if (running && S.D.version !== running) return location.reload();
   running = S.D.version;
   frame();
-  if (screenOf(S.view) || pluginId(S.view) || ['access', 'alerts', 'phones', 'plugins', 'updates', 'restart', 'request-counts', 'preferences'].includes(S.view) || visitsOf(S.view) != null) return;
+  if (screenOf(S.view) || pluginId(S.view) || ['access', 'alerts', 'phones', 'plugins', 'updates', 'restart', 'request-counts', 'preferences', 'logs'].includes(S.view) || visitsOf(S.view) != null) return;
   const a = document.activeElement, inside = $('#main')?.contains(a) && a !== $('#main');
   const same = !inside ? '' : a.id ? '#' + CSS.escape(a.id) : a.getAttribute('href') ? `#main a[href="${CSS.escape(a.getAttribute('href'))}"]` : a.dataset.a ? `#main [data-a="${a.dataset.a}"]${a.dataset.id ? `[data-id="${CSS.escape(a.dataset.id)}"]` : ''}` : '#main h1';
   if (S.view === 'routes' && !!$('#fper') === (S.D.counts.state === 'on')) { if ($('#short')) $('#short').textContent = shortText(); $('#rows').innerHTML = routeRows(); if (inside && !document.contains(a)) $(same)?.focus({ preventScroll: true }); return; }
@@ -260,6 +260,7 @@ const nav = first => {
     if (pluginId(old)) S.plugin = S.pform = null;
     if (old === 'access' && h !== 'access') S.link = null;
     if (old === 'updates') S.updates = null;
+    if (old === 'logs') { clearTimeout(logTimer); logAsk++; S.log.data = null; S.log.paused = false; }
     if ((old === 'restart' || old === 'request-counts') && S.restart?.state !== 'restarting') S.restart = null;
     if (old === 'request-counts') S.setup = null;
     if (visitsOf(old) != null) { clearTimeout(visitTimer); S.visits = S.setup = null; S.vis.domain = ''; if (S.restart?.state !== 'restarting') S.restart = null; }
@@ -279,6 +280,7 @@ const nav = first => {
   if (h === 'updates' && isAdmin() && S.D.canUpdate) watchUpdates();
   if (h === 'restart' && isAdmin() && S.D.canRestart) watchRestart();
   if (h === 'request-counts' && isAdmin()) loadSetup();
+  if (h === 'logs' && isAdmin()) loadLog();
   if (visitsOf(h) != null && isAdmin()) { loadVisits(true); watchRestart(); }
 };
 const loadPeople = async focus => {
@@ -338,6 +340,29 @@ const loadVisits = async first => {
     if (before !== JSON.stringify([v, setup])) showVisits(first);
   } catch (x) { if (x.status === 401 || x.status === 403) return; if (n === visitAsk && !S.visits && S.view === view) { S.visits = { state: 'broken', error: x.message }; showVisits(first); } }
   if (n === visitAsk && S.view === view) visitTimer = setTimeout(loadVisits, 10000);
+};
+
+let logTimer = 0, logAsk = 0, logTyping = 0;
+const showLog = () => {
+  const box = $('#lines'); if (!box) return;
+  const html = logRows();
+  if (box.dataset.was === html) return;
+  const open = new Set([...box.querySelectorAll('details[open]')].map(d => d.dataset.k)), at = box.contains(document.activeElement) && document.activeElement.closest('details')?.dataset.k;
+  box.innerHTML = html; box.dataset.was = html;
+  box.querySelectorAll('details').forEach(d => { d.open = open.has(d.dataset.k); if (at && d.dataset.k === at) d.querySelector('summary').focus({ preventScroll: true }); });
+};
+const reading = () => S.log.paused || document.hidden || scrollY > 200 || !!$('#lines details[open]') || !!$('#lines')?.contains(getSelection().anchorNode) && !getSelection().isCollapsed;
+const loadLog = async tick => {
+  clearTimeout(logTimer);
+  if (S.view !== 'logs' || !isAdmin()) return;
+  const n = ++logAsk, l = S.log;
+  if (tick !== 'tick' || !reading()) try {
+    const d = await api('GET', `/api/logs/${l.view}?` + new URLSearchParams({ level: l.level[l.view], q: l.q.trim() }), null, true);
+    if (n !== logAsk || S.view !== 'logs') return;
+    if (tick !== 'tick' || !reading()) { l.data = d; showLog(); }
+    if (tick === 'filter') say(many((d.lines || d.requests || []).length, 'entry', 'entries') + ' shown');
+  } catch (x) { if (n !== logAsk || S.view !== 'logs' || x.status === 401 || x.status === 403) return; if (!l.data) { l.data = { state: 'broken', error: x.message }; showLog(); } }
+  if (n === logAsk && S.view === 'logs') logTimer = setTimeout(loadLog, 5000, 'tick');
 };
 
 const loadPlugins = async () => {
@@ -567,6 +592,7 @@ const ACT = {
   },
   asyaml: () => edit(d => { d.yaml = asYaml(d); d.err = {}; }, '#yaml'),
   del: remove, undo,
+  logpause: t => { S.log.paused = !S.log.paused; t.setAttribute('aria-pressed', S.log.paused); if (!S.log.paused) loadLog(); },
   countson: t => run(t, async () => { S.restart = await api('POST', '/api/counts/setup', { sum: S.setup.sum }); render('#main h1'); setTimeout(watchRestart, 1000); }, x => { toast(x.message); S.setup = null; render('#main h1'); loadSetup(); }),
   visitson: t => run(t, async () => { S.restart = await api('POST', '/api/visits/setup', { sum: S.setup.sum }); render('#main h1'); setTimeout(watchRestart, 1000); }, x => { toast(x.message); S.setup = S.visits = null; render('#main h1'); loadVisits(true); }),
   keep: t => run(t, async () => { await api('POST', `/api/applied/${t.dataset.id}/confirm`); await load(); update(); $('#main').focus(); toast('Changes kept.'); }),
@@ -646,7 +672,7 @@ const SUBMIT = {
 
 let pi = 0, pl = [];
 const palList = q => {
-  const l = [...NAV.map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ['Phones', 'Page', 'phones'], ...(isAdmin() ? [['People and sign-in', 'Page', 'access'], ['Alerts', 'Page', 'alerts'], ['Plugins', 'Page', 'plugins'], ...(S.D.canUpdate ? [['Updates', 'Page', 'updates']] : []), ['Restart Traefik', 'Page', 'restart']] : []),
+  const l = [...navList().map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ['Phones', 'Page', 'phones'], ...(isAdmin() ? [['People and sign-in', 'Page', 'access'], ['Alerts', 'Page', 'alerts'], ['Plugins', 'Page', 'plugins'], ...(S.D.canUpdate ? [['Updates', 'Page', 'updates']] : []), ['Restart Traefik', 'Page', 'restart']] : []),
     ...all('routers').map(r => [r.name + ' ' + (r.addresses?.[0]?.host || ''), 'Route', id('route', r)]), ...all('services').map(r => [r.name, 'Service', id('service', r)]), ...all('middlewares').map(r => [r.name, 'Middleware', id('middleware', r)]), ...(isAdmin() ? [['Add route', 'Action', 'new-route']] : [])];
   pl = l.filter(x => x.join(' ').toLowerCase().includes(q.toLowerCase())).slice(0, 8); pi = 0; palDraw();
 };
@@ -697,6 +723,7 @@ document.addEventListener('input', ev => {
   const t = ev.target, f = t.dataset.f;
   if (t.id === 'pq') return palList(t.value);
   if (t.id === 'q') { S.f.q = t.value; $('#rows').innerHTML = routeRows(); return; }
+  if (t.id === 'lq') { S.log.q = t.value; clearTimeout(logTyping); logTyping = setTimeout(loadLog, 250, 'filter'); return; }
   if (t.id === 'try') { const d = form(); if (d) d.tryv = t.value; return testAddress(); }
   if (t.closest('#plugf')) { if (t.id === 'pon') S.pform.on = t.checked; else S.pform.settings[t.dataset.pf] = t.value; return; }
   const d = form();
@@ -710,6 +737,8 @@ document.addEventListener('input', ev => {
 document.addEventListener('change', ev => {
   const t = ev.target;
   if (t.name === 'vper' || t.name === 'vby') { S.vis[t.name === 'vper' ? 'period' : 'by'] = t.value; render('#' + t.id); loadVisits(); }
+  if (t.name === 'lview') { S.log.view = t.value; S.log.data = null; render('#' + t.id); loadLog(); }
+  if (t.id === 'llev') { S.log.level[S.log.view] = t.value; loadLog('filter'); }
   if (t.id === 'vdom') { S.vis.domain = t.value; loadVisits(); }
   if (t.name === 'mper') { S.f.per = t.value; S.bar = -1; render('#' + t.id); }
   if (t.id === 'fper') { S.f.per = t.value; $('#rows').innerHTML = routeRows(); $('#short').textContent = shortText(); say($('#short').textContent || 'Counts updated'); }
