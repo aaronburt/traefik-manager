@@ -61,6 +61,12 @@ computer only. It needs Docker, and no domain. On Windows:
 Elsewhere, run `docker compose up -d --build --wait`, `docker compose logs manager`
 and `docker compose down` in `try/`.
 
+## Android app
+
+A native app for a phone: check routes and traffic, edit and apply changes, get
+alerts as notifications and keep a widget on the home screen. See
+[android/README.md](android/README.md).
+
 ## Updating
 
 Read the [release notes](https://github.com/aaronburt/traefik-manager/releases), then run this in the folder with your
@@ -75,7 +81,8 @@ docker compose pull && docker compose up -d
 | `latest` | Every release. The example uses this |
 | `0.2` | Nothing. It stays on that version |
 
-Every change merged into `main` is a release, numbered `0.2`, `0.3` and so on.
+Every change merged into `main` is a release, numbered `0.2`, `0.3` and so on,
+unless it only touches the Android app.
 A release may need changes from you, and its notes say so. If your compose file
 has `0.1`, change it to `latest`, because `0.1` gets nothing newer. Use the same
 tag for the manager and its OAuth plugin:

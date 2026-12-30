@@ -28,7 +28,10 @@ type Message struct {
 	Text   string
 	Time   time.Time
 	Panel  string
+	Key    string
 }
+
+var errMuted = errors.New("muted")
 
 var client = &http.Client{
 	Timeout:       10 * time.Second,
@@ -80,6 +83,19 @@ func request(ctx context.Context, h store.Webhook, m Message) (*http.Request, er
 		header.Set("Priority", priority)
 		header.Set("Tags", tag)
 		header.Set("Click", m.Panel)
+	case Push:
+		if until, ok := h.Muted[m.Key]; ok && m.Time.Before(until) {
+			return nil, errMuted
+		}
+		text := m.Text
+		body, err = json.Marshal(map[string]string{"status": m.Status, "severity": m.severity(), "title": cut(m.Title, 250), "message": cut(text, 1000), "key": cut(m.Key, 500)})
+		if err == nil {
+			body, err = encrypt(body, h.P256dh, h.Auth)
+		}
+		header.Set("Content-Type", "application/octet-stream")
+		header.Set("Content-Encoding", "aes128gcm")
+		header.Set("TTL", "86400")
+		header.Set("Urgency", "high")
 	default:
 		body, err = json.Marshal(struct {
 			Source   string    `json:"source"`
@@ -111,6 +127,9 @@ func request(ctx context.Context, h store.Webhook, m Message) (*http.Request, er
 
 func Send(ctx context.Context, h store.Webhook, m Message) error {
 	req, err := request(ctx, h, m)
+	if errors.Is(err, errMuted) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}

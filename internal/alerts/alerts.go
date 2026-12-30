@@ -129,7 +129,7 @@ func (m *Monitor) Observe(l Look) {
 		case held(p.Key, p.Level):
 			delete(m.since, p.Key)
 			m.told[p.Key], changed = p, true
-			send = append(send, Message{Status: "problem", Level: p.Level, Title: p.Title, Text: p.Text})
+			send = append(send, Message{Status: "problem", Key: p.Key, Level: p.Level, Title: p.Title, Text: p.Text})
 		}
 	}
 	for key := range m.since {
@@ -155,7 +155,7 @@ func (m *Monitor) Observe(l Look) {
 		if p.Gone != "" && !l.Known[key] {
 			title = p.Gone
 		}
-		send = append(send, Message{Status: "resolved", Title: title})
+		send = append(send, Message{Status: "resolved", Key: key, Title: title})
 	}
 	if changed {
 		m.save()

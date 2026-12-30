@@ -84,7 +84,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) signInCode(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Token, Code string }
+	var in struct{ Token, Code, Device string }
 	if !read(w, r, &in) {
 		return
 	}
@@ -127,17 +127,29 @@ func (s *Server) signInCode(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	delete(s.halfs, key)
 	s.mu.Unlock()
-	if err == nil {
+	device := ""
+	if err == nil && in.Device != "" {
+		device, err = s.addDevice(h.person, in.Device)
+	} else if err == nil {
 		err = s.start(w, h.person)
 	}
 	if err != nil {
 		fail(w, err)
 		return
 	}
+	if device != "" {
+		reply(w, 200, map[string]string{"next": "done", "token": device})
+		return
+	}
 	reply(w, 200, map[string]string{"next": "done"})
 }
 
 func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
+	if t, ok := bearer(r); ok {
+		_ = s.Store.Update(func(d *store.Data) error { delete(d.Devices, auth.Digest(t)); return nil })
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if c, err := r.Cookie(s.cookieName()); err == nil {
 		_ = s.Store.Update(func(d *store.Data) error { delete(d.Sessions, auth.Digest(c.Value)); return nil })
 	}

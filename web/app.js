@@ -118,7 +118,7 @@ const update = () => {
   if (running && S.D.version !== running) return location.reload();
   running = S.D.version;
   frame();
-  if (screenOf(S.view) || pluginId(S.view) || ['access', 'alerts', 'plugins', 'updates', 'restart', 'request-counts', 'preferences'].includes(S.view) || visitsOf(S.view) != null) return;
+  if (screenOf(S.view) || pluginId(S.view) || ['access', 'alerts', 'phones', 'plugins', 'updates', 'restart', 'request-counts', 'preferences'].includes(S.view) || visitsOf(S.view) != null) return;
   const a = document.activeElement, inside = $('#main')?.contains(a) && a !== $('#main');
   const same = !inside ? '' : a.id ? '#' + CSS.escape(a.id) : a.getAttribute('href') ? `#main a[href="${CSS.escape(a.getAttribute('href'))}"]` : a.dataset.a ? `#main [data-a="${a.dataset.a}"]${a.dataset.id ? `[data-id="${CSS.escape(a.dataset.id)}"]` : ''}` : '#main h1';
   if (S.view === 'routes' && !!$('#fper') === (S.D.counts.state === 'on')) { if ($('#short')) $('#short').textContent = shortText(); $('#rows').innerHTML = routeRows(); if (inside && !document.contains(a)) $(same)?.focus({ preventScroll: true }); return; }
@@ -198,7 +198,7 @@ const render = focus => {
   const plug = pluginId(S.view);
   const seen = visitsOf(S.view);
   $('#main').innerHTML = sc ? screen(sc) : plug ? pluginPage(plug) : seen != null ? V.visitors(seen) : V[S.view]();
-  const list = sc ? sc.list : plug ? 'plugins' : seen != null ? 'overview' : S.view, sec = list === 'request-counts' ? 'routes' : ['access', 'alerts', 'plugins', 'updates', 'restart'].includes(list) ? 'preferences' : list;
+  const list = sc ? sc.list : plug ? 'plugins' : seen != null ? 'overview' : S.view, sec = list === 'request-counts' ? 'routes' : ['access', 'alerts', 'phones', 'plugins', 'updates', 'restart'].includes(list) ? 'preferences' : list;
   document.querySelectorAll('[data-nav]').forEach(a => a.dataset.nav === sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   document.querySelectorAll('[data-w]').forEach(x => { x.style.width = x.dataset.w + '%'; });
   document.querySelectorAll('[data-h]').forEach(x => { x.style.height = x.dataset.h + '%'; });
@@ -273,6 +273,7 @@ const nav = first => {
   if (first) render(); else { render('#main h1'); scrollTo(0, 0); }
   if (h === 'access' && isAdmin()) loadPeople();
   if (h === 'alerts' && isAdmin()) loadHooks();
+  if (h === 'phones') { S.pair = null; S.phones = null; loadPhones(); } else clearInterval(phonePoll);
   if (h === 'plugins' && isAdmin()) loadPlugins();
   if (pluginId(h) && isAdmin()) loadPlugin(pluginId(h));
   if (h === 'updates' && isAdmin() && S.D.canUpdate) watchUpdates();
@@ -288,6 +289,21 @@ const loadPeople = async focus => {
 const loadHooks = async focus => {
   try { S.hooks = await api('GET', '/api/webhooks'); if (S.view === 'alerts') render(focus || '#main h1'); }
   catch (x) { if (S.D) toast(x.message); }
+};
+
+let phonePoll = 0;
+const loadPhones = async focus => {
+  try { S.phones = await api('GET', '/api/devices'); if (S.view === 'phones') render(focus || '#main h1'); }
+  catch (x) { if (S.D) toast(x.message); }
+};
+const watchPhones = () => {
+  const had = new Set((S.phones || []).map(x => x.id)), until = Date.now() + 3e5;
+  clearInterval(phonePoll);
+  phonePoll = setInterval(async () => {
+    if (S.view !== 'phones' || !S.pair || Date.now() > until) return clearInterval(phonePoll);
+    const l = await api('GET', '/api/devices').catch(() => null);
+    if (l?.some(x => !had.has(x.id))) { clearInterval(phonePoll); S.phones = l; S.pair = null; render('#main h1'); toast('Phone added.'); }
+  }, 3000);
 };
 
 const loadSetup = async () => {
@@ -580,6 +596,13 @@ const ACT = {
     if (S.sure !== i) { S.sure = i; render(again); say('Press again to remove'); return; }
     run(t, async () => { const p = S.people.find(p => p.id === i); await api('DELETE', '/api/people/' + enc(i)); S.sure = ''; if (S.link?.name === p.name) S.link = null; toast(p.name + ' removed.'); await loadPeople(); });
   },
+  addphone: t => run(t, async () => { S.pair = await api('POST', '/api/devices/pair'); render('#pair'); watchPhones(); }),
+  donephone: () => { S.pair = null; loadPhones(); },
+  delphone: t => {
+    const i = t.dataset.id, again = `[data-a=delphone][data-id="${CSS.escape(i)}"]`;
+    if (S.sure !== i) { S.sure = i; render(again); say('Press again to remove'); return; }
+    run(t, async () => { await api('DELETE', '/api/devices/' + enc(i)); S.sure = ''; toast('Phone removed.'); await loadPhones(); });
+  },
   testhook: t => {
     const i = t.dataset.id, again = `[data-a=testhook][data-id="${CSS.escape(i)}"]`;
     run(t, async () => { await api('POST', `/api/webhooks/${enc(i)}/test`); toast('Test sent.'); await loadHooks(again); }, async x => { await loadHooks(again); toast(x.message); });
@@ -623,7 +646,7 @@ const SUBMIT = {
 
 let pi = 0, pl = [];
 const palList = q => {
-  const l = [...NAV.map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ...(isAdmin() ? [['People and sign-in', 'Page', 'access'], ['Alerts', 'Page', 'alerts'], ['Plugins', 'Page', 'plugins'], ...(S.D.canUpdate ? [['Updates', 'Page', 'updates']] : []), ['Restart Traefik', 'Page', 'restart']] : []),
+  const l = [...NAV.map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ['Phones', 'Page', 'phones'], ...(isAdmin() ? [['People and sign-in', 'Page', 'access'], ['Alerts', 'Page', 'alerts'], ['Plugins', 'Page', 'plugins'], ...(S.D.canUpdate ? [['Updates', 'Page', 'updates']] : []), ['Restart Traefik', 'Page', 'restart']] : []),
     ...all('routers').map(r => [r.name + ' ' + (r.addresses?.[0]?.host || ''), 'Route', id('route', r)]), ...all('services').map(r => [r.name, 'Service', id('service', r)]), ...all('middlewares').map(r => [r.name, 'Middleware', id('middleware', r)]), ...(isAdmin() ? [['Add route', 'Action', 'new-route']] : [])];
   pl = l.filter(x => x.join(' ').toLowerCase().includes(q.toLowerCase())).slice(0, 8); pi = 0; palDraw();
 };

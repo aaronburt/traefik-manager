@@ -46,6 +46,26 @@ type Webhook struct {
 	Format string `json:"format"`
 	URL    string `json:"url"`
 	Token  string `json:"token,omitempty"`
+
+	P256dh string               `json:"-"`
+	Auth   string               `json:"-"`
+	Muted  map[string]time.Time `json:"-"`
+}
+
+type Push struct {
+	URL    string `json:"url"`
+	P256dh string `json:"p256dh"`
+	Auth   string `json:"auth"`
+}
+
+type Device struct {
+	ID      string               `json:"id"`
+	Person  string               `json:"person"`
+	Name    string               `json:"name"`
+	Created time.Time            `json:"created"`
+	Seen    time.Time            `json:"seen"`
+	Push    *Push                `json:"push,omitempty"`
+	Muted   map[string]time.Time `json:"muted,omitempty"`
 }
 
 type Draft struct {
@@ -71,6 +91,7 @@ type Applied struct {
 type Data struct {
 	People      []Person           `json:"people"`
 	Sessions    map[string]Session `json:"sessions"`
+	Devices     map[string]Device  `json:"devices,omitempty"`
 	IdleMinutes int                `json:"idleMinutes"`
 	Plugins     map[string]Plugin  `json:"plugins,omitempty"`
 	Drafts      map[string]Draft   `json:"drafts"`
@@ -82,6 +103,11 @@ func (d *Data) DropSessions(person, keep string) {
 	for k, x := range d.Sessions {
 		if x.Person == person && k != keep {
 			delete(d.Sessions, k)
+		}
+	}
+	for k, x := range d.Devices {
+		if x.Person == person && k != keep {
+			delete(d.Devices, k)
 		}
 	}
 }
@@ -136,6 +162,9 @@ func (s *Store) decode() *Data {
 	}
 	if d.Sessions == nil {
 		d.Sessions = map[string]Session{}
+	}
+	if d.Devices == nil {
+		d.Devices = map[string]Device{}
 	}
 	if d.Drafts == nil {
 		d.Drafts = map[string]Draft{}
