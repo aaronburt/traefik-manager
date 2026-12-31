@@ -103,20 +103,20 @@ class LiveTest {
         api.request("POST", "/api/config/http/services/phone-svc", ServiceForm("", "http", true, listOf("http://127.0.0.1:8001"), check = "/", sticky = true, extra = "passHostHeader: false").body())
         api.request("POST", "/api/config/tcp/services/phone-tcp", ServiceForm("", "tcp", true, listOf("127.0.0.1:8001")).body())
         val hash = api.obj("POST", "/api/hash", JSONObject().put("password", "secret pass")).getString("hash")
-        for (type in TYPES) {
+        for (type in TYPES.filter { it.name != "errors" }) {
             val values = mapOf("average" to "5", "prefixes" to "/a", "sourceRange" to "10.0.0.0/8", "users" to "a:$hash", "stsSeconds" to "60", "permanent" to "true")
             api.request("POST", "/api/config/http/middlewares/phone-${type.name}", MiddlewareForm("", "http", true, type.name, values).body())
         }
         api.request("POST", "/api/config/tls/options/phone-tls", TlsForm("", true, min = "VersionTLS13", sni = true).body())
         api.request("POST", "/api/config/http/routers/phone-full", panel().newRoute().copy(addresses = listOf(Address("full.localhost")), service = "phone-svc", https = "file", ports = listOf("websecure"), options = "phone-tls", priority = "7", extra = "observability:\n  accessLogs: false").body())
-        until("everything waiting") { it.changes.size == 5 + TYPES.size - 1 }
+        until("everything waiting") { it.changes.size == 5 + TYPES.size - 2 }
         val applied = api.obj("POST", "/api/apply")
         assertTrue(applied.toString(), applied.getBoolean("landed"))
         until("it all applied") { p ->
             p.changes.isEmpty() && p.find("routers", "http", "phone-full")?.level == "ok" &&
-                TYPES.all { p.find("middlewares", "http", "phone-${it.name}")?.level.let { l -> l != null && l != "bad" } }
+                TYPES.filter { it.name != "errors" }.all { p.find("middlewares", "http", "phone-${it.name}")?.level.let { l -> l != null && l != "bad" } }
         }
-        for (type in TYPES) assertEquals(type.name, MiddlewareForm.of(panel().find("middlewares", "http", "phone-${type.name}")!!).type)
+        for (type in TYPES.filter { it.name != "errors" }) assertEquals(type.name, MiddlewareForm.of(panel().find("middlewares", "http", "phone-${type.name}")!!).type)
         val again = RouteForm.of(panel().find("routers", "http", "phone-full")!!)
         api.request("PUT", "/api/config/http/routers/phone-full", again.body())
         api.request("PUT", "/api/config/http/services/phone-svc", ServiceForm.of(panel().find("services", "http", "phone-svc")!!).body())
@@ -140,6 +140,30 @@ class LiveTest {
         assertTrue(api.obj("POST", "/api/devices/pair", body("code" to totp(secret, System.currentTimeMillis() / 30_000))).getString("qr").startsWith("data:image/png"))
         api.request("PUT", "/api/settings/sign-in", body("keepDays" to 7))
         api.request("PUT", "/api/settings/idle", body("minutes" to 30))
+
+        val conditions = listOf(Address("cond.localhost", also = listOf(Condition("Method", value = "get, post"), Condition("Header", true, "X-A", "1"), Condition("ClientIP", value = "10.0.0.0/8, 127.0.0.1"))))
+        api.request("POST", "/api/config/http/routers/phone-cond", RouteForm.new().copy(addresses = conditions, service = "shop", https = "off").body())
+        until("the conditional route") { it.find("routers", "http", "phone-cond") != null }
+        val cond = panel().find("routers", "http", "phone-cond")!!
+        assertEquals(cond.definition.getString("rule"), ruleFor(conditions, "http"))
+        assertEquals(3, cond.addresses.single().also.size)
+
+        val pages = MiddlewareForm("", "http", true, "errors", mapOf("status" to "500-599"), service = "shop")
+        val made = api.obj("POST", "/api/error-pages", JSONObject().put("name", "phone-oops").put("html", PAGE_HTML).put("service", "shop"))
+        api.request("POST", "/api/config/http/middlewares/phone-oops", pages.copy(query = made.getString("query")).body())
+        until("the error page") { it.find("middlewares", "http", "phone-oops") != null }
+        val saved = MiddlewareForm.of(panel().find("middlewares", "http", "phone-oops")!!)
+        assertEquals("errors", saved.type)
+        assertEquals(PAGE_HTML, api.obj("GET", "/api/error-pages/${saved.page}").getString("html"))
+
+        val policy = PolicyForm(name = "Compressed", middlewares = listOf("compress"))
+        assertTrue(api.obj("POST", "/api/policies/check", policy.body()).getJSONArray("breaches").length() > 0)
+        api.request("POST", "/api/policies", policy.body())
+        until("the policy") { it.policies.size == 1 && it.policiesOn && it.liveRoutes.any { r -> r.breaks.isNotEmpty() } }
+        api.request("PUT", "/api/policies", body("on" to false))
+        until("policies off") { !it.policiesOn }
+        api.request("DELETE", "/api/policies/${panel().policies[0].id}")
+        until("no policies") { it.policies.isEmpty() }
 
         api.request("POST", "/api/devices/current/mute", JSONObject().put("key", "route|http|shop").put("minutes", 60))
         api.request("POST", "/api/sign-out")

@@ -269,6 +269,13 @@ fun RouteScreen(
                 down.forEach { Text(it, fontFamily = Mono, fontSize = 14.sp) }
             }
         }
+        route.breaks.forEach { (policy, message) ->
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(WarnBg).padding(14.dp)) {
+                Text(message, color = Warn)
+                val found = panel.policies.firstOrNull { it.id == policy }
+                if (panel.isAdmin && found != null) TextButton({ m.open(Screen.Policy(found)) }) { Text("See policy") }
+            }
+        }
         if (route.addresses.isEmpty()) Text(route.shown, fontFamily = Mono)
         else route.addresses.forEach { Text(it.shown(route.proto), fontFamily = Mono) }
         Fact("Arrives on", if (route.entryPoints.isEmpty()) "Any entry point" else route.entryPoints.joinToString { name ->
@@ -304,10 +311,22 @@ private fun TestAddress(m: Model, route: Item) {
         mutableStateOf(if (a == null) "" else "https://" + a.host.replace("*", "any") + if (a.match == "prefix" || a.match == "exact") a.path else "/")
     }
     var answer by remember(route.name) { mutableStateOf("" to false) }
+    val wanted = route.addresses.firstOrNull()?.also.orEmpty().filter { !it.not }
+    var more by rememberSaveable(route.name) { mutableStateOf(wanted.isNotEmpty()) }
+    var method by rememberSaveable(route.name) { mutableStateOf(wanted.firstOrNull { it.type == "Method" }?.values?.firstOrNull() ?: "GET") }
+    var ip by rememberSaveable(route.name) { mutableStateOf(wanted.firstOrNull { it.type == "ClientIP" }?.values?.firstOrNull()?.substringBefore('/').orEmpty()) }
+    var headers by rememberSaveable(route.name) { mutableStateOf(wanted.filter { it.type == "Header" }.joinToString("\n") { "${it.key}: ${it.value}" }) }
     Heading("Test an address")
     Field("Web address", url, { url = it; answer = "" to false }, mono = true, keyboard = KeyboardType.Uri)
+    if (more) {
+        Field("Method", method, { method = it; answer = "" to false }, mono = true)
+        Field("Visitor IP", ip, { ip = it; answer = "" to false }, mono = true)
+        Field("Headers, one on each line", headers, { headers = it; answer = "" to false }, mono = true, lines = 2, hint = "X-Name: value")
+    } else TextButton({ more = true }) { Text("Request details") }
     Secondary("Test", Modifier.fillMaxWidth(), !m.busy && url.isNotBlank()) {
-        m.act("POST", "/api/test-address", JSONObject().put("url", url.trim())) { result ->
+        val sent = JSONObject()
+        lines(headers).filter { ':' in it }.forEach { sent.put(it.substringBefore(':').trim(), it.substringAfter(':').trim()) }
+        m.act("POST", "/api/test-address", JSONObject().put("url", url.trim()).put("method", method.trim()).put("ip", ip.trim()).put("headers", sent)) { result ->
             val names = (result as? JSONObject)?.optJSONArray("matches")?.objects().orEmpty().map { bare(it.optString("name")) }
             answer = when {
                 names.isEmpty() -> "No route matches. Visitors would see a 404 page." to false
@@ -424,7 +443,7 @@ fun EditScreen(
             if (form.isNew) {
                 Field("Name", newName, onName, mono = true)
                 Choice("Traffic type", listOf("http" to "Web (HTTP)", "tcp" to "Other (TCP)", "udp" to "Other (UDP)"), form.proto) {
-                    if (it != form.proto) onForm(form.copy(proto = it, service = "", middlewares = emptyList(), rule = null, https = if (it == "udp") "off" else form.https, ports = emptyList(), options = "default", priority = ""))
+                    if (it != form.proto) onForm(form.copy(addresses = form.addresses.map { a -> a.copy(also = a.also.filter { c -> c.type in conditionsFor(it) }) }, proto = it, service = "", middlewares = emptyList(), rule = null, https = if (it == "udp") "off" else form.https, ports = emptyList(), options = "default", priority = ""))
                 }
             }
             if (form.rule != null) {
@@ -433,11 +452,12 @@ fun EditScreen(
             } else if (form.proto != "udp") {
                 form.addresses.forEachIndexed { i, a ->
                     fun set(next: Address) = onForm(form.copy(addresses = form.addresses.toMutableList().also { it[i] = next }))
-                    Field(if (i == 0) "Domain" else "Domain ${i + 1}", a.host, { set(a.copy(host = it)) }, mono = true, keyboard = KeyboardType.Uri)
+                    Field(if (i == 0) "Domain (* for any)" else "Domain ${i + 1}", a.host, { set(a.copy(host = it)) }, mono = true, keyboard = KeyboardType.Uri)
                     if (form.proto == "http") {
                         Choice("Path", listOf("all" to "Any path", "prefix" to "Starts with", "exact" to "Exactly", "regex" to "Regex"), a.match) { set(a.copy(match = it)) }
                         if (a.match != "all") Field("Path to match", a.path, { set(a.copy(path = it)) }, mono = true)
                     }
+                    ConditionFields(form.proto, a.also) { set(a.copy(also = it)) }
                     if (form.addresses.size > 1) {
                         TextButton({ onForm(form.copy(addresses = form.addresses.filterIndexed { j, _ -> j != i })) }) { Text("Remove this domain") }
                     }
@@ -594,7 +614,7 @@ private data class Spot(val id: String, val label: String, val admin: Boolean = 
 private val SPOTS = listOf(
     Spot("services", "Services"), Spot("middlewares", "Middlewares"), Spot("certificates", "Certificates and TLS rules"),
     Spot("logs", "Logs", true), Spot("sessions", "Sessions and password"), Spot("phones", "Phones"), Spot("passkeys", "Passkeys"),
-    Spot("people", "People and sign-in", true), Spot("failed", "Failed sign-ins", true), Spot("alerts", "Alert webhooks", true),
+    Spot("policies", "Route policies", true), Spot("people", "People and sign-in", true), Spot("failed", "Failed sign-ins", true), Spot("alerts", "Alert webhooks", true),
     Spot("plugins", "Plugins", true), Spot("updates", "Updates", true), Spot("restart", "Restart Traefik", true), Spot("phone", "This phone"),
 )
 

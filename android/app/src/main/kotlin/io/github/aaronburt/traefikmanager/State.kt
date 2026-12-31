@@ -58,7 +58,8 @@ data class Item(val json: JSONObject) {
     val yaml: String get() = json.optString("yaml")
     val readOnly: String get() = json.optString("readOnly")
     val change: String get() = json.optString("change")
-    val addresses: List<Address> get() = json.optJSONArray("addresses")?.objects()?.map(::address).orEmpty()
+    val addresses: List<Address> get() = (json.optJSONArray("addresses") ?: json.optJSONArray("matches"))?.objects()?.map(::address).orEmpty()
+    val breaks: List<Pair<String, String>> get() = json.optJSONArray("breaks")?.objects()?.map { it.optString("policy") to it.optString("message") }.orEmpty()
     val service: String get() = bare(definition.getIgnoringCase("service")?.toString().orEmpty())
     val middlewares: List<String> get() = (definition.getIgnoringCase("middlewares") as? JSONArray)?.strings()?.map(::bare).orEmpty()
     val entryPoints: List<String> get() = (definition.getIgnoringCase("entryPoints") as? JSONArray)?.strings().orEmpty()
@@ -80,18 +81,29 @@ data class Item(val json: JSONObject) {
         }
 }
 
-data class Address(val host: String, val match: String = "all", val path: String = "") {
-    fun shown(proto: String): String =
-        host + if (proto == "tcp" || match == "all" || match.isEmpty()) "" else path + when (match) {
+data class Address(val host: String, val match: String = "all", val path: String = "", val also: List<Condition> = emptyList()) {
+    fun shown(proto: String): String {
+        val at = if (proto == "tcp" || match == "all" || match.isEmpty()) "" else path + when (match) {
             "prefix" -> "*"
             "regex" -> " (regex)"
             else -> ""
         }
+        val more = also.map { it.text() }
+        val main = if (host != "*" || proto == "tcp") host + at else if (at.isNotEmpty()) "Any domain, $at" else if (more.isEmpty()) "Any domain" else ""
+        return (listOf(main) + more).filter { it.isNotEmpty() }.joinToString(", ")
+    }
 
-    fun json(): JSONObject = JSONObject().put("host", host).put("match", match).put("path", path)
+    fun json(): JSONObject {
+        val o = JSONObject().put("host", host).put("match", match).put("path", path)
+        if (also.isNotEmpty()) o.put("also", JSONArray(also.map { it.json() }))
+        return o
+    }
 }
 
-fun address(o: JSONObject) = Address(o.optString("host"), o.optString("match", "all").ifEmpty { "all" }, o.optString("path"))
+fun address(o: JSONObject) = Address(
+    o.optString("host"), o.optString("match", "all").ifEmpty { "all" }, o.optString("path"),
+    o.optJSONArray("also")?.objects()?.map(::condition).orEmpty(),
+)
 
 fun bare(name: String) = name.removeSuffix("@file")
 
@@ -110,6 +122,8 @@ class Panel(val json: JSONObject) {
     val routes: List<Item> get() = items("routers").sortedBy { rank(it.level) }
     val liveRoutes: List<Item> get() = items("routers", "live")
     val attention: List<Item> get() = liveRoutes.filter { it.level == "bad" || it.level == "warn" }.sortedBy { rank(it.level) }
+    val policiesOn: Boolean get() = json.optJSONObject("policies")?.optBoolean("on") == true
+    val policies: List<PolicyForm> get() = json.optJSONObject("policies")?.optJSONArray("rules")?.objects()?.map(PolicyForm::of).orEmpty()
     val changes: List<JSONObject> get() = json.optJSONArray("changes")?.objects().orEmpty()
     val notifications: List<JSONObject> get() = json.optJSONArray("notifications")?.objects().orEmpty()
     val lastApplied: JSONObject? get() = json.optJSONObject("lastApplied")
@@ -242,16 +256,6 @@ data class RouteForm(
             )
         }
     }
-}
-
-fun ruleFor(addresses: List<Address>, proto: String): String {
-    val parts = addresses.filter { it.host.isNotBlank() }.map { a ->
-        val host = a.host.trim()
-        if (proto == "tcp") return@map "HostSNI(`$host`)"
-        val by = mapOf("prefix" to "PathPrefix", "exact" to "Path", "regex" to "PathRegexp")[a.match]
-        "Host(`$host`)" + if (by == null) "" else " && $by(`${a.path.trim()}`)"
-    }
-    return parts.joinToString(" || ") { if (parts.size > 1 && " && " in it) "($it)" else it }
 }
 
 data class Line(val mark: Char, val text: String)

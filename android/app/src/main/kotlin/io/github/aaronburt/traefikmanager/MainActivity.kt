@@ -339,6 +339,7 @@ class MainActivity : FragmentActivity() {
             is Screen.MiddlewareEdit -> MiddlewareEditScreen(m, panel, screen)
             is Screen.Upload -> UploadScreen(m, screen)
             is Screen.Tls -> TlsScreen(m, screen)
+            is Screen.Policy -> PolicyScreen(m, panel, screen)
             is Screen.Plugin -> PluginScreen(m, screen.id)
             is Screen.Setup -> SetupScreen(m, screen.visits)
             is Screen.Section -> when (screen.id) {
@@ -349,6 +350,7 @@ class MainActivity : FragmentActivity() {
                 "sessions" -> SessionsScreen(m)
                 "phones" -> PhonesScreen(m)
                 "passkeys" -> PasskeysScreen(m, ::createPasskey)
+                "policies" -> PoliciesScreen(m, panel)
                 "people" -> PeopleScreen(m)
                 "failed" -> FailedScreen(m)
                 "alerts" -> WebhooksScreen(m)

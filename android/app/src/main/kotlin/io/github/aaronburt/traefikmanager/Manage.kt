@@ -348,7 +348,11 @@ fun UpdatesScreen(m: Model, panel: Panel) {
         val busy = o.optString("busy")
         o.optJSONArray("items")?.objects()?.forEach { it ->
             val id = it.optString("id")
-            val name = if (id == "traefik") "Traefik" else "Traefik Manager"
+            val name = when (id) {
+                "traefik" -> "Traefik"
+                "restarter" -> "Restarter"
+                else -> "Traefik Manager"
+            }
             val latest = it.optString("latest")
             val state = if (busy == "updating" && o.optString("which") == id) "Updating" else when (it.optString("state")) {
                 "available" -> if (latest.isNotEmpty() && latest != it.optString("version")) "$latest is available" else "A newer image is available"
