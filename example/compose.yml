@@ -1,6 +1,6 @@
 # Traefik reads its configuration and can't write it. The manager writes the
 # dynamic folder only. The restarter can restart Traefik and, if you turn updates on,
-# replace Traefik and the manager with newer images.
+# replace Traefik, the manager and itself with newer images.
 services:
   traefik:
     image: traefik:v3.8

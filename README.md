@@ -104,8 +104,14 @@ old one is started again.
 
 It stays on your tag, so `traefik:v3.8` gets newer 3.8 releases and not 3.9. A
 digest (`@sha256:`) is never updated, and images that need a registry sign-in
-can't be downloaded. The restarter does not replace itself; `docker compose up -d`
-does.
+can't be downloaded.
+
+Updating the manager also updates the restarter, which has a line of its own for
+updating it alone. It starts its replacement, and stops itself once that one
+answers. If it doesn't, the old one carries on. It refuses if another container
+can write to the `/run/restarter` volume, because that may be a second restarter.
+A restarter from before this was added needs `docker compose pull && docker compose up -d`
+one last time.
 
 If your compose file is not the one in `example/`, give the `restarter` service
 `UPDATES: "true"`, and `MANAGER_CONTAINER` with the `container_name` of the
@@ -161,8 +167,8 @@ would load no file routes at all.
 Access to the Docker socket is control of the whole machine, so the manager
 does not have it. A second container, `restarter`, does. It has no network,
 and the only thing it can do is restart the container named in
-`TRAEFIK_CONTAINER`, and with `UPDATES` on, replace it and
-`MANAGER_CONTAINER` with newer images of the same tags.
+`TRAEFIK_CONTAINER`, and with `UPDATES` on, replace it,
+`MANAGER_CONTAINER` and itself with newer images of the same tags.
 
 ## Request counts
 
@@ -226,13 +232,38 @@ an entry open.
   query strings and without this panel's own background requests. After the
   manager restarts, it only has those still in the access log.
 
+## Route policies
+
+Optional rules for your routes, under Settings, Route policies. A policy covers
+every route, with exceptions, or only the ones you choose. Each covered route
+needs at least one of:
+
+- a middleware you pick, such as your sign-in page
+- **Local addresses only**: an IP allowlist with nothing but private ranges in it
+  (including `100.64.0.0/10`, which Tailscale uses)
+
+A middleware also counts inside a chain, on the route's service, on its parent
+routes, or on every entry point the route uses. If a route has to have two
+things, make two policies.
+
+**In the manager**, a change that would break a policy is refused, both when you
+save and when you apply. That includes changing a middleware that other routes
+rely on. Undoing the last apply is always allowed.
+
+**In files edited by hand**, nothing is blocked or switched off. The route keeps
+working, and shows a warning in the list, in Notifications and in your alerts.
+
+A policy looks at which middlewares a route has, not at what they do, so it can't
+tell whether a sign-in middleware is set up well. UDP routes can't have
+middlewares, so make them exceptions.
+
 ## Alerts
 
 Admins can add webhooks under Settings, Alerts: Discord, [ntfy](https://ntfy.sh),
 or any address that takes JSON. A message is sent when:
 
 - a certificate expires within 14 days, has expired, or fails to renew
-- a route stops working
+- a route stops working, or breaks a [policy](#route-policies)
 - a server fails its health check (Traefik only checks services that have one)
 - the manager can't reach Traefik
 - there are many failed sign-ins to the panel, 20 in 15 minutes unless you change it

@@ -3,10 +3,12 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -32,6 +34,8 @@ func TestAlerts(t *testing.T) {
 		switch {
 		case fail:
 			w.WriteHeader(500)
+		case r.URL.Path == "/api/version":
+			io.WriteString(w, `{"Version":"3.8.0"}`)
 		case broken && r.URL.Path == "/api/http/routers":
 			io.WriteString(w, `[{"name":"app@file","provider":"file","status":"disabled","error":["no such middleware"]}]`)
 		case broken && r.URL.Path == "/api/http/services":
@@ -150,4 +154,21 @@ func TestAlerts(t *testing.T) {
 	down = false
 	mu.Unlock()
 	expect(30*time.Second, "resolved: Route app is working again", "resolved: The app servers are up again", "resolved: The certificate for a.example is fine again")
+
+	yaml := "http:\n  routers:\n    app: {rule: Host(`a.example`), service: app%s}\n  services:\n    app: {loadBalancer: {servers: [{url: \"http://x\"}]}}\n  middlewares:\n    login: {forwardAuth: {address: \"http://auth\"}}\n"
+	route := func(extra string) {
+		if err := os.WriteFile(filepath.Join(s.Config.Dir, "a.yml"), []byte(fmt.Sprintf(yaml, extra)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	route("")
+	_ = s.Store.Update(func(d *store.Data) error {
+		d.Policies = []store.Policy{{ID: "p", Name: "Protected", All: true, Middlewares: []string{"login"}}}
+		return nil
+	})
+	expect(0)
+	expect(time.Minute, "problem: Route app breaks a policy")
+	route(", middlewares: [login]")
+	expect(0)
+	expect(time.Minute, "resolved: Route app no longer breaks a policy")
 }

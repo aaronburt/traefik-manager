@@ -44,6 +44,7 @@ type Report struct {
 
 type container struct {
 	ID           string `json:"Id"`
+	Name         string
 	Image        string
 	RestartCount int
 	State        struct {
@@ -54,8 +55,8 @@ type container struct {
 	Config     map[string]any
 	HostConfig map[string]any
 	Mounts     []struct {
-		Type, Name, Destination string
-		RW                      bool
+		Type, Name, Source, Destination string
+		RW                              bool
 	}
 	NetworkSettings         struct{ Networks map[string]map[string]any }
 	ImageManifestDescriptor struct{ Digest string }
@@ -488,8 +489,27 @@ func (h *helper) update(i int) {
 	time.Sleep(h.delay)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
+	if !h.apply(ctx, i) || h.report().Items[i].ID != "manager" {
+		return
+	}
+	items := h.report().Items
+	if i := slices.IndexFunc(items, func(it Item) bool { return it.ID == self && it.State == "available" }); i >= 0 {
+		h.mu.Lock()
+		h.which = self
+		h.mu.Unlock()
+		h.apply(ctx, i)
+	}
+}
+
+func (h *helper) apply(ctx context.Context, i int) bool {
 	it := h.report().Items[i]
-	if err := h.replace(ctx, it.Container); err != nil {
+	var err error
+	if it.ID == self {
+		err = h.handOver(ctx)
+	} else {
+		err = h.replace(ctx, it.Container)
+	}
+	if err != nil {
 		slog.Error("update failed", "container", it.Container, "error", err)
 		it.State, it.Error = "failed", err.Error()
 	} else {
@@ -497,6 +517,7 @@ func (h *helper) update(i int) {
 		it.State, it.Version, it.Latest, it.Error = "updated", cmp.Or(it.Latest, it.Version), "", ""
 	}
 	h.set(i, it)
+	return err == nil
 }
 
 func (h *helper) updateRoutes(mux *http.ServeMux) {

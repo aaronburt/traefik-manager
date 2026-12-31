@@ -12,6 +12,7 @@ import (
 
 	"github.com/aaronburt/traefik-manager/internal/alerts"
 	"github.com/aaronburt/traefik-manager/internal/auth"
+	"github.com/aaronburt/traefik-manager/internal/config"
 	"github.com/aaronburt/traefik-manager/internal/store"
 	"github.com/aaronburt/traefik-manager/internal/traefik"
 )
@@ -82,6 +83,7 @@ func (s *Server) lookForProblems(ctx context.Context) alerts.Look {
 		out.Partial = true
 		return out
 	}
+	s.policyProblems(ctx, &out, files)
 	s.certProblems(&out, s.allCerts(view{files: files, draft: files, live: live}))
 	return out
 }
@@ -134,6 +136,35 @@ func routeProblems(out *alerts.Look, live *traefik.State) {
 			}
 			out.Problems = append(out.Problems, p)
 		}
+	}
+}
+
+func (s *Server) policyProblems(ctx context.Context, out *alerts.Look, files config.Set) {
+	policies := s.Store.Get().ActivePolicies()
+	var live *traefik.State
+	if len(policies) > 0 {
+		if live = s.Config.Live(ctx); live == nil {
+			out.Partial = true
+			return
+		}
+	}
+	for _, proto := range []string{"http", "tcp", "udp"} {
+		for _, e := range files.Entries(proto + "/routers") {
+			out.Known["policy|"+e.Key()] = true
+		}
+	}
+	at := map[string]int{}
+	for _, b := range files.Breaches(live, policies) {
+		key := "policy|" + b.Kind + "/" + b.Route
+		if i, ok := at[key]; ok {
+			out.Problems[i].Text = short(out.Problems[i].Text+" "+b.Message, 500)
+			continue
+		}
+		at[key] = len(out.Problems)
+		out.Problems = append(out.Problems, alerts.Problem{
+			Key: key, Level: alerts.Warning, Title: fmt.Sprintf("Route %s breaks a policy", b.Route), Text: short(b.Message, 500),
+			Fixed: fmt.Sprintf("Route %s no longer breaks a policy", b.Route), Gone: fmt.Sprintf("Route %s was removed", b.Route),
+		})
 	}
 }
 
