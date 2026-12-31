@@ -1,5 +1,5 @@
-import { TYPES, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, codes, showAddr, PAGE_HTML } from './model.js';
-import { S, V, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, routeRows, shortText, visitsOf, routeFlow, tryUrl, tryResult, breachList, asRoute, asYaml, tlsRules, gutter, isAdmin, navList, logRows } from './views.js';
+import { TYPES, CONDITIONS, condition, conditionsFor, isKeyed, newAddress, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, codes, showAddr, PAGE_HTML } from './model.js';
+import { S, V, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, routeRows, shortText, visitsOf, routeFlow, tryUrl, tryAs, tryResult, breachList, asRoute, asYaml, tlsRules, gutter, isAdmin, navList, logRows } from './views.js';
 
 const $ = s => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -310,7 +310,10 @@ const refresh = () => {
   $('#flow').innerHTML = routeFlow(d); $('#yml').textContent = routeYaml(d);
   if ($('#rulep')) $('#rulep').textContent = rule(d);
   if ($('#prio')) $('#prio').placeholder = `Automatic (${rule(d).length})`;
-  if ($('#try') && d.tryv == null) $('#try').value = tryUrl(d);
+  if ($('#try')) {
+    const t = tryAs(d);
+    for (const [k, v] of [['#try', tryUrl(d)], ['#trym', t.method], ['#tryip', t.ip], ['#tryh', t.headers]]) if ($(k).value !== v) $(k).value = v;
+  }
   testAddress();
 };
 let polAsk = 0, polTimer = 0;
@@ -352,7 +355,8 @@ const testAddress = () => {
     const me = d ? d.id || d.name || 'this route' : screenOf(S.view)?.args[1];
     const ready = d && (d.custom != null ? d.custom.trim() : d.addr.every(a => a.host.trim()));
     if (d && !ready) return show(null);
-    try { show(await api('POST', '/api/test-address', d ? { url, name: me, route: { ...payload('routers', d), extra: '' } } : { url }), me); }
+    const as = { method: $('#trym').value.trim(), ip: $('#tryip').value.trim(), headers: Object.fromEntries($('#tryh').value.split('\n').filter(l => l.includes(':')).map(l => [l.slice(0, l.indexOf(':')).trim(), l.slice(l.indexOf(':') + 1).trim()])) };
+    try { show(await api('POST', '/api/test-address', d ? { ...as, url, name: me, route: { ...payload('routers', d), extra: '' } } : { ...as, url }), me); }
     catch (x) { show({ error: x.message }); }
   }, 300);
 };
@@ -541,7 +545,7 @@ const payload = (kind, d) => {
   const v = routeDef(d);
   if (d.custom != null || d.proto === 'udp') return { definition: v, extra: d.extra };
   delete v.rule;
-  return { definition: v, addresses: d.proto === 'tcp' ? d.addr.map(a => ({ host: a.host, match: 'all', path: '' })) : d.addr, extra: d.extra };
+  return { definition: v, addresses: d.proto === 'tcp' ? d.addr.map(a => ({ host: a.host, match: 'all', path: '', also: a.also.map(condition) })) : d.addr.map(a => ({ ...a, also: a.also.map(condition) })), extra: d.extra };
 };
 const kindOf = (c, d) => c.kind === 'options' || c.kind === 'certificates' ? 'tls/' + c.kind : `${d.proto}/${c.kind}`;
 const HOST = /^(\*\.)?([a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\.)*[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?$/;
@@ -550,6 +554,17 @@ const cleanAddress = (a, http) => {
   const m = a.host.match(/^([^/]+)(\/.*)$/);
   if (m) { a.host = m[1]; if (http && m[2] !== '/' && a.match === 'all') { a.match = 'prefix'; a.path = m[2]; } }
 };
+const wrongCondition = (c, k, E) => {
+  c.value = c.value.trim(); c.key = c.key.trim();
+  const { type, values } = condition(c), at = k + 'v';
+  if (isKeyed(type) && !c.key) E[k + 'k'] = 'Enter a name.';
+  else if (c.key.includes('`')) E[k + 'k'] = 'Remove the backtick.';
+  if (!values.length && type !== 'Query') E[at] = 'Enter a value.';
+  else if (c.value.includes('`')) E[at] = 'Remove the backtick.';
+  else if (/^Path(Prefix)?$/.test(type) && !c.value.startsWith('/')) E[at] = 'Start the path with a slash, such as /shop.';
+  else if (type === 'ClientIP' && values.some(x => !/^[0-9a-f.:]+(\/\d+)?$/i.test(x))) E[at] = 'Use IP addresses or ranges, such as 10.0.0.0/8.';
+  else if (type === 'Method' && values.some(x => !/^[A-Z-]+$/.test(x))) E[at] = 'Use methods such as GET or POST.';
+};
 const WRONG = {
   routers: d => {
     const E = {}, tcp = d.proto === 'tcp';
@@ -557,10 +572,11 @@ const WRONG = {
       if (d.custom != null) { if (!d.custom.trim()) E.custom = 'Enter a rule.'; }
       else d.addr.forEach((a, i) => {
         cleanAddress(a, !tcp);
-        if (!a.host) E['h' + i] = 'Enter a domain.';
-        else if (!(tcp && a.host === '*') && (!HOST.test(a.host) || tcp && a.host.startsWith('*'))) E['h' + i] = `"${a.host}" is not a valid domain. Use a form like app.example.com.`;
-        else for (const r of S.D.draft[d.proto + '/routers']) if (r.name !== d.id && r.addresses && !d.prio && !r.definition.priority && r.addresses.some(b => showAddr(b) === showAddr(a)) && (!d.ep.length || !r.definition.entryPoints || r.definition.entryPoints.some(p => d.ep.includes(p)))) E['h' + i] = `${r.name} already uses this address. Change it, or set a priority.`;
+        if (!a.host) E['h' + i] = 'Enter a domain, or * for any domain.';
+        else if (a.host !== '*' && (!HOST.test(a.host) || tcp && a.host.startsWith('*'))) E['h' + i] = `"${a.host}" is not a valid domain. Use a form like app.example.com.`;
+        else for (const r of S.D.draft[d.proto + '/routers']) if (r.name !== d.id && (r.addresses || r.matches) && !d.prio && !r.definition.priority && (r.addresses || r.matches).some(b => showAddr(b) === showAddr(a)) && (!d.ep.length || !r.definition.entryPoints || r.definition.entryPoints.some(p => d.ep.includes(p)))) E['h' + i] = `${r.name} already uses this address. Change it, or set a priority.`;
         if (!tcp && a.match !== 'all') { a.path = a.path.trim(); if (a.match !== 'regex' && !a.path.startsWith('/')) E['p' + i] = 'Start the path with a slash, such as /shop.'; else if (!a.path) E['p' + i] = 'Enter a pattern.'; else if (a.path.includes('`')) E['p' + i] = 'Remove the backtick from the path.'; }
+        a.also.forEach((c, j) => wrongCondition(c, `c${i}-${j}`, E));
       });
     }
     if (!d.svc) E.svc = 'Choose a service.';
@@ -702,8 +718,10 @@ const ACT = {
   sort: t => { const f = S.f, k = t.dataset.k; f.dir = f.sort === k ? -f.dir : 1; f.sort = k; $('#rows').innerHTML = routeRows(); $('#sort-' + k).focus(); },
   clear: () => { Object.assign(S.f, { q: '', st: '' }); render('#q'); },
   jump: t => { const x = $('#' + t.dataset.id); const box = x?.closest('details'); if (box) box.open = true; x?.focus(); x?.scrollIntoView({ block: 'center' }); },
-  addaddr: () => edit(d => d.addr.push({ host: '', match: 'all', path: '' }), '#h' + form().addr.length),
+  addaddr: () => edit(d => d.addr.push(newAddress()), '#h' + form().addr.length),
   deladdr: t => { edit(d => { d.addr.splice(+t.dataset.i, 1); d.err = {}; }, '#h0'); say('Address removed'); },
+  addcond: t => { const i = +t.dataset.i, d = form(); edit(d => d.addr[i].also.push({ type: conditionsFor(d.proto)[0], not: 'is', key: '', value: '' }), `#c${i}-${d.addr[i].also.length}t`); },
+  delcond: t => { const i = +t.dataset.i; edit(d => { d.addr[i].also.splice(+t.dataset.j, 1); d.err = {}; }, '#addcond' + i); say('Condition removed'); },
   custom: () => edit(d => { d.addr.forEach(a => cleanAddress(a, d.proto === 'http')); d.custom = d.addr.some(a => a.host) ? rule(d) : ''; d.err = {}; }, '#custom'),
   simple: () => edit(d => { d.custom = null; d.err = {}; }, '#h0'),
   mv: t => { if (t.getAttribute('aria-disabled') === 'true') return; const i = +t.dataset.i, n = +t.dataset.d, j = i + n; edit(d => { [d.mw[i], d.mw[j]] = [d.mw[j], d.mw[i]]; }, `#${n < 0 ? 'up' : 'dn'}${j}`); say(`${form().mw[j]} is now ${j + 1} of ${form().mw.length}`); },
@@ -833,7 +851,7 @@ const SUBMIT = {
 let pi = 0, pl = [];
 const palList = q => {
   const l = [...navList().map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ['Phones', 'Page', 'phones'], ['Passkeys', 'Page', 'passkeys'], ['Sessions', 'Page', 'sessions'], ...(isAdmin() ? [['People and sign-in', 'Page', 'access'], ['Failed sign-ins', 'Page', 'failed-sign-ins'], ['Route policies', 'Page', 'policies'], ['Alerts', 'Page', 'alerts'], ['Plugins', 'Page', 'plugins'], ...(S.D.canUpdate ? [['Updates', 'Page', 'updates']] : []), ['Restart Traefik', 'Page', 'restart']] : []),
-    ...all('routers').map(r => [r.name + ' ' + (r.addresses?.[0]?.host || ''), 'Route', id('route', r)]), ...all('services').map(r => [r.name, 'Service', id('service', r)]), ...all('middlewares').map(r => [r.name, 'Middleware', id('middleware', r)]), ...(isAdmin() ? [['Add route', 'Action', 'new-route']] : [])];
+    ...all('routers').map(r => [r.name + ' ' + ((r.addresses || r.matches)?.[0]?.host || ''), 'Route', id('route', r)]), ...all('services').map(r => [r.name, 'Service', id('service', r)]), ...all('middlewares').map(r => [r.name, 'Middleware', id('middleware', r)]), ...(isAdmin() ? [['Add route', 'Action', 'new-route']] : [])];
   pl = l.filter(x => x.join(' ').toLowerCase().includes(q.toLowerCase())).slice(0, 8); pi = 0; palDraw();
 };
 const palDraw = () => {
@@ -874,7 +892,7 @@ document.addEventListener('keydown', ev => {
   }
 });
 const reshape = (d, f, c) => {
-  if (f === 'proto' && c.kind === 'routers') { const eps = S.D.overview.entryPoints.filter(p => p.name !== 'traefik' && (p.protocol === 'udp') === (d.proto === 'udp')); Object.assign(d, { ep: d.proto === 'http' ? d.ep.filter(n => eps.some(p => p.name === n)) : eps.length === 1 ? [eps[0].name] : [], svc: '', mw: [], custom: null, tls: 'off', err: {} }); }
+  if (f === 'proto' && c.kind === 'routers') { const eps = S.D.overview.entryPoints.filter(p => p.name !== 'traefik' && (p.protocol === 'udp') === (d.proto === 'udp')); Object.assign(d, { ep: d.proto === 'http' ? d.ep.filter(n => eps.some(p => p.name === n)) : eps.length === 1 ? [eps[0].name] : [], svc: '', mw: [], custom: null, addr: d.addr.map(a => ({ ...a, also: a.also.filter(c => conditionsFor(d.proto).includes(c.type)) })), tls: 'off', err: {} }); }
   if (f === 'proto' && c.kind === 'middlewares') Object.assign(d, d.proto === 'http' ? { type: 'headers', v: {}, extra: '', yaml: undefined } : { type: 'yaml', yaml: '' }, { err: {} });
   if (f === 'type') Object.assign(d, { v: {}, extra: '', yaml: undefined, html: undefined, err: {} });
 };
@@ -884,7 +902,7 @@ document.addEventListener('input', ev => {
   if (t.id === 'pq') return palList(t.value);
   if (t.id === 'q') { S.f.q = t.value; $('#rows').innerHTML = routeRows(); return; }
   if (t.id === 'lq') { S.log.q = t.value; clearTimeout(logTyping); logTyping = setTimeout(loadLog, 250, 'filter'); return; }
-  if (t.id === 'try') { const d = form(); if (d) d.tryv = t.value; return testAddress(); }
+  if (/^try(m|ip|h)?$/.test(t.id)) { const d = form(); if (d) d[t.id === 'try' ? 'tryv' : t.id] = t.value; return testAddress(); }
   if (t.closest('#plugf')) { if (t.id === 'pon') S.pform.on = t.checked; else S.pform.settings[t.dataset.pf] = t.value; return; }
   const d = form();
   if (!f || !d || !t.closest('#form')) return;

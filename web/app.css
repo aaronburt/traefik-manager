@@ -184,6 +184,7 @@ legend{font-size:1.2rem;font-weight:700;padding:0;margin-bottom:.35rem}
 .addr .icon{margin-top:1.8rem}
 .addr .err,.addr .full{grid-column:1/-1}
 .addr.tcp{grid-template-columns:minmax(0,1fr) auto}
+.cond{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,.8fr) minmax(0,2fr) auto;gap:.6rem;align-items:start}.cond.keyed{grid-template-columns:minmax(0,1.3fr) minmax(0,.8fr) minmax(0,1fr) minmax(0,1fr) auto}.addr .cond .icon{margin-top:0}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
 .rule{background:var(--nav);border-radius:6px;padding:.75rem .9rem;border:1px solid var(--line)}
 .edit .chain li{display:flex;align-items:center;gap:.4rem;padding:.3rem .3rem .3rem .9rem;background:var(--panel);border-radius:6px;margin-bottom:.4rem}
@@ -265,7 +266,7 @@ del{color:var(--bad);text-decoration-thickness:2px}ins{color:var(--add);text-dec
  .routes td[data-l=Address],.routes td[data-l=Service]{grid-column:1}.routes td[data-l=Service]::before{content:"to "!important;position:static!important}
  .services td[data-l=Servers],.services td[data-l="Used by"]{grid-column:1/-1}.services td[data-l=Health]{grid-area:1/2}.services td[data-l="Used by"]::before{content:"Used by "!important;position:static!important}
  .routes tbody td.n{grid-area:1/2;text-align:end;color:var(--ink)}
- .addr{grid-template-columns:repeat(2,minmax(0,1fr))}.addr>.f:first-child{grid-column:1/-1}.addr:not(.tcp) .icon{margin-top:0;grid-column:1/-1;width:auto;justify-self:start;padding:.4rem 1rem}.addr:not(.tcp) .icon .vh{position:static;width:auto;height:auto;clip-path:none}
+ .cond,.cond.keyed{grid-template-columns:repeat(2,minmax(0,1fr))}.cond:not(.keyed)>input{grid-column:1/-1}.addr{grid-template-columns:repeat(2,minmax(0,1fr))}.addr>.f:first-child{grid-column:1/-1}.addr:not(.tcp) .icon{margin-top:0;grid-column:1/-1;width:auto;justify-self:start;padding:.4rem 1rem}.addr:not(.tcp) .icon .vh{position:static;width:auto;height:auto;clip-path:none}
 }
 .pm,.attention{display:none}
 .ov h2{margin:1.4rem 0 .5rem;font-size:1rem}.ov>div>h2:first-child{margin-top:0}

@@ -9,6 +9,24 @@ export const TYPES = {
   errors: ['Error page', [['status', 'Status codes', 'codes']]],
 };
 export const MATCH = { all: 'Any path', prefix: 'Starts with', exact: 'Exactly', regex: 'Regex' };
+export const CONDITIONS = {
+  Method: ['Method', 'GET, POST', 'list'], ClientIP: ['Visitor IP', '192.168.0.0/16, 10.0.0.5', 'list'], ALPN: ['Protocol (ALPN)', 'h2, http/1.1', 'list'],
+  Header: ['Header', 'Value', 'key'], HeaderRegexp: ['Header, regex', '^v[0-9]+$', 'key'], Query: ['Query parameter', 'Value', 'key'], QueryRegexp: ['Query parameter, regex', '^[0-9]+$', 'key'],
+  PathPrefix: ['Path prefix', '/shop'], Path: ['Path', '/shop'], PathRegexp: ['Path, regex', '^/item/[0-9]+$'], Host: ['Domain', 'app.example.com'], HostRegexp: ['Domain, regex', '^.+\\.example\\.com$'],
+  HostSNI: ['Domain', 'db.example.com'], HostSNIRegexp: ['Domain, regex', '^.+\\.example\\.com$'],
+};
+export const conditionsFor = p => p === 'tcp' ? ['ClientIP', 'ALPN', 'HostSNI', 'HostSNIRegexp'] : Object.keys(CONDITIONS).filter(t => t !== 'ALPN' && !t.startsWith('HostSNI'));
+export const isKeyed = t => CONDITIONS[t][2] === 'key';
+const isList = t => CONDITIONS[t][2] === 'list';
+const valuesOf = c => isList(c.type) ? c.value.split(',').map(x => x.trim()).filter(Boolean).map(x => c.type === 'Method' ? x.toUpperCase() : x) : c.value ? [c.value] : [];
+export const condition = c => ({ type: c.type, not: c.not === 'not', ...(isKeyed(c.type) ? { key: c.key.trim() } : {}), values: valuesOf(c) });
+const conditionForm = c => ({ type: c.type, not: c.not ? 'not' : 'is', key: c.key || '', value: (c.values || []).join(', ') });
+export const newAddress = () => ({ host: '', match: 'all', path: '', also: [] });
+export const conditionText = c => {
+  const label = CONDITIONS[c.type][0], name = label.replace(', regex', '') + (isKeyed(c.type) ? ' ' + c.key : ''), not = c.not === 'not', v = valuesOf(c).join(' or ') || 'empty';
+  if (c.type === 'PathPrefix') return `Path ${not ? 'doesn\'t start' : 'starts'} with ${v}`;
+  return `${name} ${label.endsWith('regex') ? not ? 'doesn\'t match' : 'matches' : not ? 'is not' : 'is'} ${v}`;
+};
 export const STRATEGIES = { wrr: 'Taking turns', p2c: 'Picking the less busy of two servers', hrw: 'Keeping each visitor on one server', leasttime: 'Picking the fastest server' };
 
 export const get = (o, k) => {
@@ -39,13 +57,25 @@ export const yaml = (v, pad = '') => {
 const indent = (t, pad) => t.replace(/\s+$/, '').split('\n').map(l => l && pad + l).join('\n') + '\n';
 
 const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const addrRule = (a, p) => {
-  if (p === 'tcp') return `HostSNI(\`${a.host}\`)`;
-  const h = a.host.startsWith('*.') ? `HostRegexp(\`^[^.]+${reEsc(a.host.slice(1))}$\`)` : `Host(\`${a.host}\`)`;
-  return a.match === 'all' ? h : `${h} && ${{ prefix: 'PathPrefix', exact: 'Path', regex: 'PathRegexp' }[a.match]}(\`${a.path}\`)`;
+const call = (name, ...args) => `${name}(${args.map(x => `\`${x}\``).join(', ')})`;
+const addrTerms = (a, p) => {
+  const cs = (a.also || []).map(condition), out = [];
+  if (p === 'tcp') { if (a.host !== '*' || !cs.some(c => !c.not && c.type.startsWith('HostSNI'))) out.push(call('HostSNI', a.host)); }
+  else if (a.host !== '*') out.push(a.host.startsWith('*.') ? call('HostRegexp', `^[^.]+${reEsc(a.host.slice(1))}$`) : call('Host', a.host));
+  if (p !== 'tcp' && a.match !== 'all') out.push(call({ prefix: 'PathPrefix', exact: 'Path', regex: 'PathRegexp' }[a.match], a.path));
+  for (const c of cs) {
+    const ts = c.key != null ? [call(c.type, c.key, ...c.values)] : c.values.map(v => call(c.type, v));
+    if (c.not) out.push(...ts.map(t => '!' + t));
+    else out.push(ts.length > 1 && out.length + cs.length > 1 ? `(${ts.join(' || ')})` : ts.join(' || '));
+  }
+  return out.length ? out : [call('PathPrefix', '/')];
 };
-export const rule = d => d.proto === 'udp' ? '' : d.custom != null ? d.custom : d.addr.map(a => addrRule(a, d.proto)).map((x, i, l) => l.length > 1 && x.includes('&&') ? `(${x})` : x).join(' || ');
-export const showAddr = (a, p) => a.host + (p === 'tcp' || a.match === 'all' ? '' : a.path + (a.match === 'prefix' ? '*' : a.match === 'regex' ? ' (regex)' : ''));
+export const rule = d => d.proto === 'udp' ? '' : d.custom != null ? d.custom : d.addr.map(a => addrTerms(a, d.proto)).map((t, i, l) => l.length > 1 && t.length > 1 ? `(${t.join(' && ')})` : t.join(' && ')).join(' || ');
+export const showAddr = (a, p) => {
+  const path = p === 'tcp' || a.match === 'all' ? '' : a.path + (a.match === 'prefix' ? '*' : a.match === 'regex' ? ' (regex)' : '');
+  const also = (a.also || []).map(c => conditionText(c.values ? conditionForm(c) : c));
+  return [a.host === '*' && p !== 'tcp' ? path ? `Any domain, ${path}` : also.length ? '' : 'Any domain' : a.host + path, ...also].filter(Boolean).join(', ');
+};
 const ROUTE = ['rule', 'entryPoints', 'middlewares', 'service', 'priority', 'tls'];
 
 export const entryTls = (eps, names) => {
@@ -54,11 +84,11 @@ export const entryTls = (eps, names) => {
 };
 export const routeForm = it => {
   const v = it.definition, t = get(v, 'tls'), proto = it.kind.split('/')[0];
-  const names = [get(v, 'service'), get(t, 'options'), ...(get(v, 'middlewares') || [])].filter(n => n && bare(n) !== n);
+  const addr = it.addresses || it.matches, names = [get(v, 'service'), get(t, 'options'), ...(get(v, 'middlewares') || [])].filter(n => n && bare(n) !== n);
   return {
     proto, name: it.name, isNew: false, err: {}, written: Object.fromEntries(names.map(n => [bare(n), n])),
-    addr: it.addresses ? structuredClone(it.addresses) : [{ host: '', match: 'all', path: '' }],
-    custom: it.addresses || proto === 'udp' ? null : String(get(v, 'rule') ?? ''),
+    addr: addr ? addr.map(a => ({ ...a, also: (a.also || []).map(conditionForm) })) : [newAddress()],
+    custom: addr || proto === 'udp' ? null : String(get(v, 'rule') ?? ''),
     ep: [...(get(v, 'entryPoints') || [])], anyEp: !get(v, 'entryPoints')?.length, svc: bare(get(v, 'service')), mw: (get(v, 'middlewares') || []).map(bare),
     tls: t === undefined ? 'off' : get(t, 'certResolver') ? 'r:' + get(t, 'certResolver') : 'file',
     opt: bare(get(t, 'options')) || 'default', tlsRest: without(t, ['certResolver', 'options']),
