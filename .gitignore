@@ -4,3 +4,4 @@ example/.env
 web/editor/node_modules
 web/editor/dist/*
 !web/editor/dist/.keep
+web/ui/check/node_modules

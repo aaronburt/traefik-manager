@@ -126,6 +126,17 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  components:
+    name: Components
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund && npm run check
+        working-directory: web/ui/check
+
   vulnerabilities:
     name: Go vulnerabilities
     runs-on: ubuntu-latest
