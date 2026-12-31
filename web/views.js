@@ -230,11 +230,11 @@ const listing = ({ key, title, one, screen, items, columns, text, level, value, 
   const l = S.lists[key], per = new Map();
   if (!columns.some(c => c.id === l.sort.by)) l.sort = { by: 'name', dir: 1 };
   if (level) for (const it of items) per.set(level(it), (per.get(level(it)) || 0) + 1);
-  const kinds = level ? Object.keys(LEVELS).filter(k => k !== 'wait' || per.get(k) || l.levels.includes(k)) : [];
+  const kinds = level ? Object.keys(LEVELS).filter(k => k !== 'ok' && per.get(k) || l.levels.includes(k)) : [], long = items.length > 8 || tools || l.q || l.levels?.length;
   const { rows, page } = u.slice(items.filter(it => !l.levels?.length || l.levels.includes(level(it))), { q: l.q, text, sort: l.sort, value: (it, k) => k === 'name' ? it.name : value(it, k), page: l.page, size: 50 });
   l.found = page.total;
-  return String(html`<div class="listing"><div class="listbar"><h1 tabindex="-1">${title}</h1>${items.length ? html`<div class="finds" role="search">${u.search({ id: 'q', label: `Search ${key}`, value: l.q, data: { list: key } })}${level ? u.chips({ id: 'levels', label: 'Status', value: l.levels, options: kinds.map(k => ({ value: k, label: LEVELS[k], count: per.get(k) || 0 })) }) : ''}${tools}</div>` : ''}${plus}</div>${under}${u.table({
-    id: key, label: title, of: one, sort: l.sort, page: page.pages > 1 ? page : null,
+  return String(html`<div class="listing"><div class="listbar"><h1 tabindex="-1">${title}</h1>${items.length && long ? html`<div class="finds" role="search">${u.search({ id: 'q', label: `Search ${key}`, value: l.q, data: { list: key } })}${kinds.length ? u.chips({ id: 'levels', label: 'Status', value: l.levels, options: kinds.map(k => ({ value: k, label: LEVELS[k], count: per.get(k) || 0 })) }) : ''}${tools}</div>` : ''}${plus}</div>${under}${u.table({
+    id: key, label: title, of: one, sort: l.sort, brief: items.length <= 8, page: page.pages > 1 ? page : null,
     empty: items.length ? u.empty({ title: `No ${key} match`, act: u.button({ label: 'Clear filters', act: 'clear' }) }) : u.empty({ title: `No ${key} yet` }),
     columns: [...columns, { id: 'act', label: isAdmin() ? 'Actions' : 'Open', act: true }],
     rows: rows.map(it => { const r = row(it), [first, ...rest] = r.cells; return { id: it.kind + '/' + it.name, name: it.name, to: id(screen, it), tone: ['warn', 'bad'].includes(r.level) ? r.level : '', after: r.after || marks(it), under: r.under, cells: [first, ...rest, isAdmin() ? rowMenu(it, screen, more?.(it)) : u.icon('chev', 's')] }; }),
