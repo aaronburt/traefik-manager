@@ -1,5 +1,5 @@
 import { TYPES, CONDITIONS, condition, conditionsFor, isKeyed, newAddress, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, codes, showAddr, PAGE_HTML } from './model.js';
-import { S, V, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, routeRows, shortText, visitsOf, routeFlow, tryUrl, tryAs, tryResult, breachList, asRoute, asYaml, tlsRules, gutter, isAdmin, navList, logRows } from './views.js';
+import { S, V, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, routeRows, shortText, visitsOf, routeFlow, tryUrl, tryAs, tryResult, breachList, asRoute, asYaml, tlsRules, gutter, isAdmin, navList, logRows, AI_MODEL } from './views.js';
 
 const $ = s => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -118,7 +118,7 @@ const update = () => {
   if (running && S.D.version !== running) return location.reload();
   running = S.D.version;
   frame();
-  if (screenOf(S.view) || pluginId(S.view) || ['access', 'alerts', 'phones', 'passkeys', 'sessions', 'failed-sign-ins', 'plugins', 'updates', 'restart', 'request-counts', 'preferences', 'logs'].includes(S.view) || visitsOf(S.view) != null) return;
+  if (screenOf(S.view) || pluginId(S.view) || ['access', 'alerts', 'phones', 'passkeys', 'sessions', 'failed-sign-ins', 'plugins', 'assist', 'updates', 'restart', 'request-counts', 'preferences', 'logs'].includes(S.view) || visitsOf(S.view) != null) return;
   const a = document.activeElement, inside = $('#main')?.contains(a) && a !== $('#main');
   const same = !inside ? '' : a.id ? '#' + CSS.escape(a.id) : a.getAttribute('href') ? `#main a[href="${CSS.escape(a.getAttribute('href'))}"]` : a.dataset.a ? `#main [data-a="${a.dataset.a}"]${a.dataset.id ? `[data-id="${CSS.escape(a.dataset.id)}"]` : ''}` : '#main h1';
   if (S.view === 'routes' && !!$('#fper') === (S.D.counts.state === 'on')) { if ($('#short')) $('#short').textContent = shortText(); $('#rows').innerHTML = routeRows(); if (inside && !document.contains(a)) $(same)?.focus({ preventScroll: true }); return; }
@@ -280,7 +280,7 @@ const render = focus => {
   const plug = pluginId(S.view);
   const seen = visitsOf(S.view);
   $('#main').innerHTML = sc ? screen(sc) : plug ? pluginPage(plug) : seen != null ? V.visitors(seen) : V[S.view]();
-  const list = sc ? sc.list : plug ? 'plugins' : seen != null ? 'overview' : S.view, sec = list === 'request-counts' ? 'routes' : ['access', 'alerts', 'phones', 'passkeys', 'sessions', 'failed-sign-ins', 'policies', 'plugins', 'updates', 'restart'].includes(list) ? 'preferences' : list;
+  const list = sc ? sc.list : plug ? 'plugins' : seen != null ? 'overview' : S.view, sec = list === 'request-counts' ? 'routes' : ['access', 'alerts', 'phones', 'passkeys', 'sessions', 'failed-sign-ins', 'policies', 'plugins', 'assist', 'updates', 'restart'].includes(list) ? 'preferences' : list;
   document.querySelectorAll('[data-nav]').forEach(a => a.dataset.nav === sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   document.querySelectorAll('[data-w]').forEach(x => { x.style.width = x.dataset.w + '%'; });
   document.querySelectorAll('[data-h]').forEach(x => { x.style.height = x.dataset.h + '%'; });
@@ -377,6 +377,7 @@ const nav = first => {
     if (pluginId(old)) S.plugin = S.pform = null;
     if (old === 'access' && h !== 'access') S.link = null;
     if (old === 'updates') S.updates = null;
+    if (old === 'assist') S.assist = S.aform = null;
     if (old === 'logs') { clearTimeout(logTimer); logAsk++; S.log.data = null; S.log.paused = false; }
     if ((old === 'restart' || old === 'request-counts') && S.restart?.state !== 'restarting') S.restart = null;
     if (old === 'request-counts') S.setup = null;
@@ -397,6 +398,7 @@ const nav = first => {
   if (h === 'sessions') { S.sessions = null; loadSessions(); }
   if (h === 'failed-sign-ins' && isAdmin()) { S.failed = null; loadFailed(); }
   if (h === 'plugins' && isAdmin()) loadPlugins();
+  if (h === 'assist' && isAdmin()) loadAssist();
   if (pluginId(h) && isAdmin()) loadPlugin(pluginId(h));
   if (h === 'updates' && isAdmin() && S.D.canUpdate) watchUpdates();
   if (h === 'restart' && isAdmin() && S.D.canRestart) watchRestart();
@@ -500,6 +502,20 @@ const loadLog = async tick => {
   if (n === logAsk && S.view === 'logs') logTimer = setTimeout(loadLog, 5000, 'tick');
 };
 
+const loadAssist = async () => {
+  try { const a = await api('GET', '/api/settings/assist'); if (S.view === 'assist') { S.assist = a; S.aform = null; render('#main h1'); } }
+  catch (x) { if (S.D) toast(x.message); }
+};
+const askAssist = async t => {
+  const box = t.closest('.ask'), q = box.dataset.q, item = box.parentElement.dataset.k;
+  if (S.answers.get(q)?.busy) return;
+  const here = () => [...document.querySelectorAll('#lines details')].find(d => d.dataset.k === item)?.querySelector('.ask');
+  const put = a => { S.answers.set(q, a); if (S.view === 'logs') showLog(); };
+  put({ busy: true });
+  here()?.closest('details').querySelector('summary').focus({ preventScroll: true });
+  try { const r = await api('POST', '/api/logs/explain', { text: q }); put({ text: r.answer, model: r.model }); if (S.view === 'logs' && here()?.closest('details').contains(document.activeElement)) here().querySelector('[tabindex]').focus({ preventScroll: true }); }
+  catch (x) { if (S.D) put({ error: x.message }); }
+};
 const loadPlugins = async () => {
   try { S.plugins = await api('GET', '/api/plugins'); if (S.view === 'plugins') render('#main h1'); }
   catch (x) { if (S.D) toast(x.message); }
@@ -512,7 +528,7 @@ const loadPlugin = async id => {
 const toGate = async (g = {}) => {
   dropPasskey();
   clearTimeout(timer);
-  Object.assign(S, { D: null, view: '', forms: {}, full: null, people: null, hooks: null, settings: null, passkeys: null, sessions: null, failed: null, plugins: null, plugin: null, updates: null, pform: null, link: null, restart: null, gate: { step: 'password', ...g } });
+  Object.assign(S, { D: null, view: '', forms: {}, full: null, people: null, hooks: null, settings: null, passkeys: null, sessions: null, failed: null, plugins: null, plugin: null, assist: null, aform: null, answers: new Map(), updates: null, pform: null, link: null, restart: null, gate: { step: 'password', ...g } });
   stream?.end(); offline = false; noteHtml = ''; $('#toasts').innerHTML = ''; if ($('#pal').open) $('#pal').close();
   const mine = S.gate;
   render();
@@ -747,6 +763,11 @@ const ACT = {
   },
   asyaml: () => edit(d => { d.yaml = asYaml(d); d.err = {}; }, '#yaml'),
   del: remove, undo,
+  ask: t => askAssist(t),
+  delassist: t => {
+    if (S.sure !== 'assist') { S.sure = 'assist'; render('[data-a=delassist]'); say('Press again to remove'); return; }
+    run(t, async () => { await api('DELETE', '/api/settings/assist'); S.sure = ''; S.answers.clear(); toast('Assist removed.'); await loadAssist(); });
+  },
   logpause: t => { S.log.paused = !S.log.paused; t.setAttribute('aria-pressed', S.log.paused); if (!S.log.paused) loadLog(); },
   countson: t => run(t, async () => { S.restart = await api('POST', '/api/counts/setup', { sum: S.setup.sum }); render('#main h1'); setTimeout(watchRestart, 1000); }, x => { toast(x.message); S.setup = null; render('#main h1'); loadSetup(); }),
   visitson: t => run(t, async () => { S.restart = await api('POST', '/api/visits/setup', { sum: S.setup.sum }); render('#main h1'); setTimeout(watchRestart, 1000); }, x => { toast(x.message); S.setup = S.visits = null; render('#main h1'); loadVisits(true); }),
@@ -840,6 +861,11 @@ const SUBMIT = {
     if ([...password].length < 12) return err('#pnew')({ message: 'Use a password of at least 12 characters.' });
     run(b, async () => { await api('POST', '/api/password', { current, password, phones: !!$('#passphones')?.checked }); toast('Password changed. Your other browsers are signed out.'); await loadSessions(); }, err('#pold'));
   },
+  assistf: b => run(b, async () => {
+    const o = S.aform;
+    S.assist = await api('PUT', '/api/settings/assist', { ...o, address: o.provider === 'openai' ? o.address : '' });
+    S.aform = null; S.answers.clear(); render('#main h1'); toast(S.assist.on ? 'Assist is on. Open a warning in the log to use it.' : 'Assist is off.');
+  }, x => { $('#aerr').innerHTML = gerr(x.message); $('#aerr').scrollIntoView({ block: 'nearest' }); }),
   plugf: b => {
     const id = S.plugin.plugin.id, o = S.pform, missing = o.on && S.plugin.fields.find(f => f.required && !o.settings[f.key].trim());
     const err = (m, at) => { $('#perr').innerHTML = gerr(m); $(at)?.focus(); };
@@ -850,7 +876,7 @@ const SUBMIT = {
 
 let pi = 0, pl = [];
 const palList = q => {
-  const l = [...navList().map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ['Phones', 'Page', 'phones'], ['Passkeys', 'Page', 'passkeys'], ['Sessions', 'Page', 'sessions'], ...(isAdmin() ? [['People and sign-in', 'Page', 'access'], ['Failed sign-ins', 'Page', 'failed-sign-ins'], ['Route policies', 'Page', 'policies'], ['Alerts', 'Page', 'alerts'], ['Plugins', 'Page', 'plugins'], ...(S.D.canUpdate ? [['Updates', 'Page', 'updates']] : []), ['Restart Traefik', 'Page', 'restart']] : []),
+  const l = [...navList().map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ['Phones', 'Page', 'phones'], ['Passkeys', 'Page', 'passkeys'], ['Sessions', 'Page', 'sessions'], ...(isAdmin() ? [['People and sign-in', 'Page', 'access'], ['Failed sign-ins', 'Page', 'failed-sign-ins'], ['Route policies', 'Page', 'policies'], ['Alerts', 'Page', 'alerts'], ['Plugins', 'Page', 'plugins'], ['Assist', 'Page', 'assist'], ...(S.D.canUpdate ? [['Updates', 'Page', 'updates']] : []), ['Restart Traefik', 'Page', 'restart']] : []),
     ...all('routers').map(r => [r.name + ' ' + ((r.addresses || r.matches)?.[0]?.host || ''), 'Route', id('route', r)]), ...all('services').map(r => [r.name, 'Service', id('service', r)]), ...all('middlewares').map(r => [r.name, 'Middleware', id('middleware', r)]), ...(isAdmin() ? [['Add route', 'Action', 'new-route']] : [])];
   pl = l.filter(x => x.join(' ').toLowerCase().includes(q.toLowerCase())).slice(0, 8); pi = 0; palDraw();
 };
@@ -904,6 +930,12 @@ document.addEventListener('input', ev => {
   if (t.id === 'lq') { S.log.q = t.value; clearTimeout(logTyping); logTyping = setTimeout(loadLog, 250, 'filter'); return; }
   if (/^try(m|ip|h)?$/.test(t.id)) { const d = form(); if (d) d[t.id === 'try' ? 'tryv' : t.id] = t.value; return testAddress(); }
   if (t.closest('#plugf')) { if (t.id === 'pon') S.pform.on = t.checked; else S.pform.settings[t.dataset.pf] = t.value; return; }
+  if (t.dataset.af) {
+    const k = t.dataset.af, o = S.aform;
+    o[k] = t.type === 'checkbox' ? t.checked : t.value;
+    if (k === 'provider') { const same = S.assist.provider === t.value; Object.assign(o, { model: same && S.assist.model || AI_MODEL[t.value], address: same ? S.assist.address : '', key: '' }); render('#aprov'); }
+    return;
+  }
   const d = form();
   if (!f || !d || !t.closest('#form')) return;
   if (t.closest('.code')) t.closest('.code').firstElementChild.textContent = gutter(t.value);

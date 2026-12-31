@@ -105,6 +105,14 @@ type Device struct {
 	Muted   map[string]time.Time `json:"muted,omitempty"`
 }
 
+type Assist struct {
+	On       bool   `json:"on"`
+	Provider string `json:"provider"`
+	Address  string `json:"address,omitempty"`
+	Model    string `json:"model"`
+	Key      string `json:"key,omitempty"`
+}
+
 type Draft struct {
 	Kind  string         `json:"kind"`
 	Name  string         `json:"name"`
@@ -138,6 +146,7 @@ type Data struct {
 	Webhooks    []Webhook          `json:"webhooks,omitempty"`
 	Policies    []Policy           `json:"policies,omitempty"`
 	PoliciesOff bool               `json:"policiesOff,omitempty"`
+	Assist      *Assist            `json:"assist,omitempty"`
 }
 
 func (d *Data) ActivePolicies() []Policy {

@@ -2,7 +2,7 @@ import { TYPES, MATCH, CONDITIONS, conditionsFor, condition, isKeyed, newAddress
 
 export const S = {
   vis: { period: '24h', by: 'address', domain: '' }, visits: null,
-  log: { view: 'traefik', q: '', level: { traefik: 'debug', requests: '' }, paused: false, data: null },
+  log: { view: 'traefik', q: '', level: { traefik: 'debug', requests: '' }, paused: false, data: null }, assist: null, aform: null, answers: new Map(),
   D: null, view: '', from: '', forms: {}, f: { q: '', st: '', sort: 'name', dir: 1, per: '1' }, setup: null, bar: -1,
   quiet: false, mwOpen: {}, gate: null, people: null, hooks: null, settings: null, passkeys: null, sessions: null, failed: null, plugins: null, plugin: null, updates: null, link: null, restart: null, sure: '',
   prefs: { zoom: '90', contrast: '', motion: '' },
@@ -50,7 +50,7 @@ const input = (i, f, v, err, more = '') => `<input id="${i}" data-f="${f}" value
 const check = (i, f, v, label) => `<label class="chk"><input type="checkbox" id="${i}" data-f="${f}"${v ? ' checked' : ''}><b>${label}</b></label>`;
 const table = (caption, cols, rows, cls = [], to = [], kind = '') => `<table role="table"${kind ? ` class="${kind}"` : ''}><caption class="vh">${caption}</caption><thead role="rowgroup"><tr role="row">${cols.map(c => `<th role="columnheader" scope="col"${c.num ? ' class="n"' : ''}${c.sort ? ` aria-sort="${c.sort}"` : ''}>${c.h || c}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.map((r, n) => `<tr role="row"${cls[n] ? ` class="${cls[n]}"` : ''}${to[n] ? ` data-go="${e(to[n])}"` : ''}>${r.map((c, i) => i ? `<td role="cell"${cols[i].act ? ' class="act"' : `${cols[i].num ? ' class="n"' : ''} data-l="${e(cols[i].l || cols[i])}"`}>${c}</td>` : `<th role="rowheader" scope="row">${c}</th>`).join('')}</tr>`).join('')}</tbody></table>`;
 const act = { act: 1, h: '<span class="vh">Actions</span>' };
-const PAGE = { 'request-counts': 'Turn on request counts', overview: 'Overview', routes: 'Routes', services: 'Services', middlewares: 'Middlewares', certificates: 'Certificates', preferences: 'Settings', access: 'People and sign-in', alerts: 'Alerts', phones: 'Phones', passkeys: 'Passkeys', sessions: 'Sessions', 'failed-sign-ins': 'Failed sign-ins', policies: 'Route policies', plugins: 'Plugins', updates: 'Updates', restart: 'Restart Traefik' };
+const PAGE = { 'request-counts': 'Turn on request counts', overview: 'Overview', routes: 'Routes', services: 'Services', middlewares: 'Middlewares', certificates: 'Certificates', preferences: 'Settings', access: 'People and sign-in', alerts: 'Alerts', phones: 'Phones', passkeys: 'Passkeys', sessions: 'Sessions', 'failed-sign-ins': 'Failed sign-ins', policies: 'Route policies', plugins: 'Plugins', assist: 'Assist', updates: 'Updates', restart: 'Restart Traefik' };
 const crumbs = (trail, here) => `<nav class="crumbs" aria-label="Breadcrumb"><ol>${trail.map(h => `<li><a href="#${h}">${PAGE[h]}</a>${ic('chev')}</li>`).join('')}<li aria-current="page">${e(here)}</li></ol></nav>`;
 const head = (t, p, b = '') => `<div class="head"><div><h1 tabindex="-1">${e(t)}</h1>${p ? `<p class="soft">${e(p)}</p>` : ''}</div>${b ? `<div class="row acts">${b}</div>` : ''}</div>`;
 const add = (h, t) => isAdmin() ? `<a class="btn go" href="#${h}">${ic('plus')}${t}</a>` : '';
@@ -475,7 +475,7 @@ export const screen = c => {
 };
 export const asRoute = it => { const d = routeForm(it); return { ...d, svc: svcOf(it), mw: mwOf(it), id: it.name }; };
 
-const inSettings = (cur, body) => `<div class="head"><div><h1 tabindex="-1">Settings</h1></div></div><nav class="sub" aria-label="Settings">${[['preferences', 'Display', 'eye'], ['sessions', 'Sessions', 'door'], ['phones', 'Phones', 'keyi'], ['passkeys', 'Passkeys', 'lock'], ...(isAdmin() ? [['access', 'People and sign-in', 'ppl'], ['failed-sign-ins', 'Failed sign-ins', 'bad'], ['policies', 'Route policies', 'shield'], ['alerts', 'Alerts', 'belli'], ['plugins', 'Plugins', 'plug'], ...(S.D.canUpdate ? [['updates', 'Updates', 'up']] : []), ['restart', 'Restart Traefik', 'wait']] : [])].map(([h, t, n]) => `<a href="#${h}"${h === cur ? ' aria-current="page"' : ''}>${ic(n)}<span>${t}</span></a>`).join('')}</nav>${body}`;
+const inSettings = (cur, body) => `<div class="head"><div><h1 tabindex="-1">Settings</h1></div></div><nav class="sub" aria-label="Settings">${[['preferences', 'Display', 'eye'], ['sessions', 'Sessions', 'door'], ['phones', 'Phones', 'keyi'], ['passkeys', 'Passkeys', 'lock'], ...(isAdmin() ? [['access', 'People and sign-in', 'ppl'], ['failed-sign-ins', 'Failed sign-ins', 'bad'], ['policies', 'Route policies', 'shield'], ['alerts', 'Alerts', 'belli'], ['plugins', 'Plugins', 'plug'], ['assist', 'Assist', 'spark'], ...(S.D.canUpdate ? [['updates', 'Updates', 'up']] : []), ['restart', 'Restart Traefik', 'wait']] : [])].map(([h, t, n]) => `<a href="#${h}"${h === cur ? ' aria-current="page"' : ''}>${ic(n)}<span>${t}</span></a>`).join('')}</nav>${body}`;
 V.preferences = () => inSettings('preferences', `<div class="prefs"><fieldset><legend><h2>Zoom</h2></legend><div class="zoom">${['80', '90', '100', '115', '130'].map(v => `<label><input type="radio" name="zoom" id="zoom-${v}" value="${v}"${S.prefs.zoom === v ? ' checked' : ''}><span>${v}%${v === '90' ? ' <small>Default</small>' : ''}</span></label>`).join('')}</div></fieldset><fieldset><legend><h2>Comfort</h2></legend><label class="chk"><input type="checkbox" id="contrast"${S.prefs.contrast ? ' checked' : ''}><b>Stronger contrast</b></label><label class="chk"><input type="checkbox" id="motion"${S.prefs.motion ? ' checked' : ''}><b>Less motion</b></label></fieldset><p class="soft">${e(S.D.version)} · <a href="${e(S.D.source)}" target="_blank" rel="noopener">Source code</a> · AGPL-3.0</p></div>`);
 const ago = t => {
   if (!t) return 'Never';
@@ -573,6 +573,23 @@ export const pluginPage = id => {
   const o = S.pform ||= { on: d.plugin.on, settings: Object.fromEntries(d.fields.map(f => [f.key, f.value])) };
   return top + `<form id="plugf" class="form" novalidate><div id="perr"></div>${d.plugin.reachable ? '' : noteBox('warn', '<p>The plugin is not reachable, so it can only be turned off.</p>')}<label class="chk"><input type="checkbox" id="pon"${o.on ? ' checked' : ''}><b>Turn on</b></label>${d.fields.map(f => fieldInput(f, o)).join('')}${d.plugin.reachable ? `<div class="f"><span class="lab">Redirect address to give your provider</span><code class="rule">${e(d.callback)}</code></div>` : ''}<div class="save"><button class="go">Save plugin</button><a class="btn" href="#plugins">Cancel</a></div></form>`;
 };
+const AI = { anthropic: 'Anthropic', gemini: 'Google Gemini', openai: 'Other (OpenAI compatible)' };
+export const AI_MODEL = { anthropic: 'claude-opus-5-6', gemini: 'gemini-helium', openai: '' };
+const AI_MODELS = { anthropic: ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'], gemini: ['gemini-helium', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon'], openai: [] };
+V.assist = () => {
+  if (!isAdmin()) return adminOnly('assist', 'see this');
+  const was = S.assist, top = '<div class="bar"><h2>Assist</h2></div><p class="soft gap-b">Explains warnings and errors in Traefik\'s log, and what to do about them.</p>';
+  if (!was) return inSettings('assist', top + '<p class="soft" role="status">Loading</p>');
+  const o = S.aform ||= { on: was.on, provider: was.provider, address: was.address, model: was.model || AI_MODEL[was.provider], key: '' };
+  const kept = was.hasKey && was.provider === o.provider && was.address === o.address;
+  return inSettings('assist', top + `<form id="assistf" class="form" novalidate><div id="aerr"></div><label class="chk"><input type="checkbox" id="aon" data-af="on"${o.on ? ' checked' : ''}><b>Turn on</b></label>
+ ${fld('aprov', 'Provider', `<select id="aprov" data-af="provider">${opt(AI, o.provider)}</select>`)}
+ ${o.provider === 'openai' ? fld('aaddr', 'Address', `<input id="aaddr" data-af="address" type="url" value="${e(o.address)}" ${plain} placeholder="https://api.openai.com/v1">`) : ''}
+ ${fld('akey', o.provider === 'openai' ? 'API key (if it needs one)' : 'API key', `<input id="akey" data-af="key" type="password" autocomplete="off" value="${e(o.key)}"${kept ? ' placeholder="Saved. Type to replace it."' : ''}>`)}
+ ${fld('amodel', 'Model', `<input id="amodel" data-af="model" value="${e(o.model)}" ${plain} list="amodels"><datalist id="amodels">${AI_MODELS[o.provider].map(m => `<option value="${m}"></option>`).join('')}</datalist>`)}
+ <p class="hint">An entry is only sent when you press Ask Assist on it. Domains, IP addresses, emails and anything that looks like a secret are masked first.</p>
+ <div class="save"><button class="go">Save</button>${was.model ? `<button type="button" class="bare end" data-a="delassist">${S.sure === 'assist' ? 'Confirm' : 'Remove key and settings'}</button>` : ''}</div></form>`);
+};
 V['request-counts'] = () => {
   const trail = crumbs(['routes'], PAGE['request-counts']) + head(PAGE['request-counts']);
   if (!isAdmin()) return trail + '<p class="soft">Only admins can do this.</p>';
@@ -641,6 +658,23 @@ const requestLine = q => {
   return [c, `${logTime(q.time)}<span class="lm"><b class="lc">${q.status || '–'}</b> <span class="any">${e(q.method)} <b>${e(q.domain)}</b>${e(q.path)}</span><small class="any">${e(q.address)} · ${e(appOf(q.agent))} · ${took(q.ms)}</small></span>`,
     [['Route', it ? `<a href="#${id('route', it)}">${e(q.route)}</a>` : e(q.route || 'No route matched'), 1], ['Sent as', q.agent]]];
 };
+export const question = l => `Traefik: ${S.D.overview.version}\n${l.ask}`;
+const answerHtml = t => {
+  const mark = s => e(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>'), out = [];
+  for (const l of t.split('\n').map(l => l.trim()).filter(Boolean)) {
+    const item = l.match(/^(?:[-*•]|\d+[.)])\s+(.+)/);
+    if (!item) out.push(`<p>${mark(l)}</p>`);
+    else if (Array.isArray(out.at(-1))) out.at(-1).push(item[1]);
+    else out.push([item[1]]);
+  }
+  return out.map(x => Array.isArray(x) ? `<ul>${x.map(i => `<li>${mark(i)}</li>`).join('')}</ul>` : x).join('');
+};
+const assistBox = (l, who, key) => {
+  if (!who || !l.ask) return '';
+  const q = question(l), a = S.answers.get(q) || {};
+  return `<div class="more ask" data-q="${e(q)}">${a.text ? `<div class="stackv" tabindex="-1">${answerHtml(a.text)}</div><p class="hint">Written by ${e(a.model)}. It can be wrong, so check before you change anything.</p>`
+    : a.busy ? `<p role="status">${st(['wait', 'Asking ' + e(who)])}</p>` : `${a.error ? `<p class="err" role="alert">${ic('bad')}${e(a.error)}</p>` : ''}<div class="row"><button data-a="ask">${ic('spark')}${a.error ? 'Try again' : 'Ask Assist'}</button></div>`}<details data-k="${e(key)} sent"><summary>${a.text || a.busy ? 'What was sent' : 'What gets sent'} to ${e(who)}</summary><pre class="mono">${e(q)}</pre></details></div>`;
+};
 export const logRows = () => {
   const d = S.log.data, isReq = S.log.view === 'requests';
   if (!d) return '<p class="soft" role="status">Loading</p>';
@@ -652,7 +686,7 @@ export const logRows = () => {
   return quiet + `<ol class="ll">${list.map(x => {
     const [c, head, facts] = isReq ? requestLine(x) : traefikLine(x), base = isReq ? `${x.time} ${x.address} ${x.path}` : `${x.time} ${x.text} ${x.error || ''}`, n = (seen.get(base) || 0) + 1;
     seen.set(base, n);
-    return `<li${c ? ` class="r-${c}"` : ''}><details data-k="${e(base + ' ' + n)}"><summary>${head}</summary>${logFacts(facts)}</details></li>`;
+    return `<li${c ? ` class="r-${c}"` : ''}><details data-k="${e(base + ' ' + n)}"><summary>${head}</summary>${logFacts(facts)}${isReq ? '' : assistBox(x, d.assist, base + ' ' + n)}</details></li>`;
   }).join('')}</ol>${d.more ? `<p class="hint gap-s">Only the newest ${list.length} are shown. Search to find older ones.</p>` : ''}`;
 };
 const LOG_PICK = { traefik: { debug: 'Every level', info: 'Info and above', warn: 'Warnings and errors', error: 'Errors only' }, requests: { '': 'Any status', error: 'Errors (4xx, 5xx)', server: 'Server errors (5xx)' } };

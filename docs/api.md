@@ -45,6 +45,7 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `GET`, `POST /api/visits/setup` | See the change that turns on visitor details, then apply it |
 | `GET /api/logs/traefik?level=&q=` | The newest 300 lines of Traefik's log. `level` is `debug`, `info`, `warn` or `error`. Admins only |
 | `GET /api/logs/requests?level=&q=` | The newest 300 requests. `level` is `error` (400 and up) or `server` (500 and up). Admins only |
+| `POST /api/logs/explain` | `{text}`, the `ask` text of a log line, answers `{answer, model}`. It goes to the AI provider, masked again first. Admins only |
 | `GET /api/policies` | `{on, rules}` |
 | `PUT /api/policies` | `{on}` |
 | `POST /api/policies`, `PUT`, `DELETE /api/policies/{id}` | `{name, all, routes, middlewares, local}`. `routes` are like `http/app`, and are the exceptions when `all` is true |
@@ -55,6 +56,7 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `POST /api/people/{id}/reset` | A new setup link. It signs them out everywhere |
 | `GET /api/settings`, `PUT /api/settings/idle` | |
 | `PUT /api/settings/sign-in` | Any of `{tries, waitMinutes, remember, limitPerson, keepDays, alertAfter}`. `0` turns off `keepDays` and `alertAfter` |
+| `GET`, `PUT`, `DELETE /api/settings/assist` | `{on, provider, address, model, key}`, with `provider` `anthropic`, `gemini` or `openai`. `address` is for `openai` only. An empty `key` keeps the saved one for the same provider and address. `hasKey` comes back in its place. Admins only |
 | `GET`, `DELETE /api/sign-ins` | Failed sign-ins, newest first, or clear them. `why` is `password`, `code`, `passkey`, `pairing`, `account` or `blocked`. Admins only |
 | `GET`, `POST /api/webhooks` | `POST` takes `{name, format, url, token}`, with `format` `discord`, `ntfy` or `json`. Addresses are not given back in full |
 | `POST /api/webhooks/{id}/test`, `DELETE /api/webhooks/{id}` | |

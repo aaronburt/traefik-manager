@@ -232,6 +232,27 @@ an entry open.
   query strings and without this panel's own background requests. After the
   manager restarts, it only has those still in the access log.
 
+### Assist
+
+Assist asks an AI what a warning or error in Traefik's log means and what to do
+about it. It is off until an admin turns it on under **Settings, Assist**, with
+their own API key for one of:
+
+- **Anthropic**
+- **Google Gemini**, through its OpenAI compatible API
+- **Other**, any address that speaks OpenAI's chat completions API, such as
+  `https://api.openai.com/v1` or a local Ollama at `http://ollama:11434/v1`
+
+Nothing is sent until you press **Ask Assist** on an entry. Then that one entry
+and Traefik's version go to the provider. Domains, IP addresses, emails, web
+address paths and anything that looks like a password, key or token are masked
+first. **What gets sent** shows the exact text, so check it if an entry holds
+something unusual. Names of routes and services are not masked.
+
+The key is kept in `manager.json` in the data folder, and the page never gets it
+back. The manager needs to reach the provider over the internet, unless it is on
+your network.
+
 ## Route policies
 
 Optional rules for your routes, under Settings, Route policies. A policy covers

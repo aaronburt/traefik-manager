@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -58,6 +59,8 @@ type Server struct {
 
 	updates      bool
 	updatesAsked time.Time
+
+	answers map[[sha256.Size]byte]string
 
 	streams  map[string]*stream
 	done     chan struct{}
@@ -233,6 +236,10 @@ func (s *Server) Handler() http.Handler {
 	as(store.Admin, "POST /api/counts/setup", s.countsOn)
 	as(store.Admin, "GET /api/logs/traefik", s.traefikLog)
 	as(store.Admin, "GET /api/logs/requests", s.requestLog)
+	as(store.Admin, "POST /api/logs/explain", s.explain)
+	as(store.Admin, "GET /api/settings/assist", s.getAssist)
+	as(store.Admin, "PUT /api/settings/assist", s.setAssist)
+	as(store.Admin, "DELETE /api/settings/assist", s.forgetAssist)
 	as(store.Admin, "GET /api/visits", s.listVisits)
 	as(store.Admin, "GET /api/visits/setup", s.visitsPlan)
 	as(store.Admin, "POST /api/visits/setup", s.visitsOn)
