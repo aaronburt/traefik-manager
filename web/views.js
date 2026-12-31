@@ -1,9 +1,12 @@
 import { TYPES, MATCH, CONDITIONS, conditionsFor, condition, isKeyed, newAddress, STRATEGIES, get, bare, yaml, rule, showAddr, routeForm, routeYaml, serviceForm, serversOf, middlewareForm, middlewareDef, serviceDef, typeOf, lines, facts, entryTls, tlsName, tlsForm, diff } from './model.js';
 
+import * as u from './ui/parts.js';
+import { html, raw } from './ui/html.js';
+
 export const S = {
   vis: { period: '24h', by: 'address', domain: '' }, visits: null,
   log: { view: 'traefik', q: '', level: { traefik: 'debug', requests: '' }, paused: false, data: null }, assist: null, aform: null, answers: new Map(),
-  D: null, view: '', from: '', forms: {}, f: { q: '', st: '', sort: 'name', dir: 1, per: '1' }, setup: null, bar: -1,
+  D: null, view: '', from: '', forms: {}, f: { per: '1' }, lists: { routes: { q: '', levels: [], sort: { by: 'name', dir: 1 }, page: 1 }, services: { q: '', levels: [], sort: { by: 'name', dir: 1 }, page: 1 }, middlewares: { q: '', sort: { by: 'name', dir: 1 }, page: 1 } }, setup: null, bar: -1,
   quiet: false, mwOpen: {}, gate: null, people: null, hooks: null, settings: null, passkeys: null, sessions: null, failed: null, plugins: null, plugin: null, updates: null, link: null, restart: null, sure: '',
   prefs: { zoom: '90', contrast: '', motion: '' },
 };
@@ -54,13 +57,11 @@ const PAGE = { 'request-counts': 'Turn on request counts', overview: 'Overview',
 const crumbs = (trail, here) => `<nav class="crumbs" aria-label="Breadcrumb"><ol>${trail.map(h => `<li><a href="#${h}">${PAGE[h]}</a>${ic('chev')}</li>`).join('')}<li aria-current="page">${e(here)}</li></ol></nav>`;
 const head = (t, p, b = '') => `<div class="head"><div><h1 tabindex="-1">${e(t)}</h1>${p ? `<p class="soft">${e(p)}</p>` : ''}</div>${b ? `<div class="row acts">${b}</div>` : ''}</div>`;
 const add = (h, t) => isAdmin() ? `<a class="btn go" href="#${h}">${ic('plus')}${t}</a>` : '';
-const changed = c => c ? `<span class="tag new">${c === 'added' ? 'New' : 'Edited'}, not applied</span>` : '';
-const source = it => it.readOnly ? `<span class="tag">${ic('lock')}Read-only</span>` : '';
-const label = it => e(it.name);
-const proto = it => protoOf(it) === 'http' ? '' : `<span class="tag">${protoOf(it).toUpperCase()}</span>`;
-const nameLink = (screen, it) => `<a class="any" href="#${id(screen, it)}">${label(it)}</a>`;
 const chev = { act: 1, h: '<span class="vh">Open</span>' };
-const usedBy = it => it.usedBy.length ? e(it.usedBy.map(bare).join(', ')) : '<span class="soft">No routes</span>';
+const changed = c => c ? u.tag(c === 'added' ? 'New, not applied' : 'Edited, not applied', { tone: 'new' }) : '';
+const marks = it => [it.readOnly ? u.tag('Read-only', { icon: 'lock' }) : '', protoOf(it) === 'http' ? '' : u.tag(protoOf(it).toUpperCase()), changed(it.change)];
+const usedBy = it => it.usedBy.length ? it.usedBy.slice(0, it.usedBy.length > 6 ? 5 : 6).map(bare).join(', ') + (it.usedBy.length > 6 ? ` and ${it.usedBy.length - 5} more` : '') : html`<span class="u-soft">No routes</span>`;
+const addButton = (to, label) => isAdmin() ? u.button({ label, icon: 'plus', kind: 'main', to }) : '';
 const noteBox = (c, html) => `<div class="note ${c}">${ic(c || 'lock')}<div>${html}</div></div>`;
 export const problems = (msg, list = []) => `<div class="note bad" id="errs" tabindex="-1" role="alert">${ic('bad')}<div><b>${e(msg)}</b>${list.length ? `<ul>${list.map(p => `<li>${p.field ? `<a href="#${p.field}" data-a="jump" data-id="${p.field}">${e(p.message)}</a>` : e((p.file ? p.file + ': ' : '') + p.message)}</li>`).join('')}</ul>` : ''}</div></div>`;
 const errors = d => {
@@ -206,7 +207,6 @@ const age = () => S.D.counts.since ? (Date.now() - new Date(S.D.counts.since)) /
 const short = i => age() < PERIODS[i][1];
 const began = () => { const h = age(); return h < 1 ? 'less than an hour' : h < 48 ? many(Math.floor(h), 'hour') : many(Math.floor(h / 24), 'day'); };
 export const shortText = () => short(+S.f.per) ? `Counting began ${began()} ago, so this is less than ${PERIODS[+S.f.per][0]}.` : '';
-const hitCell = r => { const n = hitsOf(r, +S.f.per); return n == null ? '<span class="soft">Not counted</span>' : `<span class="num">${num(n)}</span>`; };
 const countsNote = () => {
   const c = S.D.counts;
   if (c.state === 'on') return `<p class="soft gap-b" id="short">${shortText()}</p>`;
@@ -221,67 +221,93 @@ const hitSide = it => {
   const some = PERIODS.some((_, i) => short(i));
   return `<section>${h}<dl class="hits">${PERIODS.map(([l], i) => `<div><dt>Last ${l}${short(i) ? '<sup aria-hidden="true">*</sup><span class="vh">, incomplete</span>' : ''}</dt><dd class="num">${num(hitsOf(it, i))}</dd></div>`).join('')}</dl>${some ? `<p class="hint">* Counting began ${began()} ago.</p>` : ''}</section>`;
 };
-export const routeRows = () => {
-  const f = S.f, q = f.q.toLowerCase();
-  const l = all('routers').filter(r => (!q || (r.name + ' ' + shown(r) + ' ' + String(get(r.definition, 'rule')) + ' ' + svcOf(r)).toLowerCase().includes(q)) && (!f.st || r.status.level === f.st));
-  const key = { name: r => r.name, addr: shown, svc: svcOf, hits: r => hitsOf(r, +f.per) ?? -1 }[f.sort === 'hits' && !counting() ? 'name' : f.sort];
-  l.sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * f.dir; });
-  const sh = (k, l, num) => ({ l, num, h: `<button data-a="sort" data-k="${k}" id="sort-${k}">${l}${f.sort === k ? ic(f.dir > 0 ? 'up' : 'down') : ''}</button>`, sort: f.sort === k ? (f.dir > 0 ? 'ascending' : 'descending') : '' });
-  if (l.length) return table('Routes', [sh('name', 'Route'), sh('addr', 'Address'), sh('svc', 'Service'), ...(counting() ? [sh('hits', 'Requests', 1)] : []), chev], l.map(r => [
-    `${nameLink('route', r)} ${source(r)} ${proto(r)} ${changed(r.change)} ${protoOf(r) !== 'udp' && !get(r.definition, 'tls') && !(protoOf(r) === 'http' && entryTls(S.D.overview.entryPoints, get(r.definition, 'entryPoints'))) ? '<span class="tag">No HTTPS</span>' : ''}${r.status.level === 'ok' ? `<span class="vh">${e(r.status.text)}</span>` : `<span class="under">${st(stOf(r))}</span>`}`,
-    addrOf(r) ? addrOf(r).map(a => `<div class="any">${e(showAddr(a, protoOf(r)))}</div>`).join('') : `<code>${e(shown(r))}</code>`,
-    `<span class="any">${e(svcOf(r))}</span>`, ...(counting() ? [hitCell(r)] : []), ic('chev')]), l.map(r => 'r-' + r.status.level), l.map(r => id('route', r)), 'routes');
-  return all('routers').length ? '<div class="empty"><h2>No routes match</h2><button data-a="clear">Clear filters</button></div>' : `<div class="empty"><h2>No routes yet</h2></div>`;
+const LEVELS = { ok: 'Working', warn: 'Warning', bad: 'Not working', wait: 'Not checked yet' };
+const rowMenu = (it, screen, more = []) => u.menu({ id: 'm-' + it.kind.replace('/', '-') + '-' + it.name.replace(/[^\w-]/g, c => '_' + c.charCodeAt(0)), label: 'Actions for ' + it.name, small: true, items: [
+  { label: it.readOnly ? 'View' : 'Edit', icon: it.readOnly ? 'eye' : 'edit', to: id(screen, it) }, ...more,
+  ...(it.readOnly ? [] : ['-', { label: 'Delete', icon: 'bin', tone: 'bad', act: 'remove', data: { kind: it.kind, name: it.name } }]),
+] });
+const listing = ({ key, title, one, screen, items, columns, text, level, value, row, more, tools = '', under = '', plus }) => {
+  const l = S.lists[key], per = new Map();
+  if (!columns.some(c => c.id === l.sort.by)) l.sort = { by: 'name', dir: 1 };
+  if (level) for (const it of items) per.set(level(it), (per.get(level(it)) || 0) + 1);
+  const kinds = level ? Object.keys(LEVELS).filter(k => k !== 'wait' || per.get(k) || l.levels.includes(k)) : [];
+  const { rows, page } = u.slice(items.filter(it => !l.levels?.length || l.levels.includes(level(it))), { q: l.q, text, sort: l.sort, value: (it, k) => k === 'name' ? it.name : value(it, k), page: l.page, size: 50 });
+  l.found = page.total;
+  return String(html`<div class="listing"><div class="listbar"><h1 tabindex="-1">${title}</h1>${items.length ? html`<div class="finds" role="search">${u.search({ id: 'q', label: `Search ${key}`, value: l.q, data: { list: key } })}${level ? u.chips({ id: 'levels', label: 'Status', value: l.levels, options: kinds.map(k => ({ value: k, label: LEVELS[k], count: per.get(k) || 0 })) }) : ''}${tools}</div>` : ''}${plus}</div>${under}${u.table({
+    id: key, label: title, of: one, sort: l.sort, page: page.pages > 1 ? page : null,
+    empty: items.length ? u.empty({ title: `No ${key} match`, act: u.button({ label: 'Clear filters', act: 'clear' }) }) : u.empty({ title: `No ${key} yet` }),
+    columns: [...columns, { id: 'act', label: isAdmin() ? 'Actions' : 'Open', act: true }],
+    rows: rows.map(it => { const r = row(it), [first, ...rest] = r.cells; return { id: it.kind + '/' + it.name, name: it.name, to: id(screen, it), tone: ['warn', 'bad'].includes(r.level) ? r.level : '', after: r.after || marks(it), under: r.under, cells: [first, ...rest, isAdmin() ? rowMenu(it, screen, more?.(it)) : u.icon('chev', 's')] }; }),
+  })}</div>`);
 };
-V.routes = () => `<div class="bar"><h1 tabindex="-1">Routes</h1><div class="tools" role="search"><div class="f"><label class="vh" for="q">Search routes</label><input id="q" type="search" placeholder="Search routes" value="${e(S.f.q)}" autocomplete="off"></div><div class="f"><label class="vh" for="fst">Status</label><select id="fst">${opt({ '': 'Any status', ok: 'Working', warn: 'Warning', bad: 'Not working', wait: 'Not checked yet' }, S.f.st)}</select></div>${counting() ? `<div class="f"><label class="vh" for="fper">Count requests over</label><select id="fper">${opt(Object.fromEntries(PERIODS.map(([l], i) => [i, 'Last ' + l])), S.f.per)}</select></div>` : ''}</div>${add('new-route', 'Add route')}</div>${countsNote()}<div id="rows">${routeRows()}</div>`;
+const noHttps = r => protoOf(r) !== 'udp' && !get(r.definition, 'tls') && !(protoOf(r) === 'http' && entryTls(S.D.overview.entryPoints, get(r.definition, 'entryPoints')));
+V.routes = () => listing({
+  key: 'routes', title: 'Routes', one: 'route', screen: 'route', items: all('routers'), plus: addButton('new-route', 'Add route'), level: r => r.status.level,
+  columns: [{ id: 'name', label: 'Route', sort: true }, { id: 'addr', label: 'Address', sort: true, phone: 'bare' }, { id: 'svc', label: 'Service', lead: 'to', sort: true, phone: 'lead' }, ...(counting() ? [{ id: 'hits', label: 'Requests', sort: true, num: true, phone: 'side' }] : [])],
+  text: r => `${r.name} ${shown(r)} ${get(r.definition, 'rule') ?? ''} ${svcOf(r)}`, value: (r, k) => ({ addr: shown, svc: svcOf, hits: r => hitsOf(r, +S.f.per) ?? -1 })[k](r),
+  tools: counting() ? u.select({ id: 'fper', label: 'Count requests over', bare: true, options: PERIODS.map(([l], i) => ({ value: i, label: 'Last ' + l })), value: S.f.per }) : '', under: raw(countsNote()),
+  more: r => protoOf(r) === 'http' && r.change !== 'added' ? [{ label: "Who's requesting", icon: 'ppl', to: 'visitors/' + encodeURIComponent(r.name) }] : [],
+  row: r => {
+    const n = counting() ? hitsOf(r, +S.f.per) : 0;
+    return { level: r.status.level, after: [...marks(r), noHttps(r) ? u.tag('No HTTPS') : ''], under: r.status.level === 'ok' ? '' : u.status(r.status.level, r.status.text),
+      cells: [r.name, addrOf(r) ? addrOf(r).map(a => html`<div>${showAddr(a, protoOf(r))}</div>`) : html`<code>${shown(r)}</code>`, svcOf(r), ...(counting() ? [n == null ? html`<span class="u-soft">Not counted</span>` : num(n)] : [])] };
+  },
+});
 
 const serverState = (s, u) => { const v = s.serverStatus?.[u]; return !get(get(s.definition, 'loadBalancer'), 'healthCheck') ? ['wait', 'Not checked'] : !v ? ['wait', 'First check pending'] : v === 'UP' ? ['ok', 'Up'] : ['bad', 'Down']; };
 const health = s => {
-  if (!get(s.definition, 'loadBalancer')) return { level: 'ok', html: '<span class="soft">Not checked</span>' };
-  const u = serversOf(s), states = u.map(x => serverState(s, x)), down = states.filter(x => x[0] === 'bad').length, wait = states.find(x => x[0] === 'wait');
-  if (down) return { down, level: down === u.length ? 'bad' : 'warn', html: st([down === u.length ? 'bad' : 'warn', u.length === 1 ? 'Down' : `${down} of ${u.length} down`]) };
-  return { down, level: 'ok', html: wait || !u.length ? `<span class="soft">${wait ? wait[1] : 'No servers'}</span>` : st(['ok', 'Up']) };
+  if (!get(s.definition, 'loadBalancer')) return { level: 'ok', html: html`<span class="u-soft">Not checked</span>` };
+  const l = serversOf(s), states = l.map(x => serverState(s, x)), down = states.filter(x => x[0] === 'bad').length, wait = states.find(x => x[0] === 'wait');
+  if (down) return { down, level: down === l.length ? 'bad' : 'warn', html: u.status(down === l.length ? 'bad' : 'warn', l.length === 1 ? 'Down' : `${down} of ${l.length} down`) };
+  return { down, level: 'ok', html: wait || !l.length ? html`<span class="u-soft">${wait ? wait[1] : 'No servers'}</span>` : u.status('ok', 'Up') };
 };
-V.services = () => {
-  const l = all('services').filter(s => s.source !== 'internal');
-  return head('Services', '', add('new-service', 'Add service')) + (l.length ? table('Services', ['Service', 'Servers', 'Health', 'Used by', chev], l.map(s => {
-    const lb = get(s.definition, 'loadBalancer'), u = serversOf(s), h = health(s);
-    return [`${nameLink('service', s)} ${source(s)} ${proto(s)} ${changed(s.change)}`,
-      lb ? `<ul class="srv">${u.map(x => `<li><span class="mono">${e(x)}</span>${u.length > 1 && h.down && serverState(s, x)[0] !== 'wait' ? st(serverState(s, x)) : ''}</li>`).join('')}</ul>` : `<span class="soft">${e(cap(Object.keys(s.definition)[0] || 'Empty'))}</span>`,
-      h.html, usedBy(s), ic('chev')];
-  }), l.map(s => 'r-' + health(s).level), l.map(s => id('service', s)), 'services') : '<div class="empty"><h2>No services yet</h2></div>');
-};
+const HEALTH = { ok: 2, warn: 1, bad: 0 };
+V.services = () => listing({
+  key: 'services', title: 'Services', one: 'service', screen: 'service', items: all('services').filter(s => s.source !== 'internal'), plus: addButton('new-service', 'Add service'), level: s => health(s).level,
+  columns: [{ id: 'name', label: 'Service', sort: true }, { id: 'servers', label: 'Servers', phone: 'bare' }, { id: 'health', label: 'Health', sort: true, phone: 'side' }, { id: 'used', label: 'Used by', phone: 'lead' }],
+  text: s => `${s.name} ${serversOf(s).join(' ')} ${s.usedBy.join(' ')}`, value: s => HEALTH[health(s).level],
+  row: s => {
+    const l = serversOf(s), h = health(s);
+    return { level: h.level, cells: [s.name, get(s.definition, 'loadBalancer') ? html`<ul class="srv">${l.map(x => { const [c, t] = serverState(s, x); return html`<li><span class="u-mono">${x}</span>${l.length > 1 && h.down && c !== 'wait' ? u.status(c, t) : ''}</li>`; })}</ul>` : html`<span class="u-soft">${cap(Object.keys(s.definition)[0] || 'Empty')}</span>`, h.html, usedBy(s)] };
+  },
+});
 
 const mwSum = it => {
   const d = middlewareForm(it), v = d.v;
-  if (d.type === 'yaml') return `<code>${e(yaml(Object.values(it.definition)[0] || {}).trim().split('\n').slice(0, 2).join(', '))}</code>`;
-  return e({
+  if (d.type === 'yaml') return html`<code>${yaml(Object.values(it.definition)[0] || {}).trim().split('\n').slice(0, 2).join(', ')}</code>`;
+  return {
     headers: () => [v.stsSeconds && 'HTTPS enforced', v.frameDeny && 'no framing', v.contentTypeNosniff && 'no type guessing', d.extra && 'custom headers'].filter(Boolean).join(', '),
     compress: () => 'Gzip, Brotli and Zstandard', rateLimit: () => `${v.average || 'No limit'} a second${v.burst ? ', bursts of ' + v.burst : ''}`,
     stripPrefix: () => lines(v.prefixes).join(', '), ipAllowList: () => lines(v.sourceRange).join(', '),
     redirectScheme: () => v.permanent ? 'Permanent' : 'Temporary', basicAuth: () => many(lines(v.users).length, 'user'), errors: () => v.status,
-  }[d.type]());
+  }[d.type]();
 };
-V.middlewares = () => {
-  const l = all('middlewares').filter(m => m.source !== 'internal');
-  return head('Middlewares', '', add('new-middleware', 'Add middleware')) + (l.length ? table('Middlewares', ['Name', 'What it does', ...(isAdmin() ? ['Settings'] : []), 'Used by', chev], l.map(m => [`${nameLink('middleware', m)} ${source(m)} ${proto(m)} ${changed(m.change)}`, e(mwLabel(m)), ...(isAdmin() ? [`<span class="any">${mwSum(m)}</span>`] : []), usedBy(m), ic('chev')]), [], l.map(m => id('middleware', m))) : '<div class="empty"><h2>No middlewares yet</h2></div>');
-};
+V.middlewares = () => listing({
+  key: 'middlewares', title: 'Middlewares', one: 'middleware', screen: 'middleware', items: all('middlewares').filter(m => m.source !== 'internal'), plus: addButton('new-middleware', 'Add middleware'),
+  columns: [{ id: 'name', label: 'Name', sort: true }, { id: 'what', label: 'What it does', sort: true, phone: 'bare' }, ...(isAdmin() ? [{ id: 'set', label: 'Settings', phone: 'bare' }] : []), { id: 'used', label: 'Used by', phone: 'lead' }],
+  text: m => `${m.name} ${mwLabel(m)} ${m.usedBy.join(' ')}`, value: mwLabel,
+  row: m => ({ cells: [m.name, mwLabel(m), ...(isAdmin() ? [mwSum(m)] : []), usedBy(m)] }),
+});
 
-const FROM = c => c.source === 'file' ? 'Uploaded certificate' : c.source === 'unknown' ? e(c.issuer || 'Traefik') : e(resolver(c.source));
+const FROM = c => c.source === 'file' ? 'Uploaded certificate' : c.source === 'unknown' ? c.issuer || 'Traefik' : resolver(c.source);
 const expiry = c => {
-  if (!c.notAfter) return st(c.error ? ['bad', c.source === 'file' ? "Can't be read" : 'Not issued'] : ['wait', 'Not issued yet']);
-  const n = daysTo(c.notAfter), life = (new Date(c.notAfter) - new Date(c.notBefore)) / 864e5, bad = n < 0, warn = c.error || n < 14;
-  return st([bad ? 'bad' : warn ? 'warn' : 'ok', bad ? 'Expired' : 'In ' + many(n, 'day')]) + `<span class="hint blk">${day(c.notAfter)}</span><div class="life${warn || bad ? ' warn' : ''}" aria-hidden="true"><i data-w="${Math.round(Math.max(3, Math.min(100, n / life * 100)))}"></i></div>`;
+  if (!c.notAfter) return c.error ? ['bad', u.status('bad', c.source === 'file' ? "Can't be read" : 'Not issued')] : ['', u.status('wait', 'Not issued yet')];
+  const n = daysTo(c.notAfter), life = (new Date(c.notAfter) - new Date(c.notBefore)) / 864e5, tone = n < 0 ? 'bad' : c.error || n < 14 ? 'warn' : '';
+  return [tone, html`<div>${u.status(tone || 'ok', n < 0 ? 'Expired' : 'In ' + many(n, 'day'))}<div class="u-hint">${day(c.notAfter)}</div>${u.meter({ label: `${many(Math.max(0, n), 'day')} of ${Math.round(life)} left`, value: n, max: life, tone })}</div>`];
 };
 export const tlsRules = () => { const l = S.D.draft['tls/options'] || []; return l.some(o => o.name === 'default') ? l : [{ name: 'default', kind: 'tls/options', definition: {}, usedBy: [], unset: true }, ...l]; };
 V.certificates = () => {
-  const l = S.D.certificates, edit = isAdmin(), tlsTo = o => edit && !o.readOnly ? 'tls-rules/' + encodeURIComponent(o.name) : '';
-  return head('Certificates', '', add('upload-certificate', 'Upload certificate')) +
-    l.filter(c => c.error).map(c => noteBox('warn', `<p class="any"><b>${e(c.domains.join(', ') || c.id)}</b><br>${e(c.error)}</p>`)).join('') +
-    (l.length ? table('Certificates', ['Covers', 'Comes from', 'Expires', 'Used by', act], l.map(c => [
-      `<b class="any">${c.domains.map(e).join('<br>') || e(c.id)}</b> ${changed(c.change)}`, FROM(c), expiry(c), c.usedBy.length ? e(c.usedBy.map(bare).join(', ')) : '<span class="soft">No routes</span>',
-      c.source === 'file' ? edit && !c.readOnly ? `<a class="btn" href="#replace-certificate/${encodeURIComponent(c.id)}" aria-label="Replace certificate for ${e(c.domains[0] || c.id)}">Replace</a>` : '<span class="soft">Read-only</span>' : `<span class="soft">${!c.notAfter ? '' : c.error ? 'Renewal failing' : c.source === 'unknown' ? '' : 'Renews itself'}</span>`])) : '<div class="empty"><h2>No certificates yet</h2></div>') +
-    `<section class="gap stackv"><div class="row"><h2>TLS rules</h2>${edit ? `<a class="btn end" href="#new-tls-rules">${ic('plus')}Add TLS rules</a>` : ''}</div>${table('TLS rules', ['Name', { l: 'Minimum', h: 'Oldest version allowed' }, { l: 'Unknown', h: 'Unknown domains' }, 'Used by', chev], tlsRules().map(o => { const f = tlsForm(o.name, o.definition); return [`${tlsTo(o) ? `<a class="any" href="#${tlsTo(o)}">${e(o.name)}</a>` : `<b>${e(o.name)}</b>`} ${changed(o.change)}`, tlsName(f.min), f.sni ? 'Refused' : 'Get the default certificate', usedBy(o), tlsTo(o) ? ic('chev') : '']; }), [], tlsRules().map(tlsTo))}</section>`;
+  const edit = isAdmin(), tlsTo = o => edit && !o.readOnly ? 'tls-rules/' + encodeURIComponent(o.name) : '';
+  return String(html`<div class="listing"><div class="listbar"><h1 tabindex="-1">Certificates</h1>${addButton('upload-certificate', 'Upload certificate')}</div>${u.table({
+    id: 'certificates', label: 'Certificates', empty: u.empty({ title: 'No certificates yet' }),
+    columns: [{ id: 'covers', label: 'Covers' }, { id: 'from', label: 'Comes from', phone: 'bare' }, { id: 'expires', label: 'Expires' }, { id: 'used', label: 'Used by' }, { id: 'act', label: 'Actions', act: true }],
+    rows: S.D.certificates.map(c => { const [tone, left] = expiry(c); return { id: c.id, tone, after: changed(c.change), under: c.error ? u.status(tone, c.error) : '', cells: [
+      c.domains.length ? c.domains.map(d => html`<div>${d}</div>`) : c.id, FROM(c), left, usedBy(c),
+      c.source === 'file' ? edit && !c.readOnly ? u.button({ label: 'Replace', small: true, to: 'replace-certificate/' + encodeURIComponent(c.id), attrs: { 'aria-label': `Replace certificate for ${c.domains[0] || c.id}` } }) : html`<span class="u-soft">Read-only</span>` : html`<span class="u-soft">${!c.notAfter ? '' : c.error ? 'Renewal failing' : c.source === 'unknown' ? '' : 'Renews itself'}</span>`] }; }),
+  })}${u.section({ title: 'TLS rules', end: edit ? u.button({ label: 'Add TLS rules', icon: 'plus', to: 'new-tls-rules' }) : '', body: u.table({
+    id: 'tls-rules', label: 'TLS rules', columns: [{ id: 'name', label: 'Name' }, { id: 'min', label: 'Oldest version allowed' }, { id: 'sni', label: 'Unknown domains' }, { id: 'used', label: 'Used by' }, { id: 'act', label: 'Open', act: true }],
+    rows: tlsRules().map(o => { const f = tlsForm(o.name, o.definition); return { id: o.name, to: tlsTo(o), after: changed(o.change), cells: [o.name, tlsName(f.min), f.sni ? 'Refused' : 'Get the default certificate', usedBy(o), tlsTo(o) ? u.icon('chev', 's') : ''] }; }),
+  }) })}</div>`);
 };
 
 V.changes = () => {

@@ -18,6 +18,7 @@ export const ICONS = {
   belli: '<path d="M6 10a6 6 0 0 1 12 0c0 5 2 6 2 7H4c0-1 2-2 2-7M10 20.500h4"/>',
   x: '<path d="M5 5l14 14M19 5 5 19"/>',
   up: '<path d="M12 20V4M5 11l7-7 7 7"/>',
+  drop: '<path d="m6 9 6 6 6-6"/>',
   down: '<path d="M12 4v16M5 13l7 7 7-7"/>',
   right: '<path d="M4 12h16M13 5l7 7-7 7"/>',
   gear: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/>',

@@ -260,7 +260,7 @@ func TestPageAndState(t *testing.T) {
 		b, _ := io.ReadAll(r.Body)
 		return r, string(b)
 	}
-	for path, want := range map[string]string{"/": "text/html", "/app.js": "javascript", "/views.js": "javascript", "/model.js": "javascript", "/app.css": "text/css", "/overpass.woff2": "font/woff2"} {
+	for path, want := range map[string]string{"/": "text/html", "/app.js": "javascript", "/views.js": "javascript", "/model.js": "javascript", "/app.css": "text/css", "/ui/ui.css": "text/css", "/ui/ui.js": "javascript", "/ui/live.js": "javascript", "/overpass.woff2": "font/woff2"} {
 		r, b := get(path)
 		if r.StatusCode != 200 || b == "" || !strings.Contains(r.Header.Get("Content-Type"), want) || !strings.Contains(r.Header.Get("Content-Security-Policy"), "script-src 'self'") {
 			t.Error(path, r.StatusCode, r.Header)

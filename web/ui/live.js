@@ -50,7 +50,7 @@ document.addEventListener('keydown', ev => { if (ev.key === 'Escape') hideTip();
 document.addEventListener('ui-patched', () => { if (tipFor && !tipFor.isConnected) hideTip(); });
 
 let sureTimer = 0;
-const calm = () => { clearTimeout(sureTimer); document.querySelectorAll('[data-sure]').forEach(b => b.removeAttribute('data-sure')); };
+const calm = () => { clearTimeout(sureTimer); document.querySelectorAll('[data-asked]').forEach(b => b.removeAttribute('data-asked')); };
 document.addEventListener('click', ev => {
   const b = reach(ev.target, 'button,a,[role=menuitem]');
   if (b && (b.getAttribute('aria-disabled') === 'true' || b.getAttribute('aria-busy') === 'true')) {
@@ -59,11 +59,11 @@ document.addEventListener('click', ev => {
     return;
   }
   if (!b?.dataset.ask) return calm();
-  if ('sure' in b.dataset) return calm();
+  if ('asked' in b.dataset) return calm();
   ev.preventDefault(); ev.stopImmediatePropagation();
-  calm(); b.dataset.sure = ''; say(`${b.dataset.ask}. ${b.textContent.trim().replace(b.dataset.ask, '')}`); sureTimer = setTimeout(calm, 5000);
+  calm(); b.dataset.asked = ''; say(`${b.dataset.ask}. ${b.textContent.trim().replace(b.dataset.ask, '')}`); sureTimer = setTimeout(calm, 5000);
 }, true);
-document.addEventListener('focusout', ev => { if (reach(ev.target, '[data-sure]')) calm(); });
+document.addEventListener('focusout', ev => { if (reach(ev.target, '[data-asked]')) calm(); });
 
 export const work = async (b, fn) => {
   if (b?.getAttribute('aria-busy') === 'true') return;
@@ -246,7 +246,7 @@ document.addEventListener('click', ev => {
   if (t && d.page) send(t, 'ui-page', { page: +d.page });
 });
 document.addEventListener('click', ev => {
-  const row = reach(ev.target, 'tr[data-go]');
+  const row = reach(ev.target, '.u-table tr[data-go]');
   if (row && !reach(ev.target, 'a,button,input,select,summary,label,.u-pick') && !String(getSelection())) row.querySelector('th a').click();
 });
 document.addEventListener('change', ev => {

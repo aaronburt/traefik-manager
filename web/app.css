@@ -1,6 +1,4 @@
-/* Overpass, SIL Open Font License 1.1: see OFL.txt */
-@font-face{font-family:Overpass;src:url(overpass.woff2) format("woff2");font-weight:100 900;font-display:swap}
-@font-face{font-family:"Overpass Mono";src:url(overpass-mono.woff2) format("woff2");font-weight:300 700;font-display:swap}
+@layer old{
 :root{color-scheme:dark;--bg:#121417;--nav:#0e1012;--panel:#1a1d21;--raise:#262a30;--line:#32373e;--edge:#747c86;--ink:#e6e8eb;--soft:#a9b0b8;--key:#7cb3ff;--keyhover:#a3caff;--keyink:#08172b;--ok:var(--soft);--add:#8fd19e;--warn:#e3b95c;--bad:#ff938a;--badbg:#3a2325;--warnbg:#332c1d;--mono:"Overpass Mono",ui-monospace,Consolas,monospace;--rowpad:.7rem}
 :root[data-contrast=more]{--bg:#000;--nav:#000;--panel:#101214;--raise:#22262b;--line:#7a828c;--edge:#c9ced4;--ink:#fff;--soft:#dde1e5;--key:#a9ccff;--keyhover:#cfe1ff}
 @media(prefers-contrast:more){:root:not([data-contrast]){--bg:#000;--nav:#000;--panel:#101214;--raise:#22262b;--line:#7a828c;--edge:#c9ced4;--ink:#fff;--soft:#dde1e5;--key:#a9ccff;--keyhover:#cfe1ff}}
@@ -347,3 +345,7 @@ button:disabled{color:var(--soft);border-style:dashed;cursor:progress}.go:disabl
 .hits{display:grid}.hits div{display:flex;justify-content:space-between;gap:1rem;padding:.35rem 0;border-bottom:1px solid var(--line)}.hits dt{color:var(--soft)}.num{font-variant-numeric:tabular-nums;font-weight:600}
 tbody tr.r-warn,tbody tr.r-warn:hover{background:color-mix(in srgb,var(--warn) 17%,var(--bg));box-shadow:inset 3px 0 var(--warn)}tbody tr.r-bad,tbody tr.r-bad:hover{background:color-mix(in srgb,var(--bad) 17%,var(--bg));box-shadow:inset 3px 0 var(--bad)}
 .under{display:flex;font-size:.9rem;font-weight:600}
+.listing{display:grid;gap:1rem}.listing .gap-b{margin:0}.listbar{display:flex;flex-wrap:wrap;gap:.75rem 1rem;align-items:center;justify-content:space-between}
+.finds{flex:1 1 24rem;display:flex;flex-wrap:wrap;gap:.6rem .75rem;align-items:center}.finds>.u-field:first-child{flex:1 1 13rem;max-width:22rem}
+@container main (max-width:46rem){.finds{order:1;flex-basis:100%}.finds>.u-field:first-child{flex-basis:100%;max-width:none}}
+}

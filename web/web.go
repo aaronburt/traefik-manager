@@ -8,10 +8,10 @@ import (
 	"strings"
 )
 
-//go:embed index.html app.css app.js model.js views.js overpass.woff2 overpass-mono.woff2
+//go:embed index.html app.css app.js model.js views.js overpass.woff2 overpass-mono.woff2 ui/ui.css ui/ui.js ui/html.js ui/icons.js ui/parts.js ui/live.js
 var Files embed.FS
 
-var Names = []string{"{$}", "app.css", "app.js", "model.js", "views.js", "overpass.woff2", "overpass-mono.woff2"}
+var Names = []string{"{$}", "app.css", "app.js", "model.js", "views.js", "overpass.woff2", "overpass-mono.woff2", "ui/ui.css", "ui/ui.js", "ui/html.js", "ui/icons.js", "ui/parts.js", "ui/live.js"}
 
 //go:embed all:editor/dist
 var dist embed.FS
