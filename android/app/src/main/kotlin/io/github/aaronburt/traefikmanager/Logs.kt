@@ -8,6 +8,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 @Composable
@@ -21,6 +24,19 @@ fun LogsScreen(m: Model) {
     val requests = view == 1
     val path = "/api/logs/${if (requests) "requests" else "traefik"}?level=${if (requests) status else level}&q=${enc(query.trim())}"
     val r = remote(m, path, every = if (paused || open.isNotEmpty()) 0 else 5000)
+    val answers = remember { mutableStateMapOf<String, Pair<String, Boolean>>() }
+    val scope = rememberCoroutineScope()
+    fun ask(question: String) {
+        answers[question] = "Asking" to true
+        scope.launch {
+            answers[question] = try {
+                val o = withContext(Dispatchers.IO) { m.store.api().obj("POST", "/api/logs/explain", body("text" to question)) }
+                "${o.optString("answer")}\n\nWritten by ${o.optString("model")}. It can be wrong, so check before you change anything." to true
+            } catch (e: ApiError) {
+                e.message.orEmpty() to false
+            }
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         Header("Logs", m::back) { Secondary(if (paused) "Resume" else "Pause") { paused = !paused } }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -46,7 +62,9 @@ fun LogsScreen(m: Model) {
                         val x = rows[i]
                         val key = x.toString()
                         val toggle = { open = if (open == key) "" else key }
-                        if (requests) RequestLine(x, open == key, toggle) else TraefikLine(x, open == key, toggle)
+                        val question = x.optString("ask")
+                        if (requests) RequestLine(x, open == key, toggle)
+                        else TraefikLine(x, open == key, toggle, o.optString("assist"), answers[question], { ask(question) })
                     }
                     if (rows.isEmpty()) item { Text("Nothing to show.", Modifier.padding(vertical = 16.dp), color = Soft) }
                     if (o.optBoolean("more")) item { Text("Only the newest ${rows.size} are shown. Search to find older ones.", Modifier.padding(vertical = 12.dp), color = Soft, fontSize = 13.sp) }
@@ -57,7 +75,7 @@ fun LogsScreen(m: Model) {
 }
 
 @Composable
-private fun TraefikLine(x: JSONObject, open: Boolean, toggle: () -> Unit) {
+private fun TraefikLine(x: JSONObject, open: Boolean, toggle: () -> Unit, who: String, answer: Pair<String, Boolean>?, ask: () -> Unit) {
     val text = x.optString("text")
     val level = when (x.optString("level")) {
         "error" -> "bad"
@@ -69,6 +87,13 @@ private fun TraefikLine(x: JSONObject, open: Boolean, toggle: () -> Unit) {
         if (open) {
             val fields = x.optJSONArray("fields")?.objects().orEmpty().joinToString("\n") { "${it.optString("name")}: ${it.optString("value")}" }
             Code(listOf(text.substringAfter('\n', ""), fields).filter { it.isNotEmpty() }.joinToString("\n").ifEmpty { text })
+            val question = x.optString("ask")
+            if (who.isNotEmpty() && question.isNotEmpty()) {
+                if (answer != null) Text(answer.first, color = if (answer.second) Ink else Bad, fontSize = 14.sp)
+                if (answer == null || !answer.second) Secondary(if (answer == null) "Ask Assist" else "Try again", onClick = ask)
+                Text("What gets sent to $who", color = Soft, fontSize = 12.sp)
+                Code(question)
+            }
         }
     }
 }

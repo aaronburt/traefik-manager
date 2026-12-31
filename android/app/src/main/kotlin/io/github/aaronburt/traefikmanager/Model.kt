@@ -42,6 +42,10 @@ sealed interface Screen {
         var name by mutableStateOf("")
     }
 
+    class Policy(initial: PolicyForm) : Screen {
+        var form by mutableStateOf(initial)
+    }
+
     data class Plugin(val id: String) : Screen
     data class Setup(val visits: Boolean) : Screen
 
@@ -336,6 +340,33 @@ class Model(val app: Application) {
         save(if (f.isNew) "POST" else "PUT", "${f.proto}/services", name, f.body())
     }
 
+    private suspend fun stored(f: MiddlewareForm, name: String): MiddlewareForm {
+        if (f.typed?.name != "errors" || f.html == null || f.html == f.kept) return f
+        val api = store.api()
+        val body = JSONObject().put("name", name).put("html", f.html).put("service", f.service)
+        val o = io { api.obj("POST", "/api/error-pages", body) }
+        return f.copy(service = o.getString("service"), query = o.getString("query"), kept = f.html)
+    }
+
+    fun loadPage(s: Screen.MiddlewareEdit) {
+        val f = s.form
+        if (f.typed?.name != "errors" || f.html != null) return
+        if (f.page.isEmpty()) {
+            s.form = f.copy(html = PAGE_HTML, values = f.values + ("status" to f.values["status"].orEmpty().ifEmpty { "500-599" }))
+            return
+        }
+        val api = store.api()
+        scope.launch {
+            try {
+                val html = io { api.obj("GET", "/api/error-pages/${enc(f.page)}") }.getString("html")
+                s.form = s.form.copy(html = html, kept = html)
+            } catch (e: ApiError) {
+                error = e.message.orEmpty()
+                s.form = s.form.copy(html = PAGE_HTML)
+            }
+        }
+    }
+
     private suspend fun hashed(f: MiddlewareForm): MiddlewareForm {
         if (f.typed?.name != "basicAuth") return f
         val api = store.api()
@@ -352,8 +383,9 @@ class Model(val app: Application) {
     fun saveMiddleware(s: Screen.MiddlewareEdit) {
         if (refused(s.form.problem())) return
         run {
-            val f = hashed(s.form)
-            val name = if (f.isNew) s.name.trim() else f.name
+            val name = if (s.form.isNew) s.name.trim() else s.form.name
+            val f = stored(hashed(s.form), name)
+            s.form = f
             val api = store.api()
             io { api.request(if (f.isNew) "POST" else "PUT", path("${f.proto}/middlewares", name), f.body()) }
             back()
@@ -362,7 +394,8 @@ class Model(val app: Application) {
     }
 
     fun asCode(s: Screen.MiddlewareEdit) = run {
-        val f = hashed(s.form)
+        val name = if (s.form.isNew) s.name.trim() else s.form.name
+        val f = stored(hashed(s.form), name)
         s.form = f.copy(type = "yaml", yaml = f.code())
     }
 

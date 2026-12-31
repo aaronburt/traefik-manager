@@ -14,6 +14,7 @@ val TYPES = listOf(
     Type("stripPrefix", "Remove path prefix", listOf(Setting("prefixes", "Prefixes to remove, one on each line", "list"))),
     Type("ipAllowList", "Allowed IP addresses", listOf(Setting("sourceRange", "Addresses or CIDR ranges, one on each line", "list"))),
     Type("redirectScheme", "Redirect to HTTPS", listOf(Setting("permanent", "Tell browsers to remember the redirect", "bool"))),
+    Type("errors", "Error page", listOf(Setting("status", "Status codes, such as 404, 500-599", "codes"))),
     Type("basicAuth", "Password prompt", listOf(Setting("users", "Users, one on each line as name:password", "list"), Setting("removeHeader", "Hide the password from the service", "bool"))),
 )
 
@@ -25,8 +26,17 @@ private fun JSONObject.without(keys: List<String>): JSONObject = copy().also { o
 
 private fun extraOf(o: JSONObject, keys: List<String>): String = yaml(o.without(keys)).trimEnd()
 
-fun typeOf(definition: JSONObject): Type? =
-    definition.keys().asSequence().toList().singleOrNull()?.let { k -> TYPES.firstOrNull { it.name.equals(k, ignoreCase = true) } }
+fun pageOf(c: JSONObject): String =
+    Regex("^/error-pages/([A-Za-z0-9][\\w.-]*)/\\{status\\}$").find(c.getIgnoringCase("query")?.toString().orEmpty())?.groupValues?.get(1).orEmpty()
+
+private fun codes(text: String): List<String> = text.split(',', ' ', '\n').filter { it.isNotEmpty() }
+
+fun typeOf(definition: JSONObject): Type? {
+    val key = definition.keys().asSequence().toList().singleOrNull() ?: return null
+    val type = TYPES.firstOrNull { it.name.equals(key, ignoreCase = true) } ?: return null
+    if (type.name == "errors" && pageOf(definition.optJSONObject(key) ?: JSONObject()).isEmpty()) return null
+    return type
+}
 
 fun label(item: Item): String = typeOf(item.definition)?.label ?: if (item.definition.length() > 0) "Written in code" else "Empty"
 
@@ -96,16 +106,23 @@ data class MiddlewareForm(
     val extra: String = "",
     val yaml: String = "",
     private val scheme: String = "https",
+    val html: String? = null,
+    val kept: String? = null,
+    val page: String = "",
+    val service: String = "",
+    val query: String = "",
 ) {
     val typed: Type? get() = if (proto == "http") TYPES.firstOrNull { it.name == type } else null
 
     fun problem(): String {
         val t = typed ?: return if (yaml.isBlank()) "Enter the settings." else ""
+        if (t.name == "errors" && html?.isBlank() == true) return "Write the page."
         t.settings.forEach { s ->
             val y = values[s.key].orEmpty().trim()
             val l = lines(y)
             when {
                 s.kind == "num" && y.isNotEmpty() && !y.all { it.isDigit() } -> return "${s.label}: enter a whole number."
+                s.kind == "codes" && (y.isEmpty() || codes(y).any { !Regex("^[1-5]\\d\\d(-[1-5]\\d\\d)?$").matches(it) }) -> return "Enter codes or ranges, such as 404, 500-599."
                 s.kind == "list" && y.isEmpty() || s.key == "average" && y.isEmpty() -> return "${s.label}: fill this in."
                 s.key == "sourceRange" && l.any { !Regex("^[0-9a-fA-F.:]+(/\\d+)?$").matches(it) } -> return "Use IP addresses or ranges, such as 10.0.0.0/8."
                 s.key == "prefixes" && l.any { !it.startsWith("/") } -> return "Start each prefix with a slash."
@@ -123,9 +140,14 @@ data class MiddlewareForm(
             val y = values[s.key].orEmpty().trim()
             when (s.kind) {
                 "list" -> if (lines(y).isNotEmpty()) v.put(s.key, JSONArray(lines(y)))
+                "codes" -> if (codes(y).isNotEmpty()) v.put(s.key, JSONArray(codes(y)))
                 "num" -> if (y.isNotEmpty()) v.put(s.key, y.toLongOrNull() ?: y)
                 else -> if (y == "true") v.put(s.key, true)
             }
+        }
+        if (t.name == "errors") {
+            if (service.isNotEmpty()) v.put("service", service)
+            if (query.isNotEmpty()) v.put("query", query)
         }
         return JSONObject().put(t.name, v)
     }
@@ -152,12 +174,17 @@ data class MiddlewareForm(
                 s.key to when (s.kind) {
                     "bool" -> (x?.toString()?.lowercase() == "true").toString()
                     "list" -> if (x is JSONArray) x.strings().joinToString("\n") else x?.toString().orEmpty()
+                    "codes" -> if (x is JSONArray) x.strings().joinToString() else x?.toString().orEmpty()
                     else -> x?.toString().orEmpty()
                 }
             }
             return MiddlewareForm(
-                item.name, item.proto, false, t.name, values, extraOf(c, t.settings.map { it.key } + if (t.name == "redirectScheme") listOf("scheme") else emptyList()),
+                item.name, item.proto, false, t.name, values,
+                extraOf(c, t.settings.map { it.key } + when (t.name) { "redirectScheme" -> listOf("scheme"); "errors" -> listOf("service", "query"); else -> emptyList() }),
                 scheme = c.getIgnoringCase("scheme")?.toString() ?: "https",
+                page = if (t.name == "errors") pageOf(c) else "",
+                service = if (t.name == "errors") c.getIgnoringCase("service")?.toString().orEmpty() else "",
+                query = if (t.name == "errors") c.getIgnoringCase("query")?.toString().orEmpty() else "",
             )
         }
     }

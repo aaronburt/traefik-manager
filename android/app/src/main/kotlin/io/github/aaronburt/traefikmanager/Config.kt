@@ -130,13 +130,25 @@ fun MiddlewareEditScreen(m: Model, panel: Panel, screen: Screen.MiddlewareEdit) 
                 when (s.kind) {
                     "bool" -> Check(s.label, value == "true") { put(it.toString()) }
                     "list" -> Field(s.label, value, ::put, mono = true, lines = 3)
+                    "codes" -> Field(s.label, value, ::put, mono = true)
                     else -> Field(s.label, value, ::put, mono = true, keyboard = KeyboardType.Number)
+                }
+            }
+            if (t.name == "errors") {
+                LaunchedEffect(f.type) { m.loadPage(screen) }
+                val html = screen.form.html
+                if (html == null) Text("Loading", color = Soft)
+                else {
+                    Field("Page HTML", html, { set(f.copy(html = it)) }, mono = true, lines = 12)
+                    Text("{{status}} and {{message}} become the error's code and name.", color = Soft, fontSize = 13.sp)
+                    Heading("Preview")
+                    PagePreview(previewPage(html, f.values["status"].orEmpty()))
                 }
             }
             if (t.name == "basicAuth") Text("New passwords are stored scrambled.", color = Soft, fontSize = 13.sp)
             if (t.settings.isEmpty()) Text("Nothing to set up.", color = Soft)
             Field("Extra ${t.name} settings (YAML)", f.extra, { set(f.copy(extra = it)) }, mono = true, lines = 3)
-            TextButton({ m.asCode(screen) }) { Text("Write it as YAML") }
+            TextButton({ m.asCode(screen) }, enabled = !f.isNew || t.name != "errors" || screen.name.isNotBlank()) { Text("Write it as YAML") }
         }
         if (!f.isNew) Sure("Delete middleware", Modifier.fillMaxWidth(), !m.busy) { m.delete("${f.proto}/middlewares", f.name) }
     }

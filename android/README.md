@@ -34,7 +34,8 @@ Without ntfy, and for viewers, the app checks about every 15 minutes.
 
 Everything on the web panel: routes, services, middlewares, certificates and
 TLS rules, logs, visitor details, sessions, phones, passkeys, people and
-sign-in rules, webhooks, plugins, updates and restarting Traefik. Turning on
+sign-in rules, route policies, error pages, Assist, webhooks, plugins, updates and
+restarting Traefik. Turning on
 request counts or visitor details and restarting Traefik ask for your
 fingerprint or screen lock first.
 

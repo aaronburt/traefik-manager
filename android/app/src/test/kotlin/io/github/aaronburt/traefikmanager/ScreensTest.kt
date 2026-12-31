@@ -68,4 +68,18 @@ class ScreensTest {
     }
 
     @Test fun middleware() = shot("15-middleware") { MiddlewareEditScreen(model(), panel, Screen.MiddlewareEdit(MiddlewareForm("", "http", true, "basicAuth"), null)) }
+
+    @Test fun errorPage() = shot("16-error-page") {
+        MiddlewareEditScreen(model(), panel, Screen.MiddlewareEdit(MiddlewareForm("", "http", true, "errors", mapOf("status" to "500-599"), html = PAGE_HTML), null))
+    }
+
+    @Test fun policy() = shot("17-policy") { PolicyScreen(model(), panel, Screen.Policy(PolicyForm(name = "Sign-in required", local = true))) }
+
+    @Test fun assist() = shot("19-assist") {
+        Page("Assist", model()) { AssistForm(model(), JSONObject("""{"on":true,"provider":"openai","address":"https://ai.example.com/v1","model":"small","hasKey":true}""")) }
+    }
+    @Test fun conditions() {
+        val form = RouteForm.new().copy(addresses = listOf(Address("a.test", also = listOf(Condition("Header", true, "X-A", "1")))), service = "shop")
+        shot("18-conditions") { EditScreen(panel, form, {}, "x", {}, false, "", false, {}, {}, {}) }
+    }
 }
