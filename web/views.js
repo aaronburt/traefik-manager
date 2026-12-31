@@ -6,8 +6,8 @@ import { html, raw } from './ui/html.js';
 export const S = {
   vis: { period: '24h', by: 'address', domain: '' }, visits: null,
   log: { view: 'traefik', q: '', level: { traefik: 'debug', requests: '' }, paused: false, data: null }, assist: null, aform: null, answers: new Map(),
-  D: null, view: '', from: '', forms: {}, f: { per: '1' }, lists: { routes: { q: '', levels: [], sort: { by: 'name', dir: 1 }, page: 1 }, services: { q: '', levels: [], sort: { by: 'name', dir: 1 }, page: 1 }, middlewares: { q: '', sort: { by: 'name', dir: 1 }, page: 1 } }, setup: null, bar: -1,
-  quiet: false, mwOpen: {}, gate: null, people: null, hooks: null, settings: null, passkeys: null, sessions: null, failed: null, plugins: null, plugin: null, updates: null, link: null, restart: null, sure: '',
+  D: null, view: '', from: '', forms: {}, f: { per: '1' }, lists: { routes: { q: '', levels: [], sort: { by: 'name', dir: 1 }, page: 1 }, services: { q: '', levels: [], sort: { by: 'name', dir: 1 }, page: 1 }, middlewares: { q: '', sort: { by: 'name', dir: 1 }, page: 1 }, failed: { page: 1 } }, setup: null, bar: -1,
+  quiet: false, mwOpen: {}, gate: null, people: null, hooks: null, settings: null, passkeys: null, sessions: null, failed: null, plugins: null, plugin: null, updates: null, link: null, restart: null,
   prefs: { zoom: '90', contrast: '', motion: '' },
 };
 
@@ -57,7 +57,6 @@ const PAGE = { 'request-counts': 'Turn on request counts', overview: 'Overview',
 const crumbs = (trail, here) => `<nav class="crumbs" aria-label="Breadcrumb"><ol>${trail.map(h => `<li><a href="#${h}">${PAGE[h]}</a>${ic('chev')}</li>`).join('')}<li aria-current="page">${e(here)}</li></ol></nav>`;
 const head = (t, p, b = '') => `<div class="head"><div><h1 tabindex="-1">${e(t)}</h1>${p ? `<p class="soft">${e(p)}</p>` : ''}</div>${b ? `<div class="row acts">${b}</div>` : ''}</div>`;
 const add = (h, t) => isAdmin() ? `<a class="btn go" href="#${h}">${ic('plus')}${t}</a>` : '';
-const chev = { act: 1, h: '<span class="vh">Open</span>' };
 const changed = c => c ? u.tag(c === 'added' ? 'New, not applied' : 'Edited, not applied', { tone: 'new' }) : '';
 const marks = it => [it.readOnly ? u.tag('Read-only', { icon: 'lock' }) : '', protoOf(it) === 'http' ? '' : u.tag(protoOf(it).toUpperCase()), changed(it.change)];
 const usedBy = it => it.usedBy.length ? it.usedBy.slice(0, it.usedBy.length > 6 ? 5 : 6).map(bare).join(', ') + (it.usedBy.length > 6 ? ` and ${it.usedBy.length - 5} more` : '') : html`<span class="u-soft">No routes</span>`;
@@ -413,48 +412,43 @@ const middlewareBody = d => {
 const certBody = d => `<form id="form" class="form" novalidate>${d.id ? `<p class="soft">Now covers ${e(d.domains.join(', '))}</p>` : ''}${fld('cc', 'Certificate file', `<input type="file" id="cc" accept=".pem,.crt,.cer"${desc('cc', 0, d.err.cc)}>`, '', d.err.cc)}${fld('ck', 'Private key file', `<input type="file" id="ck" accept=".pem,.key"${desc('ck', 0, d.err.ck)}>`, '', d.err.ck)}${buttons('Save certificate', d.id ? 'Delete certificate' : '')}</form>`;
 const tlsBody = d => `<form id="form" class="form" novalidate>${d.isNew ? fld('name', 'Name', input('name', 'name', d.name, d.err.name), '', d.err.name) : ''}${fld('om', 'Oldest version allowed', `<select id="om" data-f="min">${opt({ ...(/1[01]$/.test(d.min) ? { [d.min]: tlsName(d.min) } : {}), VersionTLS12: 'TLS 1.2', VersionTLS13: 'TLS 1.3' }, d.min)}</select>`)}${check('os', 'sni', d.sni, 'Refuse visitors asking for an unknown domain')}${extraBox(d, 'Extra TLS settings')}${buttons('Save TLS rules', d.isNew || d.unset || d.id === 'default' ? '' : 'Delete TLS rules')}</form>`;
 const ROLES = { viewer: 'Viewer: can only look', admin: 'Admin: can do everything' };
-const personBody = d => `<form id="form" class="form" novalidate>${fld('name', 'Name', input('name', 'name', d.name, d.err.name), '', d.err.name)}${fld('email', 'Email', input('email', 'email', d.email, d.err.email, 'type="email"'), '', d.err.email)}${fld('role', 'Role', `<select id="role" data-f="role">${opt(ROLES, d.role)}</select>`)}${buttons('Add person')}</form>`;
+const from = o => Object.entries(o).map(([value, label]) => ({ value, label }));
+const editForm = (d, save, body, remove) => u.form({ id: 'form', body: html`${body}${u.saveBar({ save, remove, sure: null })}` });
+const personBody = d => editForm(d, 'Add person', html`${u.text({ id: 'name', name: 'name', label: 'Name', value: d.name, error: d.err.name })}${u.text({ id: 'email', name: 'email', label: 'Email', type: 'email', value: d.email, error: d.err.email })}${u.choices({ id: 'role', name: 'role', label: 'Role', options: from(ROLES), value: d.role })}`);
 
 const FORMATS = { discord: 'Discord', ntfy: 'ntfy', json: 'Other (JSON)' };
 const HOOK_URL = { discord: ['Webhook URL', 'https://discord.com/api/webhooks/…'], ntfy: ['Topic address', 'https://ntfy.sh/your-topic'], json: ['Webhook URL', 'https://example.com/hook'] };
-const hookBody = d => `<form id="form" class="form" novalidate>${fld('format', 'Type', `<select id="format" data-f="format" data-r>${opt(FORMATS, d.format)}</select>`)}${fld('url', HOOK_URL[d.format][0], input('url', 'url', d.url, 0, `type="url" placeholder="${HOOK_URL[d.format][1]}"`))}${d.format === 'discord' ? '' : fld('token', 'Access token (optional)', `<input id="token" data-f="token" type="password" autocomplete="off" value="${e(d.token)}">`)}${fld('name', 'Name (optional)', input('name', 'name', d.name))}${buttons('Add webhook')}</form>`;
+const hookBody = d => editForm(d, 'Add webhook', html`${u.select({ id: 'format', name: 'format', label: 'Type', options: from(FORMATS), value: d.format, data: { r: '' } })}${u.text({ id: 'url', name: 'url', label: HOOK_URL[d.format][0], type: 'url', value: d.url, placeholder: HOOK_URL[d.format][1] })}${d.format === 'discord' ? '' : u.secret({ id: 'token', name: 'token', label: 'Access token', optional: true, value: d.token })}${u.text({ id: 'name', name: 'name', label: 'Name', optional: true, value: d.name })}`);
 
 const allRoutes = () => all('routers').map(r => [routeKey(r), r.name, r]);
 const needs = p => [...p.middlewares, ...(p.local ? ['Local addresses only'] : [])];
 const breaksNote = it => it?.breaks?.length ? noteBox('warn', it.breaks.map(b => `<p>${e(b.message)}${isAdmin() ? ` <a href="#policy/${encodeURIComponent(b.policy)}">See policy<span class="vh"> for this route</span></a>` : ''}</p>`).join('')) : '';
-const picks = (f, list, chosen, prefix) => `<div class="picks">${list.map(([v, name, note], i) => `<label class="chk"><input type="checkbox" id="${prefix}${i}" data-f="${f}" value="${e(v)}"${chosen.includes(v) ? ' checked' : ''}><span class="any"><b>${e(name)}</b> <span class="hint">${e(note)}</span></span></label>`).join('')}</div>`;
-export const breachList = r => {
-  if (!r) return '<p class="soft">Choose what routes need to check them.</p>';
-  if (r.error) return `<p class="soft">${e(r.error)}</p>`;
-  if (!r.breaches.length) return st(['ok', 'Every route follows it']);
-  return `<p>${st(['warn', many(r.breaches.length, 'route breaks it', 'routes break it')])}</p><ul class="broken">${r.breaches.map(b => `<li><a class="any" href="#${linkTo(b.kind, b.route)}">${e(b.route)}</a></li>`).join('')}</ul>`;
-};
+export const breachList = r => String(!r ? html`<p class="u-soft">Choose what routes need to check them.</p>` : r.error ? html`<p class="u-soft">${r.error}</p>`
+  : !r.breaches.length ? u.status('ok', 'Every route follows it')
+    : html`${u.status('warn', many(r.breaches.length, 'route breaks it', 'routes break it'))}<ul class="broken">${r.breaches.map(b => html`<li><a class="u-any" href="#${linkTo(b.kind, b.route)}">${b.route}</a></li>`)}</ul>`);
 const policyBody = d => {
-  const E = d.err, on = d.all ? d.except : d.chosen, routes = allRoutes().map(([k, n, r]) => [k, n, shown(r)]);
-  const lost = on.filter(k => !routes.some(r => r[0] === k)).map(k => [k, k.split('/').slice(1).join('/'), 'Missing']);
+  const E = d.err, on = d.all ? d.except : d.chosen, routes = allRoutes().map(([value, label, r]) => ({ value, label, note: shown(r) }));
+  const lost = on.filter(k => !routes.some(r => r.value === k)).map(k => ({ value: k, label: k.split('/').slice(1).join('/'), note: 'Missing' }));
   const known = new Map(all('middlewares').map(m => [m.name, mwLabel(m)]));
   for (const m of all('routers').flatMap(mwOf)) if (m.includes('@') && !known.has(m)) known.set(m, elsewhere(m));
   for (const m of d.mw) if (!known.has(m)) known.set(m, 'Missing');
-  return `<div class="edit"><form id="form" novalidate>
- <section>${fld('name', 'Name', input('name', 'name', d.name, E.name), '', E.name)}</section>
- <fieldset><legend><h2>Applies to</h2></legend><div>${[['1', 'Every route'], ['', 'Only chosen routes']].map(([v, t], i) => `<label class="chk"><input type="radio" name="all" id="all-${i}" data-f="all" data-r value="${v}"${d.all === v ? ' checked' : ''}><b>${t}</b></label>`).join('')}</div>
- ${d.all ? `<details class="adv"${on.length ? ' open' : ''}><summary>Exceptions</summary>${picks('routes', [...routes, ...lost], on, 'rt-')}</details>` : picks('routes', [...routes, ...lost], on, 'rt-')}${E['rt-0'] ? `<span class="err">${ic('bad')}${e(E['rt-0'])}</span>` : ''}</fieldset>
- <fieldset><legend><h2>Each route needs one of</h2></legend>${check('local', 'local', d.local, 'Local addresses only')}
- ${picks('mw', [...known].sort(([a], [b]) => a < b ? -1 : 1).map(([n, t]) => [n, n, t]), d.mw, 'pm-')}${E.local ? `<span class="err">${ic('bad')}${e(E.local)}</span>` : ''}</fieldset>
- ${buttons('Save policy', d.isNew ? '' : 'Delete policy')}</form><aside aria-label="Check"><section><h2 class="gap-b">Right now</h2><div id="breaks" role="status"></div></section></aside></div>`;
+  return html`<div class="edit">${editForm(d, 'Save policy', html`${u.text({ id: 'name', name: 'name', label: 'Name', value: d.name, error: E.name })}
+ ${u.choices({ id: 'all', name: 'all', label: 'Applies to', inline: true, options: [{ value: '1', label: 'Every route' }, { value: '', label: 'Only chosen routes' }], value: d.all, data: { r: '' } })}
+ ${u.combo({ id: 'routes', name: 'routes', label: d.all ? 'Except' : 'Routes', optional: !!d.all, many: true, options: [...routes, ...lost], value: on, placeholder: 'Search routes', none: 'No route matches', error: E.routes })}
+ ${u.combo({ id: 'mw', name: 'mw', label: 'Each route needs one of', many: true, options: [...known].sort(([a], [b]) => a < b ? -1 : 1).map(([value, note]) => ({ value, label: value, note })), value: d.mw, placeholder: 'Search middlewares', none: 'No middleware matches', error: E.mw })}
+ ${u.check({ id: 'local', name: 'local', label: 'Or local addresses only', on: d.local })}`, d.isNew ? '' : 'Delete policy')}<aside aria-label="Check"><section><h2 class="gap-b">Right now</h2><div id="breaks" role="status"></div></section></aside></div>`;
 };
 V.policies = () => {
   if (!isAdmin()) return adminOnly('policies', 'see this');
-  const { on, rules } = S.D.policies, live = all('routers', S.D.live);
-  const top = `<div class="bar"><h2>Route policies</h2><a class="btn go end" href="#new-policy">${ic('plus')}Add policy</a></div>`;
-  if (!rules.length) return inSettings('policies', top + '<div class="empty"><h2>No policies yet</h2><p class="soft">A policy says what routes must have, such as a sign-in middleware.</p></div>');
-  const breaking = p => live.filter(r => r.breaks?.some(b => b.policy === p.id));
-  const names = p => p.routes.map(k => k.split('/').slice(1).join('/')).join(', ');
-  return inSettings('policies', top + `<label class="chk gap-b"><input type="checkbox" id="polon"${on ? ' checked' : ''}><b>Use policies</b></label>` +
-    table('Route policies', ['Policy', 'Applies to', 'Needs one of', 'Now', chev], rules.map(p => { const l = breaking(p); return [
-      `<a class="any" href="#policy/${encodeURIComponent(p.id)}">${e(p.name)}</a>`, `<span class="any">${p.all ? 'Every route' + (p.routes.length ? ` except ${e(names(p))}` : '') : e(names(p))}</span>`, `<span class="any">${e(needs(p).join(', '))}</span>`,
-      !on ? '<span class="soft">Off</span>' : !S.D.overview.connected ? '<span class="soft">Not checked</span>' : l.length ? st(['warn', many(l.length, 'route breaks it', 'routes break it')]) : st(['ok', 'Followed']), ic('chev')]; }), rules.map(p => on && breaking(p).length ? 'r-warn' : ''), rules.map(p => 'policy/' + encodeURIComponent(p.id))) +
-    '<p class="soft gap-s">Edits that break a policy are refused here. Changes made to the files by hand show a warning.</p>');
+  const { on, rules } = S.D.policies, live = all('routers', S.D.live), names = p => p.routes.map(k => k.split('/').slice(1).join('/')).join(', ');
+  const rows = rules.map(p => {
+    const l = live.filter(r => r.breaks?.some(b => b.policy === p.id));
+    return { id: p.id, name: p.name, to: 'policy/' + encodeURIComponent(p.id), tone: on && l.length ? 'warn' : '', cells: [p.name, p.all ? 'Every route' + (p.routes.length ? ` except ${names(p)}` : '') : names(p), needs(p).join(', '),
+      !on ? soft('Off') : !S.D.overview.connected ? soft('Not checked') : l.length ? u.status('warn', many(l.length, 'route breaks it', 'routes break it')) : u.status('ok', 'Followed'), u.icon('chev', 's')] };
+  });
+  return inSettings('policies', u.section({ title: 'Route policies', end: u.button({ label: 'Add policy', icon: 'plus', kind: 'main', to: 'new-policy' }), body: !rules.length ? u.empty({ title: 'No policies yet', body: 'A policy says what routes must have, such as a sign-in middleware.' }) : html`${u.toggle({ id: 'polon', label: 'Use policies', on })}
+ ${u.table({ id: 'policies', label: 'Route policies', columns: [{ id: 'name', label: 'Policy' }, { id: 'to', label: 'Applies to' }, { id: 'needs', label: 'Needs one of' }, { id: 'now', label: 'Now' }, { id: 'act', label: 'Open', act: true }], rows })}
+ <p class="u-hint">Edits that break a policy are refused here. Changes made to the files by hand show a warning.</p>` }));
 };
 
 const readOnly = (it, extra = '') => {
@@ -501,8 +495,13 @@ export const screen = c => {
 };
 export const asRoute = it => { const d = routeForm(it); return { ...d, svc: svcOf(it), mw: mwOf(it), id: it.name }; };
 
-const inSettings = (cur, body) => `<div class="head"><div><h1 tabindex="-1">Settings</h1></div></div><nav class="sub" aria-label="Settings">${[['preferences', 'Display', 'eye'], ['sessions', 'Sessions', 'door'], ['phones', 'Phones', 'keyi'], ['passkeys', 'Passkeys', 'lock'], ...(isAdmin() ? [['access', 'People and sign-in', 'ppl'], ['failed-sign-ins', 'Failed sign-ins', 'bad'], ['policies', 'Route policies', 'shield'], ['alerts', 'Alerts', 'belli'], ['plugins', 'Plugins', 'plug'], ['assist', 'Assist', 'spark'], ...(S.D.canUpdate ? [['updates', 'Updates', 'up']] : []), ['restart', 'Restart Traefik', 'wait']] : [])].map(([h, t, n]) => `<a href="#${h}"${h === cur ? ' aria-current="page"' : ''}>${ic(n)}<span>${t}</span></a>`).join('')}</nav>${body}`;
-V.preferences = () => inSettings('preferences', `<div class="prefs"><fieldset><legend><h2>Zoom</h2></legend><div class="zoom">${['80', '90', '100', '115', '130'].map(v => `<label><input type="radio" name="zoom" id="zoom-${v}" value="${v}"${S.prefs.zoom === v ? ' checked' : ''}><span>${v}%${v === '90' ? ' <small>Default</small>' : ''}</span></label>`).join('')}</div></fieldset><fieldset><legend><h2>Comfort</h2></legend><label class="chk"><input type="checkbox" id="contrast"${S.prefs.contrast ? ' checked' : ''}><b>Stronger contrast</b></label><label class="chk"><input type="checkbox" id="motion"${S.prefs.motion ? ' checked' : ''}><b>Less motion</b></label></fieldset><p class="soft">${e(S.D.version)} · <a href="${e(S.D.source)}" target="_blank" rel="noopener">Source code</a> · AGPL-3.0</p></div>`);
+const soft = t => html`<span class="u-soft">${t}</span>`;
+const waiting = () => u.loading({ rows: 3 });
+const settingsPages = () => [['preferences', 'Display', 'eye'], ['sessions', 'Sessions', 'door'], ['phones', 'Phones', 'keyi'], ['passkeys', 'Passkeys', 'lock'], ...(isAdmin() ? [['access', 'People and sign-in', 'ppl'], ['failed-sign-ins', 'Failed sign-ins', 'bad'], ['policies', 'Route policies', 'shield'], ['alerts', 'Alerts', 'belli'], ['plugins', 'Plugins', 'plug'], ['assist', 'Assist', 'spark'], ...(S.D.canUpdate ? [['updates', 'Updates', 'up']] : []), ['restart', 'Restart Traefik', 'wait']] : [])];
+const inSettings = (cur, body) => String(html`<div class="settings">${u.heading({ title: 'Settings' })}${u.nav({ label: 'Settings', across: true, on: cur, items: settingsPages().map(([to, label, icon]) => ({ to, label, icon })) })}${body}</div>`);
+V.preferences = () => inSettings('preferences', html`<div class="u-form">${u.segments({ id: 'zoom', label: 'Zoom', bare: false, options: ['80', '90', '100', '115', '130'].map(value => ({ value, label: value + '%' })), value: S.prefs.zoom })}
+ <div>${u.toggle({ id: 'contrast', label: 'Stronger contrast', on: S.prefs.contrast })}${u.toggle({ id: 'motion', label: 'Less motion', on: S.prefs.motion })}</div>
+ <p class="u-soft">${S.D.version} · <a href="${S.D.source}" target="_blank" rel="noopener">Source code</a> · AGPL-3.0</p></div>`);
 const ago = t => {
   if (!t) return 'Never';
   const m = (Date.now() - new Date(t)) / 6e4, f = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
@@ -510,111 +509,120 @@ const ago = t => {
 };
 const SHORT = { viewer: 'Viewer', admin: 'Admin' };
 const minutes = n => n % 60 ? many(n, 'minute') : many(n / 60, 'hour');
-const adminOnly = (cur, what) => inSettings(cur, `<p class="soft">Only admins can ${what}.</p>`);
+const adminOnly = (cur, what) => inSettings(cur, soft(`Only admins can ${what}.`));
+const remove = (act, id, what) => u.button({ label: 'Remove', sure: 'Confirm', act, small: true, data: { id }, attrs: { 'aria-label': `Remove ${what}` } });
+const ACTIONS = { id: 'act', label: 'Actions', act: true };
 V.access = () => {
   if (!isAdmin()) return adminOnly('access', 'see this');
-  const P = S.people, C = S.settings, top = `<div class="bar"><h2>People</h2><a class="btn go end" href="#new-person">${ic('plus')}Add person</a></div>`;
-  if (!P || !C) return inSettings('access', top + '<p class="soft" role="status">Loading</p>');
-  return inSettings('access', top + (S.link ? `<div class="note" id="link" tabindex="-1">${ic('keyi')}<div class="stackv">${fld('linkv', `Setup link for ${e(S.link.name)}`, `<div class="linkbox"><input id="linkv" readonly class="mono" value="${e(S.link.url)}" aria-describedby="linkv-h"><button data-a="copylink">Copy link</button></div>`, 'Send it to them privately. It works once, for 3 days.')}</div></div>` : '') +
-    table('People', ['Name', 'Role', 'Signs in with', 'Last active', act], P.map(p => { const me = p.id === S.D.me.id; return [
-      `<b class="any">${e(p.name)}</b>${me ? ' <span class="soft">(you)</span>' : ''}<span class="hint blk any">${e(p.email)}</span>`,
-      me ? SHORT[p.role] : `<label class="vh" for="role-${e(p.id)}">Role for ${e(p.name)}</label><select id="role-${e(p.id)}" class="pick" data-role="${e(p.id)}">${opt(SHORT, p.role)}</select>`,
-      p.ready ? 'Password and TOTP' + (p.passkeys ? `, ${many(p.passkeys, 'passkey')}` : '') : '<span class="soft">Not set up yet</span>', ago(p.lastActive),
-      `<button data-a="reset" data-id="${e(p.id)}" aria-label="New setup link for ${e(p.name)}">New link</button>${me ? '' : ` <button data-a="delperson" data-id="${e(p.id)}" aria-label="${S.sure === p.id ? 'Confirm: remove' : 'Remove'} ${e(p.name)}">${S.sure === p.id ? 'Confirm' : 'Remove'}</button>`}`]; })) +
-    `<section class="gap stackv narrow"><h2>Sign-in rules</h2>${fld('idle', 'Sign out after no activity for', `<select id="idle">${opt(Object.fromEntries([...new Set([15, 30, 240, C.idleMinutes])].sort((a, b) => a - b).map(n => [n, minutes(n)])), C.idleMinutes)}</select>`)}
- ${pickRule('tries', 'Wrong tries before a wait', { 3: 3, 5: 5, 10: 10 }, C.signIn.tries)}${pickRule('waitMinutes', 'Length of the wait', { 5: '5 minutes', 15: '15 minutes', 60: '1 hour' }, C.signIn.waitMinutes)}
- <div>${checkRule('remember', 'Give browsers that signed in before their own tries', C.signIn.remember)}${checkRule('limitPerson', 'After 50 wrong passwords for one person, make new browsers wait', C.signIn.limitPerson)}</div>${addressNote(C.address)}</section>`);
+  const P = S.people, C = S.settings, l = S.link;
+  const rows = () => P.map(p => { const me = p.id === S.D.me.id; return { id: p.id, name: p.name, cells: [
+    html`${p.name}${me ? html` <span class="u-soft u-light">(you)</span>` : ''}<div class="u-hint">${p.email}</div>`,
+    me ? SHORT[p.role] : u.select({ id: 'role-' + p.id, label: `Role for ${p.name}`, bare: true, short: true, options: from(SHORT), value: p.role, data: { role: p.id } }),
+    p.ready ? 'Password and TOTP' + (p.passkeys ? `, ${many(p.passkeys, 'passkey')}` : '') : soft('Not set up yet'), ago(p.lastActive),
+    u.buttons(u.button({ label: 'New link', act: 'reset', small: true, data: { id: p.id }, attrs: { 'aria-label': `New setup link for ${p.name}` } }), me ? '' : remove('delperson', p.id, p.name))] }; });
+  return inSettings('access', html`${u.section({ title: 'People', end: u.button({ label: 'Add person', icon: 'plus', kind: 'main', to: 'new-person' }), body: !P || !C ? waiting() : html`${l ? html`<div id="link" tabindex="-1">${u.note({ tone: 'key', body: u.text({ id: 'linkv', label: `Setup link for ${l.name}`, hint: 'Send it to them privately. It works once, for 3 days.', value: l.url, fixed: true, mono: true, copy: true }) })}</div>` : ''}
+ ${u.table({ id: 'people', label: 'People', columns: [{ id: 'name', label: 'Name' }, { id: 'role', label: 'Role' }, { id: 'with', label: 'Signs in with' }, { id: 'seen', label: 'Last active' }, ACTIONS], rows: rows() })}` })}
+ ${P && C ? u.section({ title: 'Sign-in rules', body: html`<div class="u-form"><div class="u-two">${u.select({ id: 'idle', label: 'Sign out after no activity for', options: [...new Set([15, 30, 240, C.idleMinutes])].sort((a, b) => a - b).map(n => ({ value: n, label: minutes(n) })), value: C.idleMinutes })}
+ ${pickRule('tries', 'Wrong tries before a wait', { 3: 3, 5: 5, 10: 10 }, C.signIn.tries)}${pickRule('waitMinutes', 'Length of the wait', { 5: '5 minutes', 15: '15 minutes', 60: '1 hour' }, C.signIn.waitMinutes)}</div>
+ <div>${checkRule('remember', 'Give browsers that signed in before their own tries', C.signIn.remember)}${checkRule('limitPerson', 'After 50 wrong passwords for one person, make new browsers wait', C.signIn.limitPerson)}</div>${addressNote(C.address)}</div>` }) : ''}`);
 };
-const pickRule = (k, label, list, v) => fld('rule-' + k, label, `<select id="rule-${k}" data-rule="${k}">${opt(v in list ? list : { ...list, [v]: v }, v)}</select>`);
-const checkRule = (k, label, v) => `<label class="chk"><input type="checkbox" id="rule-${k}" data-rule="${k}"${v ? ' checked' : ''}><b>${label}</b></label>`;
+const pickRule = (k, label, list, v) => u.select({ id: 'rule-' + k, label, options: from(v in list ? list : { ...list, [v]: v }), value: v, data: { rule: k } });
+const checkRule = (k, label, on) => u.toggle({ id: 'rule-' + k, label, on, data: { rule: k } });
 const HIDDEN = {
   untrusted: "The manager doesn't trust the proxy in front of it. Set <code>TRUSTED_PROXIES</code> to that proxy's network.",
   proxy: "Traefik doesn't trust the proxy in front of it. Add that proxy to <code>forwardedHeaders.trustedIPs</code> on the entry point.",
   docker: "This looks like Docker's own address.",
 };
-const addressNote = a => a.problem ? noteBox('warn', `<p><b>Visitors may all look like ${e(a.yours)}, so they share one limit.</b> ${HIDDEN[a.problem]}</p>`) : `<p class="hint">Your address here is <span class="mono any">${e(a.yours)}</span>.</p>`;
+const addressNote = a => a.problem ? u.note({ tone: 'warn', title: `Visitors may all look like ${a.yours}, so they share one limit.`, body: raw(HIDDEN[a.problem]) }) : html`<p class="u-hint">Your address here is <span class="u-mono u-any">${a.yours}</span>.</p>`;
 const MISSED = { password: 'Wrong password', code: 'Right password, wrong code', passkey: 'Passkey refused', pairing: 'Wrong phone code', account: 'No account for this email', blocked: 'Made to wait' };
 V['failed-sign-ins'] = () => {
   if (!isAdmin()) return adminOnly('failed-sign-ins', 'see this');
-  const l = S.failed, C = S.settings, top = `<div class="bar"><h2>Failed sign-ins</h2>${l?.length ? `<button class="end" data-a="clearfailed">${S.sure === 'failed' ? 'Confirm' : 'Clear list'}</button>` : ''}</div>`;
-  if (!l || !C) return inSettings('failed-sign-ins', top + '<p class="soft" role="status">Loading</p>');
-  const who = x => x.several ? '<span class="soft">Several</span>' : x.name ? `<span class="any">${e(x.name)}</span>${x.known ? '' : '<span class="hint blk">No such person</span>'}` : '<span class="soft">Not given</span>';
-  return inSettings('failed-sign-ins', top + (C.address.problem ? `<div class="gap-b">${addressNote(C.address)}</div>` : '') +
-    (l.length ? table('Failed sign-ins', ['When', 'Address', 'Username', 'What happened', { h: 'Times', l: 'Times', num: 1 }], l.map(x => [`<time datetime="${e(x.last)}" title="${e(new Date(x.last).toLocaleString())}">${since(x.last)}</time>`, `<span class="mono any">${e(x.address)}</span>`, who(x), x.why === 'code' ? st(['warn', MISSED.code]) : MISSED[x.why] || e(x.why), num(x.n)])) : `<div class="empty"><h2>${C.signIn.keepDays ? 'No failed sign-ins' : 'The list is off'}</h2></div>`) +
-    `<section class="gap stackv narrow">${pickRule('keepDays', 'Keep the list for', { 0: 'Off', 7: '7 days', 30: '30 days', 90: '90 days' }, C.signIn.keepDays)}${pickRule('alertAfter', 'Send an alert after', { 0: 'Never', 10: '10 in 15 minutes', 20: '20 in 15 minutes', 50: '50 in 15 minutes' }, C.signIn.alertAfter)}<p class="hint">Goes to your <a href="#alerts">webhooks</a> and phones.</p></section>`);
+  const l = S.failed, C = S.settings;
+  if (!l || !C) return inSettings('failed-sign-ins', u.section({ title: 'Failed sign-ins', body: waiting() }));
+  const who = x => x.several ? soft('Several') : x.name ? html`${x.name}${x.known ? '' : html`<div class="u-hint">No such person</div>`}` : soft('Not given');
+  const { rows, page } = u.slice(l, { page: S.lists.failed.page, size: 50 });
+  return inSettings('failed-sign-ins', html`${C.address.problem ? addressNote(C.address) : ''}
+ ${u.section({ title: 'Failed sign-ins', end: l.length ? u.button({ label: 'Clear list', sure: 'Confirm', act: 'clearfailed' }) : '', body: u.table({
+    id: 'failed', label: 'Failed sign-ins', of: 'entry', page: page.pages > 1 ? page : null, empty: u.empty({ title: C.signIn.keepDays ? 'No failed sign-ins' : 'The list is off' }),
+    columns: [{ id: 'who', label: 'Address' }, { id: 'name', label: 'Username' }, { id: 'why', label: 'What happened' }, { id: 'when', label: 'When' }, { id: 'n', label: 'Times', num: true, phone: 'side' }],
+    rows: rows.map((x, i) => ({ id: `${x.address}-${x.why}-${x.name || i}`, cells: [html`<span class="u-mono u-light">${x.address}</span>`, who(x), x.why === 'code' ? u.status('warn', MISSED.code) : MISSED[x.why] || x.why, html`<time datetime="${x.last}" title="${new Date(x.last).toLocaleString()}">${since(x.last)}</time>`, num(x.n)] })),
+  }) })}
+ <div class="u-form"><div class="u-two">${pickRule('keepDays', 'Keep the list for', { 0: 'Off', 7: '7 days', 30: '30 days', 90: '90 days' }, C.signIn.keepDays)}${pickRule('alertAfter', 'Send an alert after', { 0: 'Never', 10: '10 in 15 minutes', 20: '20 in 15 minutes', 50: '50 in 15 minutes' }, C.signIn.alertAfter)}</div><p class="u-hint">Goes to your <a href="#alerts">webhooks</a> and phones.</p></div>`);
 };
 V.sessions = () => {
-  const l = S.sessions, top = '<div class="bar"><h2>Signed in</h2></div>';
-  if (!l) return inSettings('sessions', top + '<p class="soft" role="status">Loading</p>');
-  const box = (i, label, on) => `<label class="chk"><input type="checkbox" id="${i}"${on ? ' checked' : ''}><b>${label}</b></label>`, phones = many(l.phones, 'phone');
-  const secret = (i, label, auto, hint) => fld(i, label, `<input id="${i}" type="password" autocomplete="${auto}"${hint ? ` aria-describedby="${i}-h"` : ''}>`, hint);
-  return inSettings('sessions', top + table('Signed in', ['Browser', 'Address', 'Signed in', 'Last used', act], l.sessions.map(x => { const app = x.agent ? appOf(x.agent) : 'Unknown browser'; return [
-    `<b class="any">${e(app)}</b>${x.current ? ' <span class="soft">(this one)</span>' : ''}`, x.address ? `<span class="mono any">${e(x.address)}</span>` : '<span class="soft">Not recorded</span>', since(x.created), x.current ? 'just now' : since(x.seen),
-    x.current ? '' : `<button data-a="endsession" data-id="${e(x.id)}" aria-label="Sign out ${e(app)}, ${e(x.address)}">Sign out</button>`]; })) +
-    `<section class="gap stackv narrow"><h2>Sign out everywhere</h2><div>${box('endhere', 'This browser too')}${l.phones ? box('endphones', `Remove my ${phones} too`) : ''}</div><div class="row"><button data-a="endall">Sign out everywhere</button></div></section>` +
-    (l.password ? `<section class="gap narrow"><h2>Change password</h2><form id="passf" class="form" novalidate><div id="passerr"></div>${secret('pold', 'Current password', 'current-password')}${secret('pnew', 'New password', 'new-password', 'At least 12 characters. Signs out your other browsers.')}${l.phones ? box('passphones', `Remove my ${phones} too`) : ''}<div class="save"><button class="go">Change password</button></div></form></section>` : ''));
+  const l = S.sessions;
+  if (!l) return inSettings('sessions', u.section({ title: 'Signed in', body: waiting() }));
+  const phones = many(l.phones, 'phone'), secret = (id, label, autocomplete, hint) => u.secret({ id, label, hint, attrs: { autocomplete } });
+  return inSettings('sessions', html`${u.section({ title: 'Signed in', body: u.table({
+    id: 'sessions', label: 'Signed in', columns: [{ id: 'app', label: 'Browser' }, { id: 'at', label: 'Address' }, { id: 'made', label: 'Signed in' }, { id: 'seen', label: 'Last used' }, ACTIONS],
+    rows: l.sessions.map(x => { const app = x.agent ? appOf(x.agent) : 'Unknown browser'; return { id: x.id, cells: [html`${app}${x.current ? html` <span class="u-soft u-light">(this one)</span>` : ''}`, x.address ? html`<span class="u-mono">${x.address}</span>` : soft('Not recorded'), since(x.created), x.current ? 'just now' : since(x.seen),
+      x.current ? '' : u.button({ label: 'Sign out', act: 'endsession', small: true, data: { id: x.id }, attrs: { 'aria-label': `Sign out ${app}, ${x.address}` } })] }; }),
+  }) })}
+ ${u.section({ title: 'Sign out everywhere', body: html`<div>${u.check({ id: 'endhere', label: 'This browser too' })}${l.phones ? u.check({ id: 'endphones', label: `Remove my ${phones} too` }) : ''}</div>${u.buttons(u.button({ label: 'Sign out everywhere', sure: 'Confirm', act: 'endall' }))}` })}
+ ${l.password ? u.section({ title: 'Change password', body: u.form({ id: 'passf', body: html`<div id="passerr" data-keep></div>${secret('pold', 'Current password', 'current-password')}${secret('pnew', 'New password', 'new-password', 'At least 12 characters. Signs out your other browsers.')}${l.phones ? u.check({ id: 'passphones', label: `Remove my ${phones} too` }) : ''}${u.buttons(u.button({ label: 'Change password', kind: 'main', type: 'submit' }))}` }) }) : ''}`);
 };
 const since = t => {
   const m = Math.round((Date.now() - new Date(t)) / 6e4), f = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
   return m < 1 ? 'just now' : m < 60 ? f.format(-m, 'minute') : m < 1440 ? f.format(-Math.round(m / 60), 'hour') : f.format(-Math.round(m / 1440), 'day');
 };
-const lastSent = h => !h.sent ? '<span class="soft">Nothing sent since the last restart</span>' : h.error ? `${st(['bad', 'Failed ' + since(h.sent)])}<span class="hint blk any">${e(h.error)}</span>` : st(['ok', 'Sent ' + since(h.sent)]);
+const lastSent = h => !h.sent ? soft('Nothing sent since the last restart') : h.error ? html`${u.status('bad', 'Failed ' + since(h.sent))}<div class="u-hint u-any">${h.error}</div>` : u.status('ok', 'Sent ' + since(h.sent));
 V.alerts = () => {
   if (!isAdmin()) return adminOnly('alerts', 'see this');
-  const l = S.hooks, top = `<div class="bar"><h2>Webhooks</h2><a class="btn go end" href="#new-webhook">${ic('plus')}Add webhook</a></div><p class="soft gap-b">Sent when a certificate is about to expire or fails to renew, a route or server goes down, or Traefik can't be reached, and again when it's fixed.</p>`;
-  if (!l) return inSettings('alerts', top + '<p class="soft" role="status">Loading</p>');
-  return inSettings('alerts', top + (l.length ? table('Webhooks', ['Name', 'Type', 'Address', 'Last message', act], l.map(h => [`<b class="any">${e(h.name)}</b>`, FORMATS[h.format], `<span class="mono any">${e(h.address)}</span>`, lastSent(h),
-    `<button data-a="testhook" data-id="${e(h.id)}" aria-label="Send a test to ${e(h.name)}">Send test</button> <button data-a="delhook" data-id="${e(h.id)}" aria-label="${S.sure === h.id ? 'Confirm: remove' : 'Remove'} ${e(h.name)}">${S.sure === h.id ? 'Confirm' : 'Remove'}</button>`])) : '<div class="empty"><h2>No webhooks yet</h2></div>'));
+  const l = S.hooks;
+  return inSettings('alerts', u.section({ title: 'Webhooks', end: u.button({ label: 'Add webhook', icon: 'plus', kind: 'main', to: 'new-webhook' }), body: html`<p class="u-soft">Sent when a certificate is about to expire or fails to renew, a route or server goes down, or Traefik can't be reached, and again when it's fixed.</p>${!l ? waiting() : u.table({
+    id: 'hooks', label: 'Webhooks', empty: u.empty({ title: 'No webhooks yet' }), columns: [{ id: 'name', label: 'Name' }, { id: 'type', label: 'Type' }, { id: 'at', label: 'Address' }, { id: 'last', label: 'Last message' }, ACTIONS],
+    rows: l.map(h => ({ id: h.id, cells: [h.name, FORMATS[h.format], html`<span class="u-mono">${h.address}</span>`, html`<div>${lastSent(h)}</div>`, u.buttons(u.button({ label: 'Send test', act: 'testhook', small: true, data: { id: h.id }, attrs: { 'aria-label': `Send a test to ${h.name}` } }), remove('delhook', h.id, h.name))] })),
+  })}` }));
 };
 V.phones = () => {
-  const l = S.phones, p = S.pair, top = `<div class="bar"><h2>Phones</h2><button class="go end" data-a="addphone">${ic('plus')}Add phone</button></div>`;
-  if (!l) return inSettings('phones', top + '<p class="soft" role="status">Loading</p>');
-  return inSettings('phones', top + (p ? `<div class="note gap-b" id="pair" tabindex="-1"><div class="stackv"><p>In the Traefik Manager app, choose <b>Scan a QR code</b>. The code works once, for 5 minutes.</p><img class="qr" src="${e(p.qr)}" alt="QR code that signs in the app" width="220" height="220"><div class="row"><a class="btn" href="${e(p.link)}">Open in the app on this phone</a><button data-a="donephone">Done</button></div></div></div>` : '') +
-    (l.length ? table('Phones', ['Name', 'Person', 'Last used', act], l.map(x => [`<b class="any">${e(x.name)}</b>`, e(x.person), since(x.seen), `<button data-a="delphone" data-id="${e(x.id)}" aria-label="${S.sure === x.id ? 'Confirm: remove' : 'Remove'} ${e(x.name)}">${S.sure === x.id ? 'Confirm' : 'Remove'}</button>`])) : '<div class="empty"><h2>No phones yet</h2></div>'));
+  const l = S.phones, p = S.pair;
+  return inSettings('phones', u.section({ title: 'Phones', end: u.button({ label: 'Add phone', icon: 'plus', kind: 'main', act: 'addphone' }), body: html`${p ? html`<div id="pair" tabindex="-1">${u.note({ tone: 'key', body: html`In the Traefik Manager app, choose <b>Scan a QR code</b>. The code works once, for 5 minutes.<img class="qr" src="${p.qr}" alt="QR code that signs in the app" width="220" height="220">`, act: u.buttons(html`<a class="u-btn u-plain" href="${p.link}">Open in the app on this phone</a>`, u.button({ label: 'Done', act: 'donephone' })) })}</div>` : ''}${!l ? waiting() : u.table({
+    id: 'phones', label: 'Phones', empty: u.empty({ title: 'No phones yet' }), columns: [{ id: 'name', label: 'Name' }, { id: 'who', label: 'Person' }, { id: 'seen', label: 'Last used' }, ACTIONS],
+    rows: l.map(x => ({ id: x.id, cells: [x.name, x.person, since(x.seen), remove('delphone', x.id, x.name)] })),
+  })}` }));
 };
 V.passkeys = () => {
   const l = S.passkeys, can = l?.available && window.PublicKeyCredential;
-  const top = `<div class="bar"><h2>Passkeys</h2>${can ? `<button class="go end" data-a="addpasskey">${ic('plus')}Add passkey</button>` : ''}</div>`;
-  if (!l) return inSettings('passkeys', top + '<p class="soft" role="status">Loading</p>');
-  return inSettings('passkeys', top + (can ? '' : `<p class="gap-b">${l.available ? 'This browser can\'t use passkeys here.' : 'Passkeys need the panel to be on https with a domain name.'}</p>`) +
-    (l.passkeys.length ? table('Passkeys', ['Saved in', 'Added', 'Last used', act], l.passkeys.map(x => [`<b class="any">${e(x.name)}</b>`, day(x.created), x.used ? since(x.used) : 'Never', `<button data-a="delpasskey" data-id="${e(x.id)}" aria-label="${S.sure === x.id ? 'Confirm: remove' : 'Remove'} ${e(x.name)}, added ${day(x.created)}">${S.sure === x.id ? 'Confirm' : 'Remove'}</button>`])) : can ? '<div class="empty"><h2>No passkeys yet</h2></div>' : ''));
+  return inSettings('passkeys', u.section({ title: 'Passkeys', end: can ? u.button({ label: 'Add passkey', icon: 'plus', kind: 'main', act: 'addpasskey' }) : '', body: !l ? waiting() : html`${can ? '' : u.note({ tone: 'off', body: l.available ? "This browser can't use passkeys here." : 'Passkeys need the panel to be on https with a domain name.' })}${l.passkeys.length || can ? u.table({
+    id: 'passkeys', label: 'Passkeys', empty: u.empty({ title: 'No passkeys yet' }), columns: [{ id: 'name', label: 'Saved in' }, { id: 'made', label: 'Added' }, { id: 'seen', label: 'Last used' }, ACTIONS],
+    rows: l.passkeys.map(x => ({ id: x.id, cells: [x.name, day(x.created), x.used ? since(x.used) : 'Never', remove('delpasskey', x.id, `${x.name}, added ${day(x.created)}`)] })),
+  }) : ''}` }));
 };
 export const pluginId = v => v?.match(/^plugin\/([a-z0-9-]+)$/)?.[1];
-const plugState = p => p.reachable ? p.on ? ['ok', 'On'] : ['off', 'Off'] : ['bad', 'Not reachable'];
 V.plugins = () => {
   if (!isAdmin()) return adminOnly('plugins', 'see this');
   const l = S.plugins;
-  if (!l) return inSettings('plugins', '<p class="soft" role="status">Loading</p>');
-  return inSettings('plugins', (l.length ? table('Plugins', ['Name', 'Type', 'Version', 'Status', act], l.map(p => [`<b class="any">${e(p.name)}</b>`, p.type === 'sign-in' ? 'Sign-in' : '', e(p.version), st(plugState(p)), `<a class="btn" href="#plugin/${e(p.id)}" aria-label="Settings for ${e(p.name)}">Settings</a>`])) : '<p>No plugins yet.</p>') + '<p class="soft gap-s">Add plugins in your compose file.</p>');
+  return inSettings('plugins', u.section({ title: 'Plugins', body: !l ? waiting() : html`${u.table({
+    id: 'plugins', label: 'Plugins', empty: u.empty({ title: 'No plugins yet' }), columns: [{ id: 'name', label: 'Name' }, { id: 'type', label: 'Type' }, { id: 'v', label: 'Version' }, { id: 'now', label: 'Status', phone: 'side' }, { id: 'act', label: 'Open', act: true }],
+    rows: l.map(p => ({ id: p.id, to: 'plugin/' + p.id, cells: [p.name, p.type === 'sign-in' ? 'Sign-in' : '', p.version, !p.reachable ? u.status('bad', 'Not reachable') : p.on ? u.status('ok', 'On') : u.status('off', 'Off'), u.icon('chev', 's')] })),
+  })}<p class="u-hint">Add plugins in your compose file.</p>` }));
 };
-const fieldInput = (f, o) => {
-  const hint = f.kind === 'secret' && f.saved ? 'Leave empty to keep the saved one.' : '', i = 'pf-' + f.key;
-  return fld(e(i), e(f.label), `<input id="${e(i)}" data-pf="${e(f.key)}" type="${f.kind === 'secret' ? 'password' : f.kind === 'url' ? 'url' : 'text'}" ${f.kind === 'secret' ? 'autocomplete="off"' : plain}${f.required ? ' aria-required="true"' : ''}${hint ? ` aria-describedby="${e(i)}-h"` : ''} value="${e(o.settings[f.key] ?? '')}">`, hint);
-};
+const pluginField = (f, o) => u[f.kind === 'secret' ? 'secret' : 'text']({ id: 'pf-' + f.key, label: f.label, type: f.kind === 'url' ? 'url' : 'text', saved: f.saved, required: f.required, value: o.settings[f.key], data: { pf: f.key } });
 export const pluginPage = id => {
   const d = S.plugin?.plugin.id === id ? S.plugin : null, name = d ? d.plugin.name : id;
-  const top = crumbs(['preferences', 'plugins'], name) + head(name);
-  if (!isAdmin()) return top + '<p class="soft">Only admins can see this.</p>';
-  if (!d) return top + '<p class="soft" role="status">Loading</p>';
+  const page = body => String(html`<div class="settings">${u.crumbs([{ to: 'preferences', label: 'Settings' }, { to: 'plugins', label: 'Plugins' }], name)}${u.heading({ title: name })}${body}</div>`);
+  if (!isAdmin()) return page(soft('Only admins can see this.'));
+  if (!d) return page(waiting());
   const o = S.pform ||= { on: d.plugin.on, settings: Object.fromEntries(d.fields.map(f => [f.key, f.value])) };
-  return top + `<form id="plugf" class="form" novalidate><div id="perr"></div>${d.plugin.reachable ? '' : noteBox('warn', '<p>The plugin is not reachable, so it can only be turned off.</p>')}<label class="chk"><input type="checkbox" id="pon"${o.on ? ' checked' : ''}><b>Turn on</b></label>${d.fields.map(f => fieldInput(f, o)).join('')}${d.plugin.reachable ? `<div class="f"><span class="lab">Redirect address to give your provider</span><code class="rule">${e(d.callback)}</code></div>` : ''}<div class="save"><button class="go">Save plugin</button><a class="btn" href="#plugins">Cancel</a></div></form>`;
+  return page(u.form({ id: 'plugf', body: html`<div id="perr"></div>${d.plugin.reachable ? '' : u.note({ tone: 'warn', body: 'The plugin is not reachable, so it can only be turned off.' })}${u.toggle({ id: 'pon', label: 'Turn on', on: o.on })}${d.fields.map(f => pluginField(f, o))}
+ ${d.plugin.reachable ? u.text({ id: 'pback', label: 'Redirect address to give your provider', value: d.callback, fixed: true, mono: true, copy: true }) : ''}${u.saveBar({ save: 'Save plugin', to: 'plugins' })}` }));
 };
 const AI = { anthropic: 'Anthropic', gemini: 'Google Gemini', openai: 'Other (OpenAI compatible)' };
 export const AI_MODEL = { anthropic: 'claude-opus-5-6', gemini: 'gemini-helium', openai: '' };
 const AI_MODELS = { anthropic: ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'], gemini: ['gemini-helium', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon'], openai: [] };
 V.assist = () => {
   if (!isAdmin()) return adminOnly('assist', 'see this');
-  const was = S.assist, top = '<div class="bar"><h2>Assist</h2></div><p class="soft gap-b">Explains warnings and errors in Traefik\'s log, and what to do about them.</p>';
-  if (!was) return inSettings('assist', top + '<p class="soft" role="status">Loading</p>');
-  const o = S.aform ||= { on: was.on, provider: was.provider, address: was.address, model: was.model || AI_MODEL[was.provider], key: '' };
-  const kept = was.hasKey && was.provider === o.provider && was.address === o.address;
-  return inSettings('assist', top + `<form id="assistf" class="form" novalidate><div id="aerr"></div><label class="chk"><input type="checkbox" id="aon" data-af="on"${o.on ? ' checked' : ''}><b>Turn on</b></label>
- ${fld('aprov', 'Provider', `<select id="aprov" data-af="provider">${opt(AI, o.provider)}</select>`)}
- ${o.provider === 'openai' ? fld('aaddr', 'Address', `<input id="aaddr" data-af="address" type="url" value="${e(o.address)}" ${plain} placeholder="https://api.openai.com/v1">`) : ''}
- ${fld('akey', o.provider === 'openai' ? 'API key (if it needs one)' : 'API key', `<input id="akey" data-af="key" type="password" autocomplete="off" value="${e(o.key)}"${kept ? ' placeholder="Saved. Type to replace it."' : ''}>`)}
- ${fld('amodel', 'Model', `<input id="amodel" data-af="model" value="${e(o.model)}" ${plain} list="amodels"><datalist id="amodels">${AI_MODELS[o.provider].map(m => `<option value="${m}"></option>`).join('')}</datalist>`)}
- <p class="hint">An entry is only sent when you press Ask Assist on it. Domains, IP addresses, emails and anything that looks like a secret are masked first.</p>
- <div class="save"><button class="go">Save</button>${was.model ? `<button type="button" class="bare end" data-a="delassist">${S.sure === 'assist' ? 'Confirm' : 'Remove key and settings'}</button>` : ''}</div></form>`);
+  const was = S.assist, page = body => inSettings('assist', u.section({ title: 'Assist', body: html`<p class="u-soft">Explains warnings and errors in Traefik's log, and what to do about them.</p>${body}` }));
+  if (!was) return page(waiting());
+  const o = S.aform ||= { on: was.on, provider: was.provider, address: was.address, model: was.model || AI_MODEL[was.provider], key: '' }, other = o.provider === 'openai';
+  const model = { id: 'amodel', label: 'Model', value: o.model, data: { af: 'model' } };
+  return page(u.form({ id: 'assistf', body: html`<div id="aerr"></div>${u.toggle({ id: 'aon', label: 'Turn on', on: o.on, data: { af: 'on' } })}
+ ${u.select({ id: 'aprov', label: 'Provider', options: from(AI), value: o.provider, data: { af: 'provider' } })}
+ ${other ? u.text({ id: 'aaddr', label: 'Address', type: 'url', value: o.address, placeholder: 'https://api.openai.com/v1', data: { af: 'address' } }) : ''}
+ ${u.secret({ id: 'akey', label: 'API key', optional: other, value: o.key, saved: was.hasKey && was.provider === o.provider && was.address === o.address, data: { af: 'key' } })}
+ ${other ? u.text(model) : u.combo({ ...model, free: true, options: AI_MODELS[o.provider] })}
+ <p class="u-hint">An entry is only sent when you press Ask Assist on it. Domains, IP addresses, emails and anything that looks like a secret are masked first.</p>
+ ${u.buttons(u.button({ label: 'Save', kind: 'main', type: 'submit' }), was.model ? html`<span class="u-end">${u.button({ label: 'Remove key and settings', sure: 'Confirm', kind: 'danger', act: 'delassist' })}</span>` : '')}` }));
 };
 V['request-counts'] = () => {
   const trail = crumbs(['routes'], PAGE['request-counts']) + head(PAGE['request-counts']);
@@ -723,20 +731,22 @@ V.logs = () => {
 };
 
 const UPDATE_OF = { traefik: 'Traefik', manager: 'Traefik Manager', restarter: 'Restarter' };
-const updateState = (it, u) => u.busy === 'updating' && u.which === it.id ? ['wait', 'Updating'] : { available: ['warn', it.latest && it.latest !== it.version ? `${it.latest} is available` : 'A newer image is available'], current: ['ok', 'Up to date'], updated: ['ok', 'Updated'], failed: ['bad', 'Failed'], pinned: ['ok', 'Pinned to one image'] }[it.state];
+const updateState = (it, x) => x.busy === 'updating' && x.which === it.id ? ['wait', 'Updating'] : { available: ['warn', it.latest && it.latest !== it.version ? `${it.latest} is available` : 'A newer image is available'], current: ['ok', 'Up to date'], updated: ['ok', 'Updated'], failed: ['bad', 'Failed'], pinned: ['ok', 'Pinned to one image'] }[it.state];
+const failed = (title, list = []) => u.problems({ title, items: list.map(p => ({ text: (p.file ? p.file + ': ' : '') + p.message })) });
 V.updates = () => {
   if (!isAdmin()) return adminOnly('updates', 'do this');
-  if (!S.D.canUpdate) return inSettings('updates', '<p>Updates are not turned on. The README explains how.</p>');
-  const u = S.updates;
-  if (!u) return inSettings('updates', '<p class="soft" role="status">Loading</p>');
-  if (u.error) return inSettings('updates', problems(u.error, u.problems) + '<div class="row"><button class="go" data-a="checkupdates">Check for updates</button></div>');
-  const items = u.items || [], action = it => it.state === 'available' ? `<button class="btn" data-a="doupdate" data-id="${it.id}"${u.busy ? ' disabled' : ''}>${S.sure === 'update-' + it.id ? 'Press again to update' : 'Update'}<span class="vh"> ${UPDATE_OF[it.id]}</span></button>` : '';
-  return inSettings('updates', `<div class="stackv"><div class="row"><button class="go" data-a="checkupdates"${u.busy ? ' disabled' : ''}>${u.busy === 'checking' ? 'Checking' : 'Check for updates'}</button></div><div role="status">${table('Updates', ['Name', 'Version', 'Status', act], items.map(it => { const s = updateState(it, u); return [`<b>${UPDATE_OF[it.id]}</b>`, e(it.version || ''), `${s ? st(s) : ''}${it.error ? `<p class="soft any">${e(it.error)}</p>` : ''}`, action(it)]; }))}</div>${items.some(it => it.state === 'available' && it.id !== 'restarter') ? '<p class="soft">Updating restarts it, so your sites or this panel stop answering for a moment.</p>' : ''}</div>`);
+  if (!S.D.canUpdate) return inSettings('updates', html`<p>Updates are not turned on. The README explains how.</p>`);
+  const x = S.updates, page = (body, busy) => inSettings('updates', u.section({ title: 'Updates', end: x ? u.button({ label: 'Check for updates', kind: 'main', act: 'checkupdates', busy: busy === 'checking', off: busy === 'updating' }) : '', body }));
+  if (!x) return page(waiting());
+  if (x.error) return page(failed(x.error, x.problems));
+  const items = x.items || [];
+  return page(html`<div role="status">${u.table({ id: 'updates', label: 'Updates', columns: [{ id: 'name', label: 'Name' }, { id: 'v', label: 'Version' }, { id: 'now', label: 'Status' }, ACTIONS], rows: items.map(it => { const s = updateState(it, x); return { id: it.id, cells: [UPDATE_OF[it.id], it.version || '', html`<div>${s ? u.status(...s) : ''}${it.error ? html`<div class="u-hint u-any">${it.error}</div>` : ''}</div>`,
+    it.state === 'available' ? u.button({ label: 'Update', sure: 'Confirm', act: 'doupdate', small: true, off: !!x.busy, data: { id: it.id }, attrs: { 'aria-label': `Update ${UPDATE_OF[it.id]}` } }) : ''] }; }) })}</div>${items.some(it => it.state === 'available' && it.id !== 'restarter') ? html`<p class="u-hint">Updating restarts it, so your sites or this panel stop answering for a moment.</p>` : ''}`, x.busy);
 };
 V.restart = () => {
-  const r = S.restart || {};
+  const r = S.restart || {}, now = { restarting: ['wait', 'Restarting'], running: ['ok', 'Traefik is running again'], failed: ['bad', "Traefik didn't come back"] }[r.state];
   if (!isAdmin()) return adminOnly('restart', 'do this');
-  return inSettings('restart', `<div class="form"><div id="rstate" role="status">${r.state === 'restarting' ? st(['wait', 'Restarting']) : r.state === 'running' ? st(['ok', 'Traefik is running again']) : r.state === 'failed' ? st(['bad', "Traefik didn't come back"]) : ''}</div>${r.error ? problems(r.error, r.problems) : ''}${S.D.canRestart ? `<p>Your sites stop answering for a few seconds.</p><div class="save"><button class="go" data-a="restart"${r.state === 'restarting' ? ' disabled' : ''}>Restart Traefik</button></div>` : '<p>Restarting is not set up. The README explains how.</p>'}</div>`);
+  return inSettings('restart', u.section({ title: 'Restart Traefik', body: html`<div id="rstate" role="status">${now ? u.status(...now) : ''}</div>${r.error ? failed(r.error, r.problems) : ''}${S.D.canRestart ? html`<p>Your sites stop answering for a few seconds.</p>${u.buttons(u.button({ label: 'Restart Traefik', kind: 'main', act: 'restart', busy: r.state === 'restarting' }))}` : html`<p>Restarting is not set up. The README explains how.</p>`}` }));
 };
 
 export const NAV = [['overview', 'Overview', 'home'], ['routes', 'Routes', 'route'], ['services', 'Services', 'serv'], ['middlewares', 'Middlewares', 'mw'], ['certificates', 'Certificates', 'cert'], ['logs', 'Logs', 'logs']];
@@ -755,7 +765,7 @@ export const notes = () => {
 };
 
 const SSO_FAILED = { provider: 'The sign-in provider did not answer as expected. Try again, or use your password.', expired: 'Sign-in took too long. Try again.', email: "Your provider hasn't verified your email address.", unknown: 'No account here uses that email address. Ask an admin to add you.' };
-export const gerr = t => `<p class="err" role="alert">${ic('bad')}${e(t)}</p>`;
+export const gerr = t => String(html`<p class="u-error" role="alert">${u.icon('bad')}<span>${t}</span></p>`);
 export const gate = () => {
   const g = S.gate, code = l => fld('code', l, '<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7">');
   const err = `<div id="gerr">${g.error ? gerr(g.error) : ''}</div>`, key = g.passkeys && window.PublicKeyCredential, sso = g.plugins?.length || key;

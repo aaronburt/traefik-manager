@@ -1,7 +1,7 @@
 import { TYPES, CONDITIONS, condition, conditionsFor, isKeyed, newAddress, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, codes, showAddr, PAGE_HTML } from './model.js';
 import { S, V, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, shortText, visitsOf, routeFlow, tryUrl, tryAs, tryResult, breachList, asRoute, asYaml, tlsRules, gutter, isAdmin, navList, logRows, AI_MODEL } from './views.js';
 
-import { patch } from './ui/ui.js';
+import { patch, toast as show } from './ui/ui.js';
 
 const $ = s => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -116,7 +116,7 @@ const poll = wait => {
     if (S.D) poll();
   }, wait ?? 3000);
 };
-const LISTS = ['routes', 'services', 'middlewares', 'certificates'];
+const LISTS = ['routes', 'services', 'middlewares', 'certificates', 'policies'];
 const redraw = () => { patch($('#main'), V[S.view]()); };
 const relist = change => { const l = S.lists[S.view]; Object.assign(l, { page: 1 }, change); redraw(); say(many(l.found, S.view.slice(0, -1)) + ' shown'); };
 const update = () => {
@@ -134,8 +134,9 @@ const update = () => {
   scrollTo(0, y);
 };
 
-let undoFn = null, running = '';
-const toast = (msg, label, fn) => { undoFn = fn; $('#toasts').innerHTML = `<div class="toast"><span>${e(msg)}</span>${label ? `<button data-a="toastgo">${e(label)}</button>` : ''}<button class="icon bare" data-a="toastx" aria-label="Dismiss message">${ic('x')}</button></div>`; };
+let running = '', gone = null;
+const hush = () => { gone?.(); gone = null; };
+const toast = (msg, label, run) => { hush(); gone = show(msg, { label, run }); };
 const say = t => { $('#say').textContent = ''; setTimeout(() => { $('#say').textContent = t; }, 30); };
 let busy = false;
 const bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
@@ -335,8 +336,8 @@ const checkPolicy = () => {
 const savePolicy = (button, d) => {
   const p = policyOf(d), E = d.err = {};
   if (!p.name) E.name = 'Enter a name.';
-  if (!p.all && !p.routes.length) E['rt-0'] = 'Choose at least one route.';
-  if (!p.local && !p.middlewares.length) E.local = 'Choose at least one.';
+  if (!p.all && !p.routes.length) E.routes = 'Choose at least one route.';
+  if (!p.local && !p.middlewares.length) E.mw = 'Choose at least one, or tick local addresses only.';
   if (Object.keys(E).length) return render('#errs');
   run(button, async () => {
     const view = S.view;
@@ -378,7 +379,7 @@ const nav = first => {
   const old = S.view;
   if (h === 'changes' && old !== 'changes') S.from = screenOf(old)?.list || old || 'overview';
   if (old && old !== h) {
-    S.applyError = null; S.sure = ''; S.full = null;
+    S.applyError = null; S.full = null;
     if (pluginId(old)) S.plugin = S.pform = null;
     if (old === 'access' && h !== 'access') S.link = null;
     if (old === 'updates') S.updates = null;
@@ -390,13 +391,13 @@ const nav = first => {
     if (S.forms[old]) {
       if (S.forms[old].dirty) { const n = S.forms[old].id; toast(`Your unsaved edits${n ? ' to ' + bare(n) : ''} are kept.`, 'Go back', () => { location.hash = old; }); } else delete S.forms[old];
     }
-    if (screenOf(h) || h === 'changes') $('#toasts').innerHTML = '';
+    if (screenOf(h) || h === 'changes') hush();
   }
   for (const x of ['#notes', '#me']) try { $(x)?.hidePopover(); } catch { }
   dropPasskey();
   S.view = h; menu(false);
   if (first) render(); else { render('#main h1'); scrollTo(0, 0); }
-  if (h === 'access' && isAdmin()) loadPeople();
+  if (h === 'access' && isAdmin()) loadPeople(S.link && '#link');
   if (h === 'alerts' && isAdmin()) loadHooks();
   if (h === 'phones') { S.pair = null; S.phones = null; loadPhones(); } else clearInterval(phonePoll);
   if (h === 'passkeys') { S.passkeys = null; loadPasskeys(); }
@@ -534,7 +535,7 @@ const toGate = async (g = {}) => {
   dropPasskey();
   clearTimeout(timer);
   Object.assign(S, { D: null, view: '', forms: {}, full: null, people: null, hooks: null, settings: null, passkeys: null, sessions: null, failed: null, plugins: null, plugin: null, assist: null, aform: null, answers: new Map(), updates: null, pform: null, link: null, restart: null, gate: { step: 'password', ...g } });
-  stream?.end(); offline = false; noteHtml = ''; $('#toasts').innerHTML = ''; if ($('#pal').open) $('#pal').close();
+  stream?.end(); offline = false; noteHtml = ''; hush(); if ($('#pal').open) $('#pal').close();
   const mine = S.gate;
   render();
   try { const o = await api('GET', '/api/sign-in'); if (S.gate !== mine) return; Object.assign(mine, o); if ((o.plugins.length || o.passkeys || o.needsFirstAdmin) && mine.step === 'password') { const typed = ['user', 'pass'].map(i => [i, $('#' + i)?.value]), at = document.activeElement?.id; render(); for (const [i, v] of typed) if (v && $('#' + i)) $('#' + i).value = v; if (at === 'user' || at === 'pass') $('#' + at)?.focus(); } }
@@ -671,7 +672,7 @@ const saveCert = (button, d) => {
 };
 const savePerson = (button, d) => run(button, async () => {
   const r = await api('POST', '/api/people', { name: d.name, email: d.email, role: d.role });
-  delete S.forms[S.view]; go('access'); S.link = { name: d.name.trim(), url: r.setupLink }; loadPeople('#link');
+  delete S.forms[S.view]; S.link = { name: d.name.trim(), url: r.setupLink }; go('access');
 }, formError(d));
 
 const saveHook = (button, d) => run(button, async () => {
@@ -711,14 +712,7 @@ const watchRestart = async () => {
 };
 
 let updateTimer = 0;
-const showUpdates = u => {
-  const a = document.activeElement, at = a?.dataset.a ? `[data-a="${a.dataset.a}"]${a.dataset.id ? `[data-id="${a.dataset.id}"]` : ''}` : '';
-  const same = JSON.stringify(u) === JSON.stringify(S.updates);
-  S.updates = u;
-  if (same || S.view !== 'updates') return;
-  render();
-  if (at) ($(at + ':not(:disabled)') || $('#main h1'))?.focus({ preventScroll: true });
-};
+const showUpdates = x => { S.updates = x; if (S.view === 'updates') redraw(); };
 const watchUpdates = async () => {
   clearTimeout(updateTimer);
   try { showUpdates(await api('GET', '/api/updates', null, true)); }
@@ -737,7 +731,6 @@ const ACT = {
   leave: () => go(V[S.from] ? S.from : 'overview'), cancel: back, skip: () => $('#main').focus(),
   menu: () => { const o = !$('#nav').classList.contains('open'); menu(o); if (o) $('#nav a').focus(); },
   quiet: () => { S.quiet = !S.quiet; render('#main [data-a=quiet]'); }, mwmore: t => { const k = t.dataset.id; S.mwOpen[k] = !S.mwOpen[k]; render(`#main [data-a=mwmore][data-id="${CSS.escape(k)}"]`); },
-  toastgo: () => { const f = undoFn; $('#toasts').innerHTML = ''; f?.(); }, toastx: () => { $('#toasts').innerHTML = ''; $('#main')?.focus(); },
   clear: () => { Object.assign(S.lists[S.view], { q: '', page: 1 }, S.lists[S.view].levels ? { levels: [] } : {}); render('#q'); },
   remove: t => { const [p, w] = t.dataset.kind.split('/'), it = find(p, w, t.dataset.name); if (it) removeItem(null, it.kind, it, () => render('#main h1')); },
   jump: t => { const x = $('#' + t.dataset.id); const box = x?.closest('details'); if (box) box.open = true; x?.focus(); x?.scrollIntoView({ block: 'center' }); },
@@ -750,7 +743,7 @@ const ACT = {
   mv: t => { if (t.getAttribute('aria-disabled') === 'true') return; const i = +t.dataset.i, n = +t.dataset.d, j = i + n; edit(d => { [d.mw[i], d.mw[j]] = [d.mw[j], d.mw[i]]; }, `#${n < 0 ? 'up' : 'dn'}${j}`); say(`${form().mw[j]} is now ${j + 1} of ${form().mw.length}`); },
   delmw: t => { const m = form().mw[+t.dataset.i]; edit(d => d.mw.splice(+t.dataset.i, 1), '#addmw'); say(m + ' removed'); },
   addmw: () => { const m = $('#addmw').value; edit(d => d.mw.push(m), '#addmw'); say(`${m} added as number ${form().mw.length}`); },
-  copy: t => copy($('#' + t.dataset.from), 'YAML copied.'), copylink: () => copy($('#linkv'), 'Link copied.'),
+  copy: t => copy($('#' + t.dataset.from), 'YAML copied.'),
   addurl: () => edit(d => d.servers.push({ url: '', rest: {} }), '#u' + form().servers.length),
   delurl: t => edit(d => { d.servers.splice(+t.dataset.i, 1); d.err = {}; }, '#u0'),
   codemode: t => {
@@ -772,8 +765,7 @@ const ACT = {
   del: remove, undo,
   ask: t => askAssist(t),
   delassist: t => {
-    if (S.sure !== 'assist') { S.sure = 'assist'; render('[data-a=delassist]'); say('Press again to remove'); return; }
-    run(t, async () => { await api('DELETE', '/api/settings/assist'); S.sure = ''; S.answers.clear(); toast('Assist removed.'); await loadAssist(); });
+    run(t, async () => { await api('DELETE', '/api/settings/assist'); S.answers.clear(); toast('Assist removed.'); await loadAssist(); });
   },
   logpause: t => { S.log.paused = !S.log.paused; t.setAttribute('aria-pressed', S.log.paused); if (!S.log.paused) loadLog(); },
   countson: t => run(t, async () => { S.restart = await api('POST', '/api/counts/setup', { sum: S.setup.sum }); render('#main h1'); setTimeout(watchRestart, 1000); }, x => { toast(x.message); S.setup = null; render('#main h1'); loadSetup(); }),
@@ -801,49 +793,42 @@ const ACT = {
   peek: t => { const p = $('#pass'), s = p.type === 'password'; p.type = s ? 'text' : 'password'; t.textContent = s ? 'Hide' : 'Show'; t.setAttribute('aria-pressed', s); },
   reset: t => run(t, async () => { const p = S.people.find(p => p.id === t.dataset.id), r = await api('POST', `/api/people/${enc(p.id)}/reset`); S.link = { name: p.name, url: r.setupLink }; render('#link'); }),
   delperson: t => {
-    const i = t.dataset.id, again = `[data-a=delperson][data-id="${CSS.escape(i)}"]`;
-    if (S.sure !== i) { S.sure = i; render(again); say('Press again to remove'); return; }
-    run(t, async () => { const p = S.people.find(p => p.id === i); await api('DELETE', '/api/people/' + enc(i)); S.sure = ''; if (S.link?.name === p.name) S.link = null; toast(p.name + ' removed.'); await loadPeople(); });
+    const i = t.dataset.id;
+    run(t, async () => { const p = S.people.find(p => p.id === i); await api('DELETE', '/api/people/' + enc(i)); if (S.link?.name === p.name) S.link = null; toast(p.name + ' removed.'); await loadPeople(); });
   },
   passkey: t => passkey(t, '/api/sign-in/passkey', false, () => enter().catch(notLoaded), gateErr()),
   addpasskey: t => passkey(t, '/api/passkeys', true, async () => { toast('Passkey added.'); await loadPasskeys(); }, x => toast(x.message)),
   delpasskey: t => {
-    const i = t.dataset.id, again = `[data-a=delpasskey][data-id="${CSS.escape(i)}"]`;
-    if (S.sure !== i) { S.sure = i; render(again); say('Press again to remove'); return; }
-    run(t, async () => { await api('DELETE', '/api/passkeys/' + enc(i)); S.sure = ''; toast('Passkey removed.'); await loadPasskeys(); });
+    const i = t.dataset.id;
+    run(t, async () => { await api('DELETE', '/api/passkeys/' + enc(i)); toast('Passkey removed.'); await loadPasskeys(); });
   },
   endsession: t => run(t, async () => { await api('DELETE', '/api/sessions/' + enc(t.dataset.id)); toast('Signed out.'); await loadSessions(); }),
   endall: t => {
     const here = $('#endhere').checked, phones = !!$('#endphones')?.checked;
-    if (t.dataset.sure !== '1') { t.dataset.sure = '1'; t.textContent = 'Confirm'; say('Press again to sign out'); return; }
     run(t, async () => { await api('POST', '/api/sessions/end', { here, phones }); if (here) { stream?.end(); return toGate(); } toast('Signed out everywhere else.'); await loadSessions(); });
   },
   clearfailed: t => {
-    if (S.sure !== 'failed') { S.sure = 'failed'; render('[data-a=clearfailed]'); say('Press again to clear'); return; }
-    run(t, async () => { await api('DELETE', '/api/sign-ins'); S.sure = ''; await loadFailed(); });
+    run(t, async () => { await api('DELETE', '/api/sign-ins'); await loadFailed(); });
   },
   addphone: t => run(t, async () => { S.pair = await api('POST', '/api/devices/pair'); render('#pair'); watchPhones(); }),
   donephone: () => { S.pair = null; loadPhones(); },
   delphone: t => {
-    const i = t.dataset.id, again = `[data-a=delphone][data-id="${CSS.escape(i)}"]`;
-    if (S.sure !== i) { S.sure = i; render(again); say('Press again to remove'); return; }
-    run(t, async () => { await api('DELETE', '/api/devices/' + enc(i)); S.sure = ''; toast('Phone removed.'); await loadPhones(); });
+    const i = t.dataset.id;
+    run(t, async () => { await api('DELETE', '/api/devices/' + enc(i)); toast('Phone removed.'); await loadPhones(); });
   },
   testhook: t => {
     const i = t.dataset.id, again = `[data-a=testhook][data-id="${CSS.escape(i)}"]`;
     run(t, async () => { await api('POST', `/api/webhooks/${enc(i)}/test`); toast('Test sent.'); await loadHooks(again); }, async x => { await loadHooks(again); toast(x.message); });
   },
   delhook: t => {
-    const i = t.dataset.id, again = `[data-a=delhook][data-id="${CSS.escape(i)}"]`;
-    if (S.sure !== i) { S.sure = i; render(again); say('Press again to remove'); return; }
-    run(t, async () => { await api('DELETE', '/api/webhooks/' + enc(i)); S.sure = ''; toast('Webhook removed.'); await loadHooks(); });
+    const i = t.dataset.id;
+    run(t, async () => { await api('DELETE', '/api/webhooks/' + enc(i)); toast('Webhook removed.'); await loadHooks(); });
   },
   restart: t => run(t, async () => { S.restart = await api('POST', '/api/restart'); render('#main h1'); setTimeout(watchRestart, 1000); }, x => { S.restart = { error: x.message, problems: x.problems }; render('#errs'); }),
-  checkupdates: t => { S.sure = ''; startUpdates(t, '/api/updates/check'); },
+  checkupdates: t => startUpdates(t, '/api/updates/check'),
   doupdate: t => {
     const i = t.dataset.id;
-    if (S.sure !== 'update-' + i) { S.sure = 'update-' + i; render(`[data-a=doupdate][data-id="${i}"]`); say('Press again to update'); return; }
-    S.sure = ''; startUpdates(t, '/api/updates/' + i);
+    startUpdates(t, '/api/updates/' + i);
   },
   find: () => palette(), pick: t => pick(t.dataset.h), palx: () => $('#pal').close(),
 };
@@ -949,7 +934,7 @@ document.addEventListener('input', ev => {
   if (t.closest('.code')) t.closest('.code').firstElementChild.textContent = gutter(t.value);
   d.dirty = true;
   if (f === 'ep') { d.ep = [...document.querySelectorAll('[data-f=ep]:checked')].map(x => x.value); }
-  else if (f === 'routes' || f === 'mw') d[f === 'mw' ? 'mw' : d.all ? 'except' : 'chosen'] = [...document.querySelectorAll(`[data-f=${f}]:checked`)].map(x => x.value);
+  else if (f === 'routes' || f === 'mw') d[f === 'mw' ? 'mw' : d.all ? 'except' : 'chosen'] = JSON.parse(t.value);
   else { const p = f.split('.'), last = p.pop(); p.reduce((o, k) => o[k], d)[last] = t.type === 'checkbox' ? t.checked : t.value; }
   if (d.type === 'errors') showPage(500);
   if ('r' in t.dataset) { reshape(d, f, screenOf(S.view)); render('#' + t.id); } else refresh();
