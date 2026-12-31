@@ -96,7 +96,7 @@ func passkeySetup(t *testing.T) (*Server, *httptest.Server, *http.Client, *vault
 	s, h, browser := setup(t)
 	s.PublicURL.Host = "localhost:" + s.PublicURL.Port()
 	w := &cookies{}
-	if err := s.start(w, "1"); err != nil {
+	if err := s.start(w, visitor(), "1"); err != nil {
 		t.Fatal(err)
 	}
 	u, _ := url.Parse(h.URL)

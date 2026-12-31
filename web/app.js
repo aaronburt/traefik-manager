@@ -118,7 +118,7 @@ const update = () => {
   if (running && S.D.version !== running) return location.reload();
   running = S.D.version;
   frame();
-  if (screenOf(S.view) || pluginId(S.view) || ['access', 'alerts', 'phones', 'passkeys', 'plugins', 'updates', 'restart', 'request-counts', 'preferences', 'logs'].includes(S.view) || visitsOf(S.view) != null) return;
+  if (screenOf(S.view) || pluginId(S.view) || ['access', 'alerts', 'phones', 'passkeys', 'sessions', 'failed-sign-ins', 'plugins', 'updates', 'restart', 'request-counts', 'preferences', 'logs'].includes(S.view) || visitsOf(S.view) != null) return;
   const a = document.activeElement, inside = $('#main')?.contains(a) && a !== $('#main');
   const same = !inside ? '' : a.id ? '#' + CSS.escape(a.id) : a.getAttribute('href') ? `#main a[href="${CSS.escape(a.getAttribute('href'))}"]` : a.dataset.a ? `#main [data-a="${a.dataset.a}"]${a.dataset.id ? `[data-id="${CSS.escape(a.dataset.id)}"]` : ''}` : '#main h1';
   if (S.view === 'routes' && !!$('#fper') === (S.D.counts.state === 'on')) { if ($('#short')) $('#short').textContent = shortText(); $('#rows').innerHTML = routeRows(); if (inside && !document.contains(a)) $(same)?.focus({ preventScroll: true }); return; }
@@ -231,7 +231,7 @@ const render = focus => {
   const plug = pluginId(S.view);
   const seen = visitsOf(S.view);
   $('#main').innerHTML = sc ? screen(sc) : plug ? pluginPage(plug) : seen != null ? V.visitors(seen) : V[S.view]();
-  const list = sc ? sc.list : plug ? 'plugins' : seen != null ? 'overview' : S.view, sec = list === 'request-counts' ? 'routes' : ['access', 'alerts', 'phones', 'passkeys', 'plugins', 'updates', 'restart'].includes(list) ? 'preferences' : list;
+  const list = sc ? sc.list : plug ? 'plugins' : seen != null ? 'overview' : S.view, sec = list === 'request-counts' ? 'routes' : ['access', 'alerts', 'phones', 'passkeys', 'sessions', 'failed-sign-ins', 'plugins', 'updates', 'restart'].includes(list) ? 'preferences' : list;
   document.querySelectorAll('[data-nav]').forEach(a => a.dataset.nav === sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   document.querySelectorAll('[data-w]').forEach(x => { x.style.width = x.dataset.w + '%'; });
   document.querySelectorAll('[data-h]').forEach(x => { x.style.height = x.dataset.h + '%'; });
@@ -310,6 +310,8 @@ const nav = first => {
   if (h === 'alerts' && isAdmin()) loadHooks();
   if (h === 'phones') { S.pair = null; S.phones = null; loadPhones(); } else clearInterval(phonePoll);
   if (h === 'passkeys') { S.passkeys = null; loadPasskeys(); }
+  if (h === 'sessions') { S.sessions = null; loadSessions(); }
+  if (h === 'failed-sign-ins' && isAdmin()) { S.failed = null; loadFailed(); }
   if (h === 'plugins' && isAdmin()) loadPlugins();
   if (pluginId(h) && isAdmin()) loadPlugin(pluginId(h));
   if (h === 'updates' && isAdmin() && S.D.canUpdate) watchUpdates();
@@ -330,6 +332,15 @@ const loadHooks = async focus => {
 
 const loadPasskeys = async focus => {
   try { S.passkeys = await api('GET', '/api/passkeys'); if (S.view === 'passkeys') render(focus || '#main h1'); }
+  catch (x) { if (S.D) toast(x.message); }
+};
+
+const loadSessions = async focus => {
+  try { S.sessions = await api('GET', '/api/sessions'); if (S.view === 'sessions') render(focus || '#main h1'); }
+  catch (x) { if (S.D) toast(x.message); }
+};
+const loadFailed = async focus => {
+  try { [S.failed, S.settings] = await Promise.all([api('GET', '/api/sign-ins'), api('GET', '/api/settings')]); if (S.view === 'failed-sign-ins') render(focus || '#main h1'); }
   catch (x) { if (S.D) toast(x.message); }
 };
 
@@ -417,7 +428,7 @@ const loadPlugin = async id => {
 const toGate = async (g = {}) => {
   dropPasskey();
   clearTimeout(timer);
-  Object.assign(S, { D: null, view: '', forms: {}, full: null, people: null, hooks: null, settings: null, passkeys: null, plugins: null, plugin: null, updates: null, pform: null, link: null, restart: null, gate: { step: 'password', ...g } });
+  Object.assign(S, { D: null, view: '', forms: {}, full: null, people: null, hooks: null, settings: null, passkeys: null, sessions: null, failed: null, plugins: null, plugin: null, updates: null, pform: null, link: null, restart: null, gate: { step: 'password', ...g } });
   stream?.end(); offline = false; noteHtml = ''; $('#toasts').innerHTML = ''; if ($('#pal').open) $('#pal').close();
   const mine = S.gate;
   render();
@@ -670,6 +681,16 @@ const ACT = {
     if (S.sure !== i) { S.sure = i; render(again); say('Press again to remove'); return; }
     run(t, async () => { await api('DELETE', '/api/passkeys/' + enc(i)); S.sure = ''; toast('Passkey removed.'); await loadPasskeys(); });
   },
+  endsession: t => run(t, async () => { await api('DELETE', '/api/sessions/' + enc(t.dataset.id)); toast('Signed out.'); await loadSessions(); }),
+  endall: t => {
+    const here = $('#endhere').checked, phones = !!$('#endphones')?.checked;
+    if (t.dataset.sure !== '1') { t.dataset.sure = '1'; t.textContent = 'Confirm'; say('Press again to sign out'); return; }
+    run(t, async () => { await api('POST', '/api/sessions/end', { here, phones }); if (here) { stream?.end(); return toGate(); } toast('Signed out everywhere else.'); await loadSessions(); });
+  },
+  clearfailed: t => {
+    if (S.sure !== 'failed') { S.sure = 'failed'; render('[data-a=clearfailed]'); say('Press again to clear'); return; }
+    run(t, async () => { await api('DELETE', '/api/sign-ins'); S.sure = ''; await loadFailed(); });
+  },
   addphone: t => run(t, async () => { S.pair = await api('POST', '/api/devices/pair'); render('#pair'); watchPhones(); }),
   donephone: () => { S.pair = null; loadPhones(); },
   delphone: t => {
@@ -710,6 +731,12 @@ const SUBMIT = {
     if ([...password].length < 12) return gateErr('#np')({ message: 'Use a password of at least 12 characters.' });
     if (!badCode()) run(b, async () => { await api('POST', '/api/setup/finish', { token: S.gate.token, name: $('#sname')?.value, email: $('#semail')?.value, password, code: code() }); await enter().catch(notLoaded); }, gateErr('#code'));
   },
+  passf: b => {
+    const current = $('#pold').value, password = $('#pnew').value, err = at => x => { $('#passerr').innerHTML = gerr(x.message); $(at).focus(); };
+    if (!current) return err('#pold')({ message: 'Enter your current password.' });
+    if ([...password].length < 12) return err('#pnew')({ message: 'Use a password of at least 12 characters.' });
+    run(b, async () => { await api('POST', '/api/password', { current, password, phones: !!$('#passphones')?.checked }); toast('Password changed. Your other browsers are signed out.'); await loadSessions(); }, err('#pold'));
+  },
   plugf: b => {
     const id = S.plugin.plugin.id, o = S.pform, missing = o.on && S.plugin.fields.find(f => f.required && !o.settings[f.key].trim());
     const err = (m, at) => { $('#perr').innerHTML = gerr(m); $(at)?.focus(); };
@@ -720,7 +747,7 @@ const SUBMIT = {
 
 let pi = 0, pl = [];
 const palList = q => {
-  const l = [...navList().map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ['Phones', 'Page', 'phones'], ['Passkeys', 'Page', 'passkeys'], ...(isAdmin() ? [['People and sign-in', 'Page', 'access'], ['Alerts', 'Page', 'alerts'], ['Plugins', 'Page', 'plugins'], ...(S.D.canUpdate ? [['Updates', 'Page', 'updates']] : []), ['Restart Traefik', 'Page', 'restart']] : []),
+  const l = [...navList().map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ['Phones', 'Page', 'phones'], ['Passkeys', 'Page', 'passkeys'], ['Sessions', 'Page', 'sessions'], ...(isAdmin() ? [['People and sign-in', 'Page', 'access'], ['Failed sign-ins', 'Page', 'failed-sign-ins'], ['Alerts', 'Page', 'alerts'], ['Plugins', 'Page', 'plugins'], ...(S.D.canUpdate ? [['Updates', 'Page', 'updates']] : []), ['Restart Traefik', 'Page', 'restart']] : []),
     ...all('routers').map(r => [r.name + ' ' + (r.addresses?.[0]?.host || ''), 'Route', id('route', r)]), ...all('services').map(r => [r.name, 'Service', id('service', r)]), ...all('middlewares').map(r => [r.name, 'Middleware', id('middleware', r)]), ...(isAdmin() ? [['Add route', 'Action', 'new-route']] : [])];
   pl = l.filter(x => x.join(' ').toLowerCase().includes(q.toLowerCase())).slice(0, 8); pi = 0; palDraw();
 };
@@ -794,6 +821,11 @@ document.addEventListener('change', ev => {
   if (t.name === 'zoom') { S.prefs.zoom = t.value; applyPrefs(); }
   if (t.id === 'contrast' || t.id === 'motion') { S.prefs[t.id] = t.checked ? (t.id === 'contrast' ? 'more' : 'less') : ''; applyPrefs(); }
   if (t.dataset.role) run(t, async () => { await api('PATCH', '/api/people/' + enc(t.dataset.role), { role: t.value }); S.people.find(p => p.id === t.dataset.role).role = t.value; toast('Role changed.'); }, x => { toast(x.message); render('#' + CSS.escape(t.id)); });
+  if (t.dataset.rule) run(t, async () => {
+    const k = t.dataset.rule, v = t.type === 'checkbox' ? t.checked : +t.value;
+    await api('PUT', '/api/settings/sign-in', { [k]: v }); S.settings.signIn[k] = v; toast('Sign-in rules saved.');
+    if (k === 'keepDays') await loadFailed('#' + t.id);
+  }, x => { toast(x.message); render('#' + t.id); });
   if (t.id === 'idle') run(t, async () => { await api('PUT', '/api/settings/idle', { minutes: +t.value }); S.settings.idleMinutes = +t.value; toast('Sign-in rules saved.'); });
 });
 const pickBar = i => {

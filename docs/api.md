@@ -46,11 +46,16 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `GET`, `POST /api/people`, `PATCH`, `DELETE /api/people/{id}` | |
 | `POST /api/people/{id}/reset` | A new setup link. It signs them out everywhere |
 | `GET /api/settings`, `PUT /api/settings/idle` | |
+| `PUT /api/settings/sign-in` | Any of `{tries, waitMinutes, remember, limitPerson, keepDays, alertAfter}`. `0` turns off `keepDays` and `alertAfter` |
+| `GET`, `DELETE /api/sign-ins` | Failed sign-ins, newest first, or clear them. `why` is `password`, `code`, `passkey`, `pairing`, `account` or `blocked`. Admins only |
 | `GET`, `POST /api/webhooks` | `POST` takes `{name, format, url, token}`, with `format` `discord`, `ntfy` or `json`. Addresses are not given back in full |
 | `POST /api/webhooks/{id}/test`, `DELETE /api/webhooks/{id}` | |
 | `GET /api/plugins`, `GET`, `PUT /api/plugins/{id}` | `PUT` takes `{on, settings}` |
 | `GET /api/passkeys`, `DELETE /api/passkeys/{id}` | Your own passkeys |
 | `POST /api/passkeys/start`, `POST /api/passkeys` | Add one: WebAuthn creation options, then `{token, credential}`. Browser sessions only |
+| `GET /api/sessions`, `DELETE /api/sessions/{id}` | The browsers you are signed in on |
+| `POST /api/sessions/end` | `{here, phones}`, ends your other sessions, and with these also this one and your phones |
+| `POST /api/password` | `{current, password, phones}`. Ends your other sessions. Browser sessions only |
 | `GET /api/devices`, `DELETE /api/devices/{id}` | Phones signed in with the app. Admins see everyone's |
 | `POST /api/devices/pair` | A one-use link and QR code for the app, for 5 minutes. Browser sessions only |
 | `POST /api/devices/claim` | `{code, name}` from that link, answers `{token}` |

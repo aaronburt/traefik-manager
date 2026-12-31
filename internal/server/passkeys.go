@@ -131,9 +131,14 @@ func reason(err error) string {
 
 func (s *Server) passkeyStart(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.passkeysOrRefuse(w)
-	if !ok || s.blocked(w, "passkey", s.ip(r)) {
+	if !ok {
 		return
 	}
+	undo, ok := s.takeFrom(w, "passkey", s.ip(r))
+	if !ok {
+		return
+	}
+	undo()
 	options, data, err := a.BeginDiscoverableLogin()
 	if err != nil {
 		fail(w, err)
@@ -151,18 +156,23 @@ func (s *Server) passkeySignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a, ok := s.passkeysOrRefuse(w)
+	if !ok {
+		return
+	}
 	ip := s.ip(r)
-	if !ok || s.blocked(w, "passkey", ip) {
+	undo, ok := s.takeFrom(w, "passkey", ip)
+	if !ok {
 		return
 	}
 	data, ok := s.finish(in.Token, "")
 	if !ok {
+		undo()
 		problem(w, http.StatusUnauthorized, "That took too long. Try again.")
 		return
 	}
 	refuse := func(err error) {
 		slog.Warn("a passkey was refused", "reason", reason(err))
-		s.limit.Fail("ip " + ip)
+		s.missed(ip, "", "", wrongPasskey)
 		problem(w, http.StatusUnauthorized, "That passkey doesn't work here. It may have been removed.")
 	}
 	answer, err := protocol.ParseCredentialRequestResponseBytes(in.Credential)
@@ -201,8 +211,9 @@ func (s *Server) passkeySignIn(w http.ResponseWriter, r *http.Request) {
 		refuse(err)
 		return
 	}
+	undo()
 	if err == nil {
-		err = s.start(w, id)
+		err = s.start(w, r, id)
 	}
 	if err != nil {
 		fail(w, err)

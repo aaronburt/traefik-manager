@@ -216,6 +216,7 @@ or any address that takes JSON. A message is sent when:
 - a route stops working
 - a server fails its health check (Traefik only checks services that have one)
 - the manager can't reach Traefik
+- there are many failed sign-ins to the panel, 20 in 15 minutes unless you change it
 
 A second message follows when it is fixed. A problem has to last a minute before
 anything is sent, and it is sent once, also across restarts of the manager.
@@ -236,6 +237,33 @@ Add a passkey under Settings, Passkeys. Bitwarden and other password managers
 can keep it. Passkeys need `PUBLIC_URL` to be https with a domain name, and stop
 working if that name changes. The password keeps working beside them. Finishing a
 new setup link removes a person's passkeys.
+
+After 5 wrong tries an address has to wait, up to 15 minutes. One IPv6 network
+(a /64) counts as one address. A browser that signed in within the last 90 days
+has its own tries, so somebody else's guesses don't lock it out. After 50 wrong
+passwords for one person, browsers that are new to them have to wait too, wherever
+they are. Passkeys are not affected by any of this. An admin can change these
+rules under Settings, People and sign-in.
+
+**Failed sign-ins**, for admins, lists the time, address and username of each
+one. It shows what was typed as the username, which can be a password typed in
+the wrong box. It is kept for 30 days, and can be shorter, longer or off.
+
+Under **Sessions** everyone sees the browsers they are signed in on, and can end
+one or all of them, or change their password, which signs out their other
+browsers. Phones stay paired unless you choose to remove them too.
+
+### Visitors' real addresses
+
+The limits need to see who is asking. If everyone seems to come from one address,
+they share one limit, and Settings shows a warning when it can tell:
+
+- `TRUSTED_PROXIES` has to include the network that Traefik reaches the manager
+  from, as in `example/compose.yml`.
+- With another proxy in front of Traefik, such as Cloudflare, list that proxy in
+  `forwardedHeaders.trustedIPs` on Traefik's entry point.
+- Docker Desktop, and Docker's own port forwarding on some setups, hide the real
+  address. Browsers that signed in before keep their own tries there too.
 
 | Role | Can |
 | --- | --- |
@@ -292,7 +320,7 @@ you must set.
 | `DYNAMIC_DIR` | `/dynamic` | The dynamic folder, as the manager sees it |
 | `TRAEFIK_DYNAMIC_DIR` | `/etc/traefik/dynamic` | The same folder, as Traefik sees it |
 | `DEFAULT_FILE` | `manager.yml` | Where new entries go |
-| `DATA_DIR` | `/data` | People, sessions, settings and pending changes |
+| `DATA_DIR` | `/data` | People, sessions, failed sign-ins, settings and pending changes |
 | `TRAEFIK_API_URL` | `http://traefik:8080` | May hold a username and password |
 | `TRAEFIK_STATIC_FILE` | none | `traefik.yml`, to list certificate resolvers and turn on request counts |
 | `TRAEFIK_METRICS_URL` | `/metrics` at the API address | Where the request counts are read from |

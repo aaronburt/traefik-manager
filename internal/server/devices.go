@@ -117,7 +117,8 @@ func (s *Server) claimDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := s.ip(r)
-	if s.blocked(w, "pairing", ip) {
+	undo, ok := s.takeFrom(w, "pairing", ip)
+	if !ok {
 		return
 	}
 	key := auth.Digest(in.Code)
@@ -126,10 +127,11 @@ func (s *Server) claimDevice(w http.ResponseWriter, r *http.Request) {
 	delete(s.pairs, key)
 	s.mu.Unlock()
 	if !ok || s.Now().After(x.until) || !slices.ContainsFunc(s.Store.Get().People, func(p store.Person) bool { return p.ID == x.person }) {
-		s.limit.Fail("ip " + ip)
+		s.missed(ip, "", "", wrongPairing)
 		problem(w, http.StatusUnauthorized, "That code has expired or was already used. Make a new one.")
 		return
 	}
+	undo()
 	t, err := s.addDevice(x.person, in.Name)
 	if err != nil {
 		fail(w, err)

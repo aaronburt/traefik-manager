@@ -21,6 +21,7 @@ import (
 	"github.com/aaronburt/traefik-manager/internal/config"
 	"github.com/aaronburt/traefik-manager/internal/counts"
 	"github.com/aaronburt/traefik-manager/internal/plugin"
+	"github.com/aaronburt/traefik-manager/internal/signins"
 	"github.com/aaronburt/traefik-manager/internal/store"
 	"github.com/aaronburt/traefik-manager/internal/visits"
 	"github.com/aaronburt/traefik-manager/web"
@@ -39,6 +40,7 @@ type Server struct {
 	Visits        *visits.Recorder
 	Backup        string
 	Alerts        *alerts.Monitor
+	SignIns       *signins.Recorder
 	Now           func() time.Time
 
 	limit *auth.Limiter
@@ -123,6 +125,10 @@ func (s *Server) Handler() http.Handler {
 	if s.Now == nil {
 		s.Now = time.Now
 	}
+	if s.SignIns == nil {
+		s.SignIns = &signins.Recorder{}
+	}
+	s.limit.Now = func() time.Time { return s.Now() }
 	mux := http.NewServeMux()
 	open := func(p string, h http.HandlerFunc) { mux.HandleFunc(p, h) }
 	as := func(role, p string, h handler) {
@@ -170,6 +176,11 @@ func (s *Server) Handler() http.Handler {
 	as(store.Viewer, "POST /api/passkeys", s.addPasskey)
 	as(store.Viewer, "DELETE /api/passkeys/{id}", s.removePasskey)
 
+	as(store.Viewer, "GET /api/sessions", s.sessions)
+	as(store.Viewer, "DELETE /api/sessions/{id}", s.endSession)
+	as(store.Viewer, "POST /api/sessions/end", s.endSessions)
+	as(store.Viewer, "POST /api/password", s.changePassword)
+
 	as(store.Viewer, "GET /api/devices", s.devices)
 	as(store.Viewer, "POST /api/devices/pair", s.pairDevice)
 	as(store.Viewer, "DELETE /api/devices/{id}", s.removeDevice)
@@ -195,6 +206,9 @@ func (s *Server) Handler() http.Handler {
 	as(store.Admin, "DELETE /api/people/{id}", s.removePerson)
 	as(store.Admin, "GET /api/settings", s.settings)
 	as(store.Admin, "PUT /api/settings/idle", s.setIdle)
+	as(store.Admin, "PUT /api/settings/sign-in", s.setSignIn)
+	as(store.Admin, "GET /api/sign-ins", s.listSignIns)
+	as(store.Admin, "DELETE /api/sign-ins", s.clearSignIns)
 	as(store.Admin, "GET /api/plugins", s.listPlugins)
 	as(store.Admin, "GET /api/plugins/{id}", s.getPlugin)
 	as(store.Admin, "PUT /api/plugins/{id}", s.setPlugin)
@@ -289,7 +303,7 @@ func (s *Server) person(r *http.Request) (store.Person, bool) {
 	if now.Sub(x.Seen) > 30*time.Second && r.Header.Get("X-Background") == "" {
 		_ = s.Store.Update(func(d *store.Data) error {
 			if x, ok := d.Sessions[key]; ok {
-				x.Seen = now
+				x.Seen, x.Agent, x.Address = now, short(r.UserAgent(), 300), s.ip(r)
 				d.Sessions[key] = x
 			}
 			for j := range d.People {
@@ -303,15 +317,20 @@ func (s *Server) person(r *http.Request) (store.Person, bool) {
 	return d.People[i], true
 }
 
-func (s *Server) start(w http.ResponseWriter, id string) error {
-	t, now := auth.Token(), s.Now().UTC()
+func (s *Server) start(w http.ResponseWriter, r *http.Request, id string) error {
+	t, now, known := auth.Token(), s.Now().UTC(), ""
 	err := s.Store.Update(func(d *store.Data) error {
 		for k, x := range d.Sessions {
 			if expired(d, x, now) {
 				delete(d.Sessions, k)
 			}
 		}
-		d.Sessions[auth.Digest(t)] = store.Session{Person: id, Created: now, Seen: now}
+		known = s.remember(r, d, id)
+		x := store.Session{Person: id, Created: now, Seen: now, Agent: short(r.UserAgent(), 300), Address: s.ip(r)}
+		if known != "" {
+			x.Browser = auth.Digest(known)
+		}
+		d.Sessions[auth.Digest(t)] = x
 		for i := range d.People {
 			if d.People[i].ID == id {
 				d.People[i].LastActive = now
@@ -321,6 +340,9 @@ func (s *Server) start(w http.ResponseWriter, id string) error {
 	})
 	if err == nil {
 		http.SetCookie(w, s.cookie(s.cookieName(), t, int(longest.Seconds()), http.SameSiteLaxMode))
+		if known != "" {
+			http.SetCookie(w, s.cookie(s.browserCookie(), known, int(browserLife.Seconds()), http.SameSiteLaxMode))
+		}
 	}
 	return err
 }

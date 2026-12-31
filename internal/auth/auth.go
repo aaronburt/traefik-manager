@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -118,19 +119,25 @@ func CheckTOTP(secret, given string, last int64, now time.Time) (int64, bool) {
 	return 0, false
 }
 
-type Limiter struct {
-	mu   sync.Mutex
-	hits map[string][]time.Time
-	Now  func() time.Time
+type Limit struct {
+	Key string
+	Max int
 }
 
-const window = 15 * time.Minute
+type Limiter struct {
+	mu    sync.Mutex
+	hits  map[string][]time.Time
+	swept time.Time
+	Now   func() time.Time
+}
+
+const LongestWait = time.Hour
 
 func NewLimiter() *Limiter { return &Limiter{hits: map[string][]time.Time{}, Now: time.Now} }
 
-func (l *Limiter) recent(key string) []time.Time {
+func (l *Limiter) recent(key string, now time.Time) []time.Time {
 	h := l.hits[key]
-	for len(h) > 0 && l.Now().Sub(h[0]) > window {
+	for len(h) > 0 && now.Sub(h[0]) >= LongestWait {
 		h = h[1:]
 	}
 	if len(h) == 0 {
@@ -141,27 +148,38 @@ func (l *Limiter) recent(key string) []time.Time {
 	return h
 }
 
-func (l *Limiter) Blocked(key string, max int) time.Duration {
+func (l *Limiter) Take(window time.Duration, limits ...Limit) (func(), time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	h := l.recent(key)
-	if len(h) < max {
-		return 0
-	}
-	return window - l.Now().Sub(h[len(h)-max])
-}
-
-func (l *Limiter) Fail(keys ...string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if len(l.hits) > 10_000 {
+	now, wait := l.Now(), time.Duration(0)
+	if len(l.hits) > 10_000 && now.Sub(l.swept) > time.Minute {
+		l.swept = now
 		for k := range l.hits {
-			l.recent(k)
+			l.recent(k, now)
 		}
 	}
-	for _, k := range keys {
-		l.hits[k] = append(l.recent(k), l.Now())
+	for _, x := range limits {
+		if h := l.recent(x.Key, now); len(h) >= x.Max {
+			wait = max(wait, window-now.Sub(h[len(h)-x.Max]))
+		}
 	}
+	if wait > 0 {
+		return func() {}, wait
+	}
+	for _, x := range limits {
+		l.hits[x.Key] = append(l.hits[x.Key], now)
+	}
+	return func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		for _, x := range limits {
+			h := l.hits[x.Key]
+			if i := slices.IndexFunc(h, now.Equal); i >= 0 {
+				l.hits[x.Key] = slices.Concat(h[:i], h[i+1:])
+			}
+			l.recent(x.Key, now)
+		}
+	}, 0
 }
 
 func (l *Limiter) Clear(key string) {

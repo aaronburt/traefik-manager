@@ -242,10 +242,11 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	people := s.Store.Get().People
 	i := slices.IndexFunc(people, func(p store.Person) bool { return strings.EqualFold(p.Email, out.Email) })
 	if i < 0 {
+		s.missed(s.ip(r), out.Email, "", noAccount)
 		s.ssoFailed(w, r, "unknown", nil)
 		return
 	}
-	if err := s.start(w, people[i].ID); err != nil {
+	if err := s.start(w, r, people[i].ID); err != nil {
 		fail(w, err)
 		return
 	}

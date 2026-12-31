@@ -111,13 +111,7 @@ func (s *Server) changePerson(w http.ResponseWriter, r *http.Request, _ store.Pe
 }
 
 func (s *Server) resetPerson(w http.ResponseWriter, r *http.Request, _ store.Person) {
-	link, mine := "", ""
-	if c, err := r.Cookie(s.cookieName()); err == nil {
-		mine = auth.Digest(c.Value)
-	}
-	if t, ok := bearer(r); ok {
-		mine = auth.Digest(t)
-	}
+	link, mine := "", s.current(r)
 	s.onPerson(w, r, func(d *store.Data, p *store.Person) string {
 		link = s.link(p)
 		d.DropSessions(p.ID, mine)
@@ -135,11 +129,13 @@ func (s *Server) removePerson(w http.ResponseWriter, r *http.Request, _ store.Pe
 	}, none(w))
 }
 
-func (s *Server) settings(w http.ResponseWriter, _ *http.Request, _ store.Person) {
+func (s *Server) settings(w http.ResponseWriter, r *http.Request, _ store.Person) {
 	d := s.Store.Get()
 	reply(w, 200, map[string]any{
 		"idleMinutes": d.IdleMinutes,
 		"canRestart":  s.RestartSocket != "",
+		"signIn":      d.Rules(),
+		"address":     s.address(r),
 	})
 }
 

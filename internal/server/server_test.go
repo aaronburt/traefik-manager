@@ -49,6 +49,12 @@ func setup(t *testing.T) (*Server, *httptest.Server, *http.Client) {
 	return s, h, &http.Client{Jar: j}
 }
 
+func visitor() *http.Request {
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Header.Set("User-Agent", "test")
+	return r
+}
+
 func post(t *testing.T, c *http.Client, u string, v any) int {
 	b, _ := json.Marshal(v)
 	res, err := c.Post(u, "application/json", strings.NewReader(string(b)))
@@ -61,7 +67,7 @@ func post(t *testing.T, c *http.Client, u string, v any) int {
 
 func TestGuessingIsStopped(t *testing.T) {
 	_, h, c := setup(t)
-	for range perPair {
+	for range 5 {
 		if got := post(t, c, h.URL+"/api/sign-in", map[string]string{"user": "sam", "password": "x"}); got != 401 {
 			t.Fatal(got)
 		}
@@ -76,7 +82,7 @@ func TestSessionEnds(t *testing.T) {
 	now := time.Now()
 	s.Now = func() time.Time { return now }
 	w := httptest.NewRecorder()
-	if err := s.start(w, "1"); err != nil {
+	if err := s.start(w, visitor(), "1"); err != nil {
 		t.Fatal(err)
 	}
 	u, _ := url.Parse(h.URL)
@@ -190,7 +196,7 @@ func TestPluginSettings(t *testing.T) {
 	defer plug.Close()
 	s.Plugins = []plugin.Plugin{{ID: "oauth", URL: plug.URL}}
 	w := httptest.NewRecorder()
-	if err := s.start(w, "1"); err != nil {
+	if err := s.start(w, visitor(), "1"); err != nil {
 		t.Fatal(err)
 	}
 	u, _ := url.Parse(h.URL)
@@ -270,7 +276,7 @@ func TestPageAndState(t *testing.T) {
 	for _, role := range []string{store.Admin, store.Viewer} {
 		_ = s.Store.Update(func(d *store.Data) error { d.People[0].Role = role; return nil })
 		w := httptest.NewRecorder()
-		if err := s.start(w, "1"); err != nil {
+		if err := s.start(w, visitor(), "1"); err != nil {
 			t.Fatal(err)
 		}
 		u, _ := url.Parse(h.URL)
@@ -307,7 +313,7 @@ func TestEvents(t *testing.T) {
 	}
 	rules("a", "a.example")
 	w := httptest.NewRecorder()
-	if err := s.start(w, "1"); err != nil {
+	if err := s.start(w, visitor(), "1"); err != nil {
 		t.Fatal(err)
 	}
 	u, _ := url.Parse(h.URL)
@@ -376,7 +382,7 @@ func TestOnlyAdminsChangeThings(t *testing.T) {
 		return nil
 	})
 	w := httptest.NewRecorder()
-	if err := s.start(w, "2"); err != nil {
+	if err := s.start(w, visitor(), "2"); err != nil {
 		t.Fatal(err)
 	}
 	call := func(method, path string) int {
@@ -415,7 +421,7 @@ func TestResetSignsOut(t *testing.T) {
 	})
 	session := func(id string) *http.Cookie {
 		w := httptest.NewRecorder()
-		if err := s.start(w, id); err != nil {
+		if err := s.start(w, visitor(), id); err != nil {
 			t.Fatal(err)
 		}
 		return w.Result().Cookies()[0]

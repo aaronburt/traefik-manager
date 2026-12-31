@@ -43,7 +43,7 @@ func call(t *testing.T, c *http.Client, method, u, token string, in, out any) in
 func paired(t *testing.T, s *Server, base string, browser *http.Client) string {
 	t.Helper()
 	w, c := &cookies{}, map[string]string{}
-	if err := s.start(w, "1"); err != nil {
+	if err := s.start(w, visitor(), "1"); err != nil {
 		t.Fatal(err)
 	}
 	u, _ := url.Parse(base)

@@ -5,13 +5,16 @@ import (
 	"errors"
 	"net/http"
 	"net/mail"
+	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"rsc.io/qr"
 
 	"github.com/aaronburt/traefik-manager/internal/auth"
+	"github.com/aaronburt/traefik-manager/internal/signins"
 	"github.com/aaronburt/traefik-manager/internal/store"
 )
 
@@ -30,21 +33,66 @@ func (s *Server) signInOptions(w http.ResponseWriter, _ *http.Request) {
 
 const wrong = "That username or password is not right."
 
-const perPair, perIP, perAccount = 5, 30, 50
+const perAccount = 50
 
-func (s *Server) blocked(w http.ResponseWriter, account, ip string) bool {
-	for _, d := range []time.Duration{s.limit.Blocked("pair "+account+" "+ip, perPair), s.limit.Blocked("ip "+ip, perIP), s.limit.Blocked("account "+account, perAccount)} {
-		if d > 0 {
-			w.Header().Set("Retry-After", "900")
-			problem(w, http.StatusTooManyRequests, "Too many attempts. Try again in %d minutes.", int(d.Minutes())+1)
-			return true
-		}
+const (
+	wrongPassword = "password"
+	wrongCode     = "code"
+	wrongPasskey  = "passkey"
+	wrongPairing  = "pairing"
+	noAccount     = "account"
+	stopped       = "blocked"
+)
+
+func network(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
 	}
-	return false
+	if a = a.Unmap().WithZone(""); a.Is4() {
+		return a.String()
+	}
+	p, _ := a.Prefix(64)
+	return p.String()
 }
 
-func (s *Server) failed(account, ip string) {
-	s.limit.Fail("pair "+account+" "+ip, "ip "+ip, "account "+account)
+func (s *Server) missed(ip, name, person, why string) {
+	s.SignIns.Add(signins.Attempt{Address: ip, Name: short(name, 100), Known: person != "", Why: why}, s.Now(), s.Store.Get().Rules().KeepDays > 0)
+}
+
+func (s *Server) take(w http.ResponseWriter, rules store.SignInRules, limits ...auth.Limit) (func(), bool) {
+	undo, wait := s.limit.Take(time.Duration(rules.WaitMinutes)*time.Minute, limits...)
+	if wait > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		n, unit := int((wait+time.Minute-1)/time.Minute), "minutes"
+		if n == 1 {
+			unit = "minute"
+		}
+		problem(w, http.StatusTooManyRequests, "Too many attempts. Try again in %d %s.", n, unit)
+	}
+	return undo, wait == 0
+}
+
+func (s *Server) takeFrom(w http.ResponseWriter, what, ip string) (func(), bool) {
+	r := s.Store.Get().Rules()
+	undo, ok := s.take(w, r, auth.Limit{Key: what + " " + network(ip), Max: 6 * r.Tries})
+	if !ok {
+		s.missed(ip, "", "", stopped)
+	}
+	return undo, ok
+}
+
+func (s *Server) guesses(r *http.Request, d *store.Data, person, account, ip string, always bool) []auth.Limit {
+	rules := d.Rules()
+	if key := s.browser(r, d, person); key != "" {
+		return []auth.Limit{{Key: "browser " + key, Max: rules.Tries}}
+	}
+	from := network(ip)
+	out := []auth.Limit{{Key: "pair " + from + " " + account, Max: rules.Tries}, {Key: "ip " + from, Max: 6 * rules.Tries}}
+	if always || rules.LimitPerson {
+		out = append(out, auth.Limit{Key: "account " + account, Max: perAccount})
+	}
+	return out
 }
 
 func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
@@ -57,9 +105,6 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusUnauthorized, wrong)
 		return
 	}
-	if s.blocked(w, user, ip) {
-		return
-	}
 	d := s.Store.Get()
 	i := slices.IndexFunc(d.People, func(p store.Person) bool {
 		return strings.EqualFold(p.Email, user) || strings.EqualFold(p.Name, user)
@@ -68,11 +113,17 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	if i >= 0 {
 		p = d.People[i]
 	}
+	undo, ok := s.take(w, d.Rules(), s.guesses(r, d, p.ID, user, ip, false)...)
+	if !ok {
+		s.missed(ip, user, p.ID, stopped)
+		return
+	}
 	if !auth.Verify(p.Password, in.Password) {
-		s.failed(user, ip)
+		s.missed(ip, user, p.ID, wrongPassword)
 		problem(w, http.StatusUnauthorized, wrong)
 		return
 	}
+	undo()
 	t := auth.Token()
 	s.mu.Lock()
 	for k, h := range s.halfs {
@@ -105,7 +156,14 @@ func (s *Server) signInCode(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusUnauthorized, "Enter your password again.")
 		return
 	}
-	if s.blocked(w, h.person, ip) {
+	d := s.Store.Get()
+	email := ""
+	if i := slices.IndexFunc(d.People, func(p store.Person) bool { return p.ID == h.person }); i >= 0 {
+		email = d.People[i].Email
+	}
+	undo, ok := s.take(w, d.Rules(), s.guesses(r, d, h.person, h.person, ip, true)...)
+	if !ok {
+		s.missed(ip, email, h.person, stopped)
 		return
 	}
 	bad := errors.New("bad code")
@@ -122,9 +180,13 @@ func (s *Server) signInCode(w http.ResponseWriter, r *http.Request) {
 		return bad
 	})
 	if errors.Is(err, bad) {
-		s.failed(h.person, ip)
+		s.missed(ip, email, h.person, wrongCode)
 		problem(w, http.StatusUnauthorized, "That code is not right. Wait for the next one and try again.")
 		return
+	}
+	undo()
+	if b := s.browser(r, d, h.person); b != "" {
+		s.limit.Clear("browser " + b)
 	}
 	s.mu.Lock()
 	delete(s.halfs, key)
@@ -133,7 +195,7 @@ func (s *Server) signInCode(w http.ResponseWriter, r *http.Request) {
 	if err == nil && in.Device != "" {
 		device, err = s.addDevice(h.person, in.Device)
 	} else if err == nil {
-		err = s.start(w, h.person)
+		err = s.start(w, r, h.person)
 	}
 	if err != nil {
 		fail(w, err)
@@ -155,7 +217,7 @@ func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(s.cookieName()); err == nil {
 		_ = s.Store.Update(func(d *store.Data) error { delete(d.Sessions, auth.Digest(c.Value)); return nil })
 	}
-	http.SetCookie(w, s.cookie(s.cookieName(), "", -1, http.SameSiteLaxMode))
+	s.dropCookie(w)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -225,8 +287,8 @@ func (s *Server) setupFinish(w http.ResponseWriter, r *http.Request) {
 	if !read(w, r, &in) {
 		return
 	}
-	if len([]rune(in.Password)) < 12 || len(in.Password) > 1024 {
-		problem(w, http.StatusUnprocessableEntity, "Use a password of at least 12 characters.")
+	if !allowed(in.Password) {
+		problem(w, http.StatusUnprocessableEntity, badPassword)
 		return
 	}
 	key := auth.Digest(in.Token)
@@ -270,7 +332,7 @@ func (s *Server) setupFinish(w http.ResponseWriter, r *http.Request) {
 	delete(s.totp, key)
 	s.mu.Unlock()
 	if err == nil {
-		err = s.start(w, id)
+		err = s.start(w, r, id)
 	}
 	if err != nil {
 		fail(w, err)

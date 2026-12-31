@@ -33,17 +33,47 @@ func TestTOTP(t *testing.T) {
 }
 
 func TestLimiter(t *testing.T) {
-	now := time.Now()
+	now, window := time.Now(), 15*time.Minute
 	l := NewLimiter()
 	l.Now = func() time.Time { return now }
+	a, b := Limit{"a", 5}, Limit{"b", 5}
 	for range 5 {
-		l.Fail("a")
+		if _, wait := l.Take(window, a); wait != 0 {
+			t.Fatal("stopped early")
+		}
+		now = now.Add(time.Minute)
 	}
-	if l.Blocked("a", 5) == 0 || l.Blocked("b", 5) != 0 {
-		t.Fatal("limit")
+	if _, wait := l.Take(window, a, b); wait != 10*time.Minute {
+		t.Fatal("limit", wait)
 	}
-	now = now.Add(window + time.Second)
-	if l.Blocked("a", 5) != 0 {
+	for range 20 {
+		undo, wait := l.Take(window, b)
+		if wait != 0 {
+			t.Fatal("a right answer was counted")
+		}
+		undo()
+	}
+	now = now.Add(10 * time.Minute)
+	if _, wait := l.Take(window, a); wait != 0 {
 		t.Fatal("never ends")
+	}
+	if _, wait := l.Take(LongestWait, a); wait == 0 {
+		t.Fatal("a longer wait was cut short")
+	}
+}
+
+func TestLimiterCountsGuessesInFlight(t *testing.T) {
+	l, in := NewLimiter(), make(chan bool, 50)
+	for range 50 {
+		go func() { _, wait := l.Take(time.Minute, Limit{"a", 5}); in <- wait == 0 }()
+	}
+	n := 0
+	for range 50 {
+		if <-in {
+			n++
+		}
+	}
+	if n != 5 {
+		t.Fatal(n, "got in at once")
 	}
 }
