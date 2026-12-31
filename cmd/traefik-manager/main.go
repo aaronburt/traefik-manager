@@ -24,6 +24,7 @@ import (
 	"github.com/aaronburt/traefik-manager/internal/plugin"
 	"github.com/aaronburt/traefik-manager/internal/restart"
 	"github.com/aaronburt/traefik-manager/internal/server"
+	"github.com/aaronburt/traefik-manager/internal/signins"
 	"github.com/aaronburt/traefik-manager/internal/store"
 	"github.com/aaronburt/traefik-manager/internal/traefik"
 	"github.com/aaronburt/traefik-manager/internal/version"
@@ -124,6 +125,9 @@ func serve() error {
 		return err
 	}
 	if s.Visits, err = visits.Open(filepath.Join(data, "visits.json")); err != nil {
+		return err
+	}
+	if s.SignIns, err = signins.Open(filepath.Join(data, "signins.json")); err != nil {
 		return err
 	}
 	s.Backup = filepath.Join(data, "traefik.yml.before")

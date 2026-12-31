@@ -39,7 +39,7 @@ func TestLongListsAreShortened(t *testing.T) {
 func TestSavingAShortenedListIsRefused(t *testing.T) {
 	s, h, c := setup(t)
 	w := httptest.NewRecorder()
-	if err := s.start(w, "1"); err != nil {
+	if err := s.start(w, visitor(), "1"); err != nil {
 		t.Fatal(err)
 	}
 	u, _ := url.Parse(h.URL)

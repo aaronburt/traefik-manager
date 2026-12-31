@@ -43,6 +43,23 @@ type Session struct {
 	Person  string    `json:"person"`
 	Created time.Time `json:"created"`
 	Seen    time.Time `json:"seen"`
+	Agent   string    `json:"agent,omitempty"`
+	Address string    `json:"address,omitempty"`
+	Browser string    `json:"browser,omitempty"`
+}
+
+type Browser struct {
+	Person string    `json:"person"`
+	Used   time.Time `json:"used"`
+}
+
+type SignInRules struct {
+	Tries       int  `json:"tries"`
+	WaitMinutes int  `json:"waitMinutes"`
+	Remember    bool `json:"remember"`
+	LimitPerson bool `json:"limitPerson"`
+	KeepDays    int  `json:"keepDays"`
+	AlertAfter  int  `json:"alertAfter"`
 }
 
 type Plugin struct {
@@ -103,19 +120,42 @@ type Data struct {
 	People      []Person           `json:"people"`
 	Sessions    map[string]Session `json:"sessions"`
 	Devices     map[string]Device  `json:"devices,omitempty"`
+	Browsers    map[string]Browser `json:"browsers,omitempty"`
 	IdleMinutes int                `json:"idleMinutes"`
+	SignIn      *SignInRules       `json:"signIn,omitempty"`
 	Plugins     map[string]Plugin  `json:"plugins,omitempty"`
 	Drafts      map[string]Draft   `json:"drafts"`
 	Applied     *Applied           `json:"applied,omitempty"`
 	Webhooks    []Webhook          `json:"webhooks,omitempty"`
 }
 
+func (d *Data) Rules() SignInRules {
+	if d.SignIn != nil {
+		return *d.SignIn
+	}
+	return SignInRules{Tries: 5, WaitMinutes: 15, Remember: true, LimitPerson: true, KeepDays: 30, AlertAfter: 20}
+}
+
 func (d *Data) DropSessions(person, keep string) {
+	d.DropBrowsers(person, keep)
+	d.DropDevices(person, keep)
+}
+
+func (d *Data) DropBrowsers(person, keep string) {
+	mine := d.Sessions[keep].Browser
 	for k, x := range d.Sessions {
 		if x.Person == person && k != keep {
 			delete(d.Sessions, k)
 		}
 	}
+	for k, x := range d.Browsers {
+		if x.Person == person && k != mine {
+			delete(d.Browsers, k)
+		}
+	}
+}
+
+func (d *Data) DropDevices(person, keep string) {
 	for k, x := range d.Devices {
 		if x.Person == person && k != keep {
 			delete(d.Devices, k)
@@ -176,6 +216,9 @@ func (s *Store) decode() *Data {
 	}
 	if d.Devices == nil {
 		d.Devices = map[string]Device{}
+	}
+	if d.Browsers == nil {
+		d.Browsers = map[string]Browser{}
 	}
 	if d.Drafts == nil {
 		d.Drafts = map[string]Draft{}

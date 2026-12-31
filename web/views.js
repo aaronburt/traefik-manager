@@ -4,7 +4,7 @@ export const S = {
   vis: { period: '24h', by: 'address', domain: '' }, visits: null,
   log: { view: 'traefik', q: '', level: { traefik: 'debug', requests: '' }, paused: false, data: null },
   D: null, view: '', from: '', forms: {}, f: { q: '', st: '', sort: 'name', dir: 1, per: '1' }, setup: null, bar: -1,
-  quiet: false, mwOpen: {}, gate: null, people: null, hooks: null, settings: null, passkeys: null, plugins: null, plugin: null, updates: null, link: null, restart: null, sure: '',
+  quiet: false, mwOpen: {}, gate: null, people: null, hooks: null, settings: null, passkeys: null, sessions: null, failed: null, plugins: null, plugin: null, updates: null, link: null, restart: null, sure: '',
   prefs: { zoom: '90', contrast: '', motion: '' },
 };
 
@@ -50,7 +50,7 @@ const input = (i, f, v, err, more = '') => `<input id="${i}" data-f="${f}" value
 const check = (i, f, v, label) => `<label class="chk"><input type="checkbox" id="${i}" data-f="${f}"${v ? ' checked' : ''}><b>${label}</b></label>`;
 const table = (caption, cols, rows, cls = [], to = [], kind = '') => `<table role="table"${kind ? ` class="${kind}"` : ''}><caption class="vh">${caption}</caption><thead role="rowgroup"><tr role="row">${cols.map(c => `<th role="columnheader" scope="col"${c.num ? ' class="n"' : ''}${c.sort ? ` aria-sort="${c.sort}"` : ''}>${c.h || c}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.map((r, n) => `<tr role="row"${cls[n] ? ` class="${cls[n]}"` : ''}${to[n] ? ` data-go="${e(to[n])}"` : ''}>${r.map((c, i) => i ? `<td role="cell"${cols[i].act ? ' class="act"' : `${cols[i].num ? ' class="n"' : ''} data-l="${e(cols[i].l || cols[i])}"`}>${c}</td>` : `<th role="rowheader" scope="row">${c}</th>`).join('')}</tr>`).join('')}</tbody></table>`;
 const act = { act: 1, h: '<span class="vh">Actions</span>' };
-const PAGE = { 'request-counts': 'Turn on request counts', overview: 'Overview', routes: 'Routes', services: 'Services', middlewares: 'Middlewares', certificates: 'Certificates', preferences: 'Settings', access: 'People and sign-in', alerts: 'Alerts', phones: 'Phones', passkeys: 'Passkeys', plugins: 'Plugins', updates: 'Updates', restart: 'Restart Traefik' };
+const PAGE = { 'request-counts': 'Turn on request counts', overview: 'Overview', routes: 'Routes', services: 'Services', middlewares: 'Middlewares', certificates: 'Certificates', preferences: 'Settings', access: 'People and sign-in', alerts: 'Alerts', phones: 'Phones', passkeys: 'Passkeys', sessions: 'Sessions', 'failed-sign-ins': 'Failed sign-ins', plugins: 'Plugins', updates: 'Updates', restart: 'Restart Traefik' };
 const crumbs = (trail, here) => `<nav class="crumbs" aria-label="Breadcrumb"><ol>${trail.map(h => `<li><a href="#${h}">${PAGE[h]}</a>${ic('chev')}</li>`).join('')}<li aria-current="page">${e(here)}</li></ol></nav>`;
 const head = (t, p, b = '') => `<div class="head"><div><h1 tabindex="-1">${e(t)}</h1>${p ? `<p class="soft">${e(p)}</p>` : ''}</div>${b ? `<div class="row acts">${b}</div>` : ''}</div>`;
 const add = (h, t) => isAdmin() ? `<a class="btn go" href="#${h}">${ic('plus')}${t}</a>` : '';
@@ -410,7 +410,7 @@ export const screen = c => {
 };
 export const asRoute = it => { const d = routeForm(it); return { ...d, svc: svcOf(it), mw: mwOf(it), id: it.name }; };
 
-const inSettings = (cur, body) => `<div class="head"><div><h1 tabindex="-1">Settings</h1></div></div><nav class="sub" aria-label="Settings">${[['preferences', 'Display', 'eye'], ['phones', 'Phones', 'keyi'], ['passkeys', 'Passkeys', 'lock'], ...(isAdmin() ? [['access', 'People and sign-in', 'ppl'], ['alerts', 'Alerts', 'belli'], ['plugins', 'Plugins', 'plug'], ...(S.D.canUpdate ? [['updates', 'Updates', 'up']] : []), ['restart', 'Restart Traefik', 'wait']] : [])].map(([h, t, n]) => `<a href="#${h}"${h === cur ? ' aria-current="page"' : ''}>${ic(n)}<span>${t}</span></a>`).join('')}</nav>${body}`;
+const inSettings = (cur, body) => `<div class="head"><div><h1 tabindex="-1">Settings</h1></div></div><nav class="sub" aria-label="Settings">${[['preferences', 'Display', 'eye'], ['sessions', 'Sessions', 'door'], ['phones', 'Phones', 'keyi'], ['passkeys', 'Passkeys', 'lock'], ...(isAdmin() ? [['access', 'People and sign-in', 'ppl'], ['failed-sign-ins', 'Failed sign-ins', 'bad'], ['alerts', 'Alerts', 'belli'], ['plugins', 'Plugins', 'plug'], ...(S.D.canUpdate ? [['updates', 'Updates', 'up']] : []), ['restart', 'Restart Traefik', 'wait']] : [])].map(([h, t, n]) => `<a href="#${h}"${h === cur ? ' aria-current="page"' : ''}>${ic(n)}<span>${t}</span></a>`).join('')}</nav>${body}`;
 V.preferences = () => inSettings('preferences', `<div class="prefs"><fieldset><legend><h2>Zoom</h2></legend><div class="zoom">${['80', '90', '100', '115', '130'].map(v => `<label><input type="radio" name="zoom" id="zoom-${v}" value="${v}"${S.prefs.zoom === v ? ' checked' : ''}><span>${v}%${v === '90' ? ' <small>Default</small>' : ''}</span></label>`).join('')}</div></fieldset><fieldset><legend><h2>Comfort</h2></legend><label class="chk"><input type="checkbox" id="contrast"${S.prefs.contrast ? ' checked' : ''}><b>Stronger contrast</b></label><label class="chk"><input type="checkbox" id="motion"${S.prefs.motion ? ' checked' : ''}><b>Less motion</b></label></fieldset><p class="soft">${e(S.D.version)} · <a href="${e(S.D.source)}" target="_blank" rel="noopener">Source code</a> · AGPL-3.0</p></div>`);
 const ago = t => {
   if (!t) return 'Never';
@@ -430,7 +430,38 @@ V.access = () => {
       me ? SHORT[p.role] : `<label class="vh" for="role-${e(p.id)}">Role for ${e(p.name)}</label><select id="role-${e(p.id)}" class="pick" data-role="${e(p.id)}">${opt(SHORT, p.role)}</select>`,
       p.ready ? 'Password and TOTP' + (p.passkeys ? `, ${many(p.passkeys, 'passkey')}` : '') : '<span class="soft">Not set up yet</span>', ago(p.lastActive),
       `<button data-a="reset" data-id="${e(p.id)}" aria-label="New setup link for ${e(p.name)}">New link</button>${me ? '' : ` <button data-a="delperson" data-id="${e(p.id)}" aria-label="${S.sure === p.id ? 'Confirm: remove' : 'Remove'} ${e(p.name)}">${S.sure === p.id ? 'Confirm' : 'Remove'}</button>`}`]; })) +
-    `<section class="gap stackv narrow"><h2>Sign-in rules</h2>${fld('idle', 'Sign out after no activity for', `<select id="idle">${opt(Object.fromEntries([...new Set([15, 30, 240, C.idleMinutes])].sort((a, b) => a - b).map(n => [n, minutes(n)])), C.idleMinutes)}</select>`)}</section>`);
+    `<section class="gap stackv narrow"><h2>Sign-in rules</h2>${fld('idle', 'Sign out after no activity for', `<select id="idle">${opt(Object.fromEntries([...new Set([15, 30, 240, C.idleMinutes])].sort((a, b) => a - b).map(n => [n, minutes(n)])), C.idleMinutes)}</select>`)}
+ ${pickRule('tries', 'Wrong tries before a wait', { 3: 3, 5: 5, 10: 10 }, C.signIn.tries)}${pickRule('waitMinutes', 'Length of the wait', { 5: '5 minutes', 15: '15 minutes', 60: '1 hour' }, C.signIn.waitMinutes)}
+ <div>${checkRule('remember', 'Give browsers that signed in before their own tries', C.signIn.remember)}${checkRule('limitPerson', 'After 50 wrong passwords for one person, make new browsers wait', C.signIn.limitPerson)}</div>${addressNote(C.address)}</section>`);
+};
+const pickRule = (k, label, list, v) => fld('rule-' + k, label, `<select id="rule-${k}" data-rule="${k}">${opt(v in list ? list : { ...list, [v]: v }, v)}</select>`);
+const checkRule = (k, label, v) => `<label class="chk"><input type="checkbox" id="rule-${k}" data-rule="${k}"${v ? ' checked' : ''}><b>${label}</b></label>`;
+const HIDDEN = {
+  untrusted: "The manager doesn't trust the proxy in front of it. Set <code>TRUSTED_PROXIES</code> to that proxy's network.",
+  proxy: "Traefik doesn't trust the proxy in front of it. Add that proxy to <code>forwardedHeaders.trustedIPs</code> on the entry point.",
+  docker: "This looks like Docker's own address.",
+};
+const addressNote = a => a.problem ? noteBox('warn', `<p><b>Visitors may all look like ${e(a.yours)}, so they share one limit.</b> ${HIDDEN[a.problem]}</p>`) : `<p class="hint">Your address here is <span class="mono any">${e(a.yours)}</span>.</p>`;
+const MISSED = { password: 'Wrong password', code: 'Right password, wrong code', passkey: 'Passkey refused', pairing: 'Wrong phone code', account: 'No account for this email', blocked: 'Made to wait' };
+V['failed-sign-ins'] = () => {
+  if (!isAdmin()) return adminOnly('failed-sign-ins', 'see this');
+  const l = S.failed, C = S.settings, top = `<div class="bar"><h2>Failed sign-ins</h2>${l?.length ? `<button class="end" data-a="clearfailed">${S.sure === 'failed' ? 'Confirm' : 'Clear list'}</button>` : ''}</div>`;
+  if (!l || !C) return inSettings('failed-sign-ins', top + '<p class="soft" role="status">Loading</p>');
+  const who = x => x.several ? '<span class="soft">Several</span>' : x.name ? `<span class="any">${e(x.name)}</span>${x.known ? '' : '<span class="hint blk">No such person</span>'}` : '<span class="soft">Not given</span>';
+  return inSettings('failed-sign-ins', top + (C.address.problem ? `<div class="gap-b">${addressNote(C.address)}</div>` : '') +
+    (l.length ? table('Failed sign-ins', ['When', 'Address', 'Username', 'What happened', { h: 'Times', l: 'Times', num: 1 }], l.map(x => [`<time datetime="${e(x.last)}" title="${e(new Date(x.last).toLocaleString())}">${since(x.last)}</time>`, `<span class="mono any">${e(x.address)}</span>`, who(x), x.why === 'code' ? st(['warn', MISSED.code]) : MISSED[x.why] || e(x.why), num(x.n)])) : `<div class="empty"><h2>${C.signIn.keepDays ? 'No failed sign-ins' : 'The list is off'}</h2></div>`) +
+    `<section class="gap stackv narrow">${pickRule('keepDays', 'Keep the list for', { 0: 'Off', 7: '7 days', 30: '30 days', 90: '90 days' }, C.signIn.keepDays)}${pickRule('alertAfter', 'Send an alert after', { 0: 'Never', 10: '10 in 15 minutes', 20: '20 in 15 minutes', 50: '50 in 15 minutes' }, C.signIn.alertAfter)}<p class="hint">Goes to your <a href="#alerts">webhooks</a> and phones.</p></section>`);
+};
+V.sessions = () => {
+  const l = S.sessions, top = '<div class="bar"><h2>Signed in</h2></div>';
+  if (!l) return inSettings('sessions', top + '<p class="soft" role="status">Loading</p>');
+  const box = (i, label, on) => `<label class="chk"><input type="checkbox" id="${i}"${on ? ' checked' : ''}><b>${label}</b></label>`, phones = many(l.phones, 'phone');
+  const secret = (i, label, auto, hint) => fld(i, label, `<input id="${i}" type="password" autocomplete="${auto}"${hint ? ` aria-describedby="${i}-h"` : ''}>`, hint);
+  return inSettings('sessions', top + table('Signed in', ['Browser', 'Address', 'Signed in', 'Last used', act], l.sessions.map(x => { const app = x.agent ? appOf(x.agent) : 'Unknown browser'; return [
+    `<b class="any">${e(app)}</b>${x.current ? ' <span class="soft">(this one)</span>' : ''}`, x.address ? `<span class="mono any">${e(x.address)}</span>` : '<span class="soft">Not recorded</span>', since(x.created), x.current ? 'just now' : since(x.seen),
+    x.current ? '' : `<button data-a="endsession" data-id="${e(x.id)}" aria-label="Sign out ${e(app)}, ${e(x.address)}">Sign out</button>`]; })) +
+    `<section class="gap stackv narrow"><h2>Sign out everywhere</h2><div>${box('endhere', 'This browser too')}${l.phones ? box('endphones', `Remove my ${phones} too`) : ''}</div><div class="row"><button data-a="endall">Sign out everywhere</button></div></section>` +
+    (l.password ? `<section class="gap narrow"><h2>Change password</h2><form id="passf" class="form" novalidate><div id="passerr"></div>${secret('pold', 'Current password', 'current-password')}${secret('pnew', 'New password', 'new-password', 'At least 12 characters. Signs out your other browsers.')}${l.phones ? box('passphones', `Remove my ${phones} too`) : ''}<div class="save"><button class="go">Change password</button></div></form></section>` : ''));
 };
 const since = t => {
   const m = Math.round((Date.now() - new Date(t)) / 6e4), f = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });

@@ -22,7 +22,7 @@ func TestLogsAreForAdminsOnly(t *testing.T) {
 	h := s.Handler()
 	ask := func(id, path string) (int, string) {
 		w := httptest.NewRecorder()
-		if err := s.start(w, id); err != nil {
+		if err := s.start(w, visitor(), id); err != nil {
 			t.Fatal(err)
 		}
 		r := httptest.NewRequest("GET", path, nil)

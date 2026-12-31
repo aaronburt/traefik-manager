@@ -87,7 +87,7 @@ func TestViewersGetNoSecrets(t *testing.T) {
 
 	ask := func(id, method, path, body string) string {
 		w := httptest.NewRecorder()
-		if err := s.start(w, id); err != nil {
+		if err := s.start(w, visitor(), id); err != nil {
 			t.Fatal(err)
 		}
 		r, _ := http.NewRequest(method, h.URL+path, strings.NewReader(body))

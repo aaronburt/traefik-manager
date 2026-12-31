@@ -28,7 +28,10 @@ func (s *Server) Watch(ctx context.Context) {
 	}
 	t := time.NewTicker(watchEvery)
 	defer t.Stop()
+	save := func() { s.SignIns.Save(s.Now(), s.Store.Get().Rules().KeepDays) }
+	defer save()
 	for {
+		save()
 		s.check(ctx)
 		select {
 		case <-ctx.Done():
@@ -56,6 +59,7 @@ func (s *Server) check(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		s.signInProblems(&look)
 		s.Alerts.Observe(look)
 	}
 	s.Alerts.Deliver(ctx)
