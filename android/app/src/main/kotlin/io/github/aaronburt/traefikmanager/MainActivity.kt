@@ -25,10 +25,23 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.credentials.CreatePublicKeyCredentialRequest
+import androidx.credentials.CreatePublicKeyCredentialResponse
+import androidx.credentials.CredentialManager
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetPublicKeyCredentialOption
+import androidx.credentials.PublicKeyCredential
+import androidx.credentials.exceptions.CreateCredentialCancellationException
+import androidx.credentials.exceptions.CreateCredentialException
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.lifecycleScope
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.unifiedpush.android.connector.UnifiedPush
 import java.time.Instant
 
@@ -42,8 +55,10 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) handle(intent)
+        contrasted(model.contrast)
+        model.guard = { title, work -> if (model.lockOn && canLock()) authenticate(title, work) else work() }
         setContent {
-            AppTheme {
+            AppTheme(model.zoom) {
                 Surface(Modifier.fillMaxSize()) {
                     Box(Modifier.safeDrawingPadding()) { Root() }
                 }
@@ -108,6 +123,10 @@ class MainActivity : FragmentActivity() {
                 m.pairing = null
                 m.error = ""
             }
+            !m.signedIn && m.setup != null -> {
+                BackHandler { m.setup = null; m.error = "" }
+                SetupAccountScreen(m) { m.setup = null; m.error = "" }
+            }
             !m.signedIn -> Connect()
             m.locked -> LockScreen(m.server, ::unlock, m::signOut)
             else -> Signed()
@@ -133,8 +152,38 @@ class MainActivity : FragmentActivity() {
                         .setOrientationLocked(false).setPrompt("Point at the code on the web panel"),
                 )
             },
-            m::startAgain,
+            m::startAgain, ::usePasskey, m.setupLink, { m.setupLink = it }, m::startSetup,
         )
+    }
+
+    private fun credential(failed: String, work: suspend (CredentialManager) -> Unit) {
+        lifecycleScope.launch {
+            try {
+                work(CredentialManager.create(this@MainActivity))
+            } catch (e: CreateCredentialCancellationException) {
+            } catch (e: GetCredentialCancellationException) {
+            } catch (e: NoCredentialException) {
+                model.error = "No passkey for this server on this phone."
+            } catch (e: CreateCredentialException) {
+                model.error = "$failed ${e.errorMessage ?: ""}".trim()
+            } catch (e: GetCredentialException) {
+                model.error = "$failed ${e.errorMessage ?: ""}".trim()
+            }
+        }
+    }
+
+    private fun usePasskey() = model.passkeyOptions { half, options ->
+        credential("The passkey did not work.") { manager ->
+            val got = manager.getCredential(this, GetCredentialRequest(listOf(GetPublicKeyCredentialOption(options)))).credential
+            if (got is PublicKeyCredential) model.passkeySignIn(half, got.authenticationResponseJson)
+        }
+    }
+
+    private fun createPasskey(options: String, done: (String) -> Unit) {
+        credential("The passkey was not created.") { manager ->
+            val made = manager.createCredential(this, CreatePublicKeyCredentialRequest(options))
+            if (made is CreatePublicKeyCredentialResponse) done(made.registrationResponseJson)
+        }
     }
 
     @Composable
@@ -189,7 +238,7 @@ class MainActivity : FragmentActivity() {
     private fun Bar(panel: Panel) {
         val m = model
         NavigationBar {
-            listOf("Overview" to Icons.home, "Routes" to Icons.routes, "Alerts" to Icons.bell, "Settings" to Icons.gear).forEachIndexed { i, (label, icon) ->
+            listOf("Overview" to Icons.home, "Routes" to Icons.routes, "Alerts" to Icons.bell, "More" to Icons.more).forEachIndexed { i, (label, icon) ->
                 NavigationBarItem(
                     m.tab == i, { m.tab = i; m.error = "" },
                     {
@@ -207,15 +256,15 @@ class MainActivity : FragmentActivity() {
         val m = model
         val route = { r: Item -> m.open(Screen.Route(r.proto, r.name)) }
         when (m.tab) {
-            0 -> OverviewScreen(panel, m.period, { m.period = it }, route)
-            1 -> RoutesScreen(panel, m.query, { m.query = it }, m.period, route) { m.open(Screen.Edit(null, RouteForm.new())) }
+            0 -> OverviewScreen(panel, m.period, { m.period = it }, route) { m.open(Screen.Setup(false)) }
+            1 -> RoutesScreen(panel, m.query, { m.query = it }, m.period, route, { m.open(Screen.Edit(null, panel.newRoute())) }, { m.period = it })
             2 -> AlertsScreen(panel, m::openNote) { m.open(Screen.Review) }
-            else -> Settings(panel)
+            else -> MoreScreen(m, panel)
         }
     }
 
     @Composable
-    private fun Settings(panel: Panel) {
+    private fun PhoneSettings(panel: Panel) {
         val m = model
         val context = LocalContext.current
         val instant = m.notifyOn && m.store.pushing
@@ -234,8 +283,11 @@ class MainActivity : FragmentActivity() {
             Notices.schedule(this)
         }
         val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) turnOn() }
+        val online = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            if (it) m.watching(true) else m.error = "Allow notifications first, so the app can tell you."
+        }
         SettingsScreen(
-            m.server, panel.name, panel.isAdmin,
+            m, panel.name,
             m.lockOn, { on -> authenticate(if (on) "Turn the lock on" else "Turn the lock off") { m.lockOn = on; m.store.lock = on } }, canLock(),
             m.notifyOn,
             { on ->
@@ -255,9 +307,12 @@ class MainActivity : FragmentActivity() {
                     turnOn()
                 }
             },
-            delivery,
+            delivery, m.watchOn,
+            { on ->
+                if (on && Build.VERSION.SDK_INT >= 33) online.launch(Manifest.permission.POST_NOTIFICATIONS)
+                else m.watching(on)
+            },
             { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(m.server))) },
-            m::signOut,
         )
     }
 
@@ -267,13 +322,12 @@ class MainActivity : FragmentActivity() {
         when (screen) {
             is Screen.Route -> {
                 val route = panel.find("routers", screen.proto, screen.name) ?: return Gone(screen.name)
-                if (panel.isAdmin && route.proto == "http") LaunchedEffect(route.name, m.visitPeriod) { m.loadVisits(route.name) }
+                if (panel.isAdmin && route.proto == "http") LaunchedEffect(route.name, m.visitPeriod, screen.domain) { m.loadVisits(route.name, screen.domain) }
                 RouteScreen(
-                    panel, route, m.visits, m.visitsError, m.visitPeriod, { m.visitPeriod = it }, m::back,
+                    m, panel, route, screen,
                     { m.open(Screen.Edit(route, RouteForm.of(route))) },
                     { m.open(Screen.Yaml(route.kind, route.name, route.yaml, route.readOnly)) },
-                    { m.open(Screen.Service(it.proto, it.name, it.servers)) },
-                    { m.open(Screen.Yaml(it.kind, it.name, it.yaml, it.readOnly.ifEmpty { if (it.json.optBoolean("long")) "This list is too long to edit on the phone." else "" })) },
+                    m::openService, m::openMiddleware,
                 )
             }
             is Screen.Edit -> EditScreen(
@@ -281,12 +335,27 @@ class MainActivity : FragmentActivity() {
                 m.busy, m.error, screen.sure, m::back, { m.saveRoute(screen) }, { m.deleteRoute(screen) },
             )
             is Screen.Yaml -> YamlScreen(screen.name, screen.text, { screen.text = it }, screen.readOnly, m.busy, m.error, m::back) { m.saveYaml(screen) }
-            is Screen.Service -> {
-                val service = panel.find("services", screen.proto, screen.name) ?: return Gone(screen.name)
-                ServiceScreen(
-                    service, screen.servers, { screen.servers = it }, panel.isAdmin, m.busy, m.error, m::back,
-                    { m.open(Screen.Yaml(service.kind, service.name, service.yaml, service.readOnly)) },
-                ) { m.saveService(service, screen.servers) }
+            is Screen.ServiceEdit -> ServiceEditScreen(m, panel, screen)
+            is Screen.MiddlewareEdit -> MiddlewareEditScreen(m, panel, screen)
+            is Screen.Upload -> UploadScreen(m, screen)
+            is Screen.Tls -> TlsScreen(m, screen)
+            is Screen.Plugin -> PluginScreen(m, screen.id)
+            is Screen.Setup -> SetupScreen(m, screen.visits)
+            is Screen.Section -> when (screen.id) {
+                "services" -> ServicesScreen(m, panel)
+                "middlewares" -> MiddlewaresScreen(m, panel)
+                "certificates" -> CertificatesScreen(m, panel)
+                "logs" -> LogsScreen(m)
+                "sessions" -> SessionsScreen(m)
+                "phones" -> PhonesScreen(m)
+                "passkeys" -> PasskeysScreen(m, ::createPasskey)
+                "people" -> PeopleScreen(m)
+                "failed" -> FailedScreen(m)
+                "alerts" -> WebhooksScreen(m)
+                "plugins" -> PluginsScreen(m)
+                "updates" -> UpdatesScreen(m, panel)
+                "restart" -> RestartScreen(m, panel)
+                else -> PhoneSettings(panel)
             }
             Screen.Review -> {
                 val lock = m.lockOn && canLock()

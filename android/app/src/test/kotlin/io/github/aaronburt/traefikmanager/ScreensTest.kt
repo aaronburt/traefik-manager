@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.json.JSONObject
 import org.junit.Rule
@@ -39,7 +40,7 @@ class ScreensTest {
     @Test fun lock() = shot("2-lock") { LockScreen("https://traefik.example.com", {}, {}) }
     @Test fun overview() = shot("3-overview") { OverviewScreen(panel, 0, {}, {}) }
     @Test fun routes() = shot("4-routes") { RoutesScreen(panel, "", {}, 0, {}, {}) }
-    @Test fun route() = shot("5-route") { RouteScreen(panel, shop, resource("visits.json"), "", 0, {}, {}, {}, {}, {}, {}) }
+    @Test fun route() = shot("5-route") { RouteScreen(model().also { it.visits = resource("visits.json") }, panel, shop, Screen.Route("http", "shop"), {}, {}, {}, {}) }
     @Test fun edit() = shot("6-edit") { EditScreen(panel, RouteForm.of(api), {}, "", {}, false, "", false, {}, {}, {}) }
 
     @Test fun review() {
@@ -53,9 +54,18 @@ class ScreensTest {
     }
 
     @Test fun alerts() = shot("8-alerts") { AlertsScreen(panel, {}, {}) }
-    @Test fun settings() = shot("9-settings") { SettingsScreen("https://traefik.example.com", "Sam", true, true, {}, true, true, {}, "Instant.", {}, {}) }
+    private fun model() = Model(ApplicationProvider.getApplicationContext()).also { it.server = "https://traefik.example.com" }
+
+    @Test fun settings() = shot("9-settings") { SettingsScreen(model(), "Sam", true, {}, true, true, {}, "Instant.", true, {}, {}) }
+    @Test fun more() = shot("10-more") { MoreScreen(model(), panel) }
+    @Test fun services() = shot("11-services") { ServicesScreen(model(), panel) }
+    @Test fun middlewares() = shot("12-middlewares") { MiddlewaresScreen(model(), panel) }
+    @Test fun certificates() = shot("13-certificates") { CertificatesScreen(model(), panel) }
+
     @Test fun service() {
         val s = panel.find("services", "http", "api")!!
-        shot("10-service") { ServiceScreen(s, s.servers, {}, true, false, "", {}, {}, {}) }
+        shot("14-service") { ServiceEditScreen(model(), panel, Screen.ServiceEdit(ServiceForm.of(s), s)) }
     }
+
+    @Test fun middleware() = shot("15-middleware") { MiddlewareEditScreen(model(), panel, Screen.MiddlewareEdit(MiddlewareForm("", "http", true, "basicAuth"), null)) }
 }

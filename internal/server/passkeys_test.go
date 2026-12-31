@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -30,6 +31,7 @@ type vault struct {
 	origin string
 	flags  byte
 	count  uint32
+	host   string
 }
 
 func newVault(origin string) *vault {
@@ -40,8 +42,12 @@ func newVault(origin string) *vault {
 }
 
 func (v *vault) signed(extra []byte) []byte {
-	host, _ := url.Parse(v.origin)
-	h := sha256.Sum256([]byte(host.Hostname()))
+	name := v.host
+	if name == "" {
+		u, _ := url.Parse(v.origin)
+		name = u.Hostname()
+	}
+	h := sha256.Sum256([]byte(name))
 	flags := v.flags
 	if extra != nil {
 		flags |= 0x40
@@ -252,5 +258,24 @@ func TestPasskeysNeedAName(t *testing.T) {
 		if ok && address == "https://PANEL.example.com:443" && a.Config.RPOrigins[0] != "https://panel.example.com" {
 			t.Error(a.Config.RPOrigins)
 		}
+	}
+}
+
+func TestPasskeyFromTheApp(t *testing.T) {
+	s, h, _, v := passkeySetup(t)
+	s.AppCert = bytes.Repeat([]byte{7}, 32)
+	v.host, v.origin = "localhost", "android:apk-key-hash:"+base64.RawURLEncoding.EncodeToString(s.AppCert)
+	var start struct {
+		Token   string
+		Options map[string]any
+	}
+	call(t, http.DefaultClient, "POST", h.URL+"/api/sign-in/passkey/start", "", nil, &start)
+	out := map[string]string{}
+	in := map[string]any{"token": start.Token, "credential": v.get(t, start.Options), "device": "Pixel"}
+	if got := call(t, http.DefaultClient, "POST", h.URL+"/api/sign-in/passkey", "", in, &out); got != 200 || out["token"] == "" {
+		t.Fatal(got, out)
+	}
+	if got := call(t, http.DefaultClient, "GET", h.URL+"/api/me", out["token"], nil, nil); got != 200 {
+		t.Fatal(got)
 	}
 }

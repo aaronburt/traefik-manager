@@ -55,6 +55,26 @@ class Store(context: Context) {
         get() = prefs.getBoolean("notify", false)
         set(v) = prefs.edit().putBoolean("notify", v).apply()
 
+    var watch: Boolean
+        get() = prefs.getBoolean("watch", false)
+        set(v) = prefs.edit().putBoolean("watch", v).apply()
+
+    var watchMinutes: Int
+        get() = prefs.getInt("watchMinutes", 60)
+        set(v) = prefs.edit().putInt("watchMinutes", v).apply()
+
+    var missed: Boolean
+        get() = prefs.getBoolean("missed", false)
+        set(v) = prefs.edit().putBoolean("missed", v).apply()
+
+    var zoom: Int
+        get() = prefs.getInt("zoom", 100)
+        set(v) = prefs.edit().putInt("zoom", v).apply()
+
+    var contrast: Boolean
+        get() = prefs.getBoolean("contrast", false)
+        set(v) = prefs.edit().putBoolean("contrast", v).apply()
+
     var pushing: Boolean
         get() = prefs.getBoolean("pushing", false)
         set(v) = prefs.edit().putBoolean("pushing", v).apply()

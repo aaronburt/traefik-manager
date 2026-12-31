@@ -117,6 +117,26 @@ class Panel(val json: JSONObject) {
         get() = json.optJSONObject("overview")?.optJSONArray("resolvers")?.objects()?.map { it.getString("name") }.orEmpty()
     val entryPoints: List<String>
         get() = json.optJSONObject("overview")?.optJSONArray("entryPoints")?.objects()?.map { it.getString("name") }.orEmpty()
+    val ports: List<JSONObject>
+        get() = json.optJSONObject("overview")?.optJSONArray("entryPoints")?.objects().orEmpty()
+
+    fun portsFor(proto: String): List<JSONObject> =
+        ports.filter { (it.optString("protocol") == "udp") == (proto == "udp") && it.optString("name") != "traefik" }
+
+    fun newRoute(): RouteForm {
+        val all = portsFor("http")
+        val port = all.firstOrNull { it.optInt("port") == 443 } ?: all.firstOrNull { it.optBoolean("tls") }
+            ?: all.firstOrNull { it.optString("redirectsTo").isEmpty() } ?: all.firstOrNull()
+        val found = json.optJSONObject("overview")?.optJSONArray("resolvers")?.objects().orEmpty()
+        val resolver = found.firstOrNull { it.optString("challenge") == "dns" } ?: found.firstOrNull()
+        val https = when {
+            port?.optBoolean("tls") == true -> "off"
+            resolver != null -> "r:" + resolver.getString("name")
+            port?.optInt("port") == 443 -> "file"
+            else -> "off"
+        }
+        return RouteForm.new().copy(https = https, ports = listOfNotNull(port?.getString("name")))
+    }
 
     private val counts = json.optJSONObject("counts")
     val counting: Boolean get() = counts?.optString("state") == "on"
@@ -163,13 +183,20 @@ data class RouteForm(
     val middlewares: List<String>,
     val https: String,
     private val original: JSONObject,
+    val ports: List<String> = emptyList(),
+    val options: String = "default",
+    val priority: String = "",
+    val extra: String = "",
 ) {
     fun body(): JSONObject {
         val d = original.copy()
         val written = (original.getIgnoringCase("middlewares") as? JSONArray)?.strings().orEmpty() +
             listOfNotNull(original.getIgnoringCase("service")?.toString())
+        val rules = (original.getIgnoringCase("tls") as? JSONObject)?.getIgnoringCase("options")?.toString()
         fun asWritten(n: String) = written.firstOrNull { bare(it) == n } ?: n
-        listOf("rule", "service", "middlewares").forEach { d.removeIgnoringCase(it) }
+        listOf("rule", "service", "middlewares", "entryPoints", "priority").forEach { d.removeIgnoringCase(it) }
+        if (ports.isNotEmpty()) d.put("entryPoints", JSONArray(ports))
+        priority.trim().toLongOrNull()?.let { d.put("priority", it) }
         if (service.isNotEmpty()) d.put("service", asWritten(service))
         if (middlewares.isNotEmpty()) d.put("middlewares", JSONArray(middlewares.map(::asWritten)))
         if (proto != "udp") {
@@ -178,10 +205,13 @@ data class RouteForm(
             if (https != "off") {
                 tls.removeIgnoringCase("certResolver")
                 if (https.startsWith("r:")) tls.put("certResolver", https.removePrefix("r:"))
+                tls.removeIgnoringCase("options")
+                if (options != "default") tls.put("options", rules?.takeIf { bare(it) == options } ?: options)
                 d.put("tls", tls)
             }
         }
         val body = JSONObject().put("definition", d)
+        if (extra.isNotBlank()) body.put("extra", extra)
         if (proto != "udp") {
             if (rule != null) d.put("rule", rule)
             else body.put("addresses", JSONArray(addresses.map { it.copy(host = it.host.trim(), path = it.path.trim()).json() }))
@@ -206,25 +236,22 @@ data class RouteForm(
                     resolver.isNotEmpty() -> "r:$resolver"
                     else -> "file"
                 },
-                d,
+                d, item.entryPoints,
+                bare(tls?.getIgnoringCase("options")?.toString().orEmpty()).ifEmpty { "default" },
+                d.getIgnoringCase("priority")?.toString().orEmpty().takeIf { it != "0" }.orEmpty(),
             )
         }
     }
 }
 
-fun serviceBody(item: Item, servers: List<String>): JSONObject {
-    val d = item.definition.copy()
-    val lb = d.getIgnoringCase("loadBalancer") as JSONObject
-    val key = if (item.proto == "http") "url" else "address"
-    val old = (lb.getIgnoringCase("servers") as? JSONArray)?.objects().orEmpty()
-    val next = servers.map { it.trim() }.filter { it.isNotEmpty() }.mapIndexed { i, s ->
-        val o = old.getOrNull(i)?.copy() ?: JSONObject()
-        o.removeIgnoringCase(key)
-        o.put(key, s)
+fun ruleFor(addresses: List<Address>, proto: String): String {
+    val parts = addresses.filter { it.host.isNotBlank() }.map { a ->
+        val host = a.host.trim()
+        if (proto == "tcp") return@map "HostSNI(`$host`)"
+        val by = mapOf("prefix" to "PathPrefix", "exact" to "Path", "regex" to "PathRegexp")[a.match]
+        "Host(`$host`)" + if (by == null) "" else " && $by(`${a.path.trim()}`)"
     }
-    lb.removeIgnoringCase("servers")
-    lb.put("servers", JSONArray(next))
-    return JSONObject().put("definition", d)
+    return parts.joinToString(" || ") { if (parts.size > 1 && " && " in it) "($it)" else it }
 }
 
 data class Line(val mark: Char, val text: String)

@@ -10,6 +10,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -19,6 +22,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -36,10 +41,13 @@ val Bg = Color(0xFF121417)
 val Nav = Color(0xFF0E1012)
 val Panel1 = Color(0xFF1A1D21)
 val Raise = Color(0xFF262A30)
-val Rule = Color(0xFF32373E)
-val Edge = Color(0xFF747C86)
+var Rule by mutableStateOf(Color(0xFF32373E))
+    private set
+var Edge by mutableStateOf(Color(0xFF747C86))
+    private set
 val Ink = Color(0xFFE6E8EB)
-val Soft = Color(0xFFA9B0B8)
+var Soft by mutableStateOf(Color(0xFFA9B0B8))
+    private set
 val Key = Color(0xFF7CB3FF)
 val KeyInk = Color(0xFF08172B)
 val Add = Color(0xFF8FD19E)
@@ -47,6 +55,12 @@ val Warn = Color(0xFFE3B95C)
 val Bad = Color(0xFFFF938A)
 val BadBg = Color(0xFF3A2325)
 val WarnBg = Color(0xFF332C1D)
+
+fun contrasted(on: Boolean) {
+    Rule = Color(if (on) 0xFF6B737E else 0xFF32373E)
+    Edge = Color(if (on) 0xFFB4BCC6 else 0xFF747C86)
+    Soft = Color(if (on) 0xFFD5DAE0 else 0xFFA9B0B8)
+}
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 private fun family(res: Int) = FontFamily(
@@ -57,7 +71,7 @@ val Sans = family(R.font.overpass)
 val Mono = family(R.font.overpass_mono)
 
 @Composable
-fun AppTheme(content: @Composable () -> Unit) {
+fun AppTheme(zoom: Int = 100, content: @Composable () -> Unit) {
     val colors = darkColorScheme(
         primary = Key, onPrimary = KeyInk, background = Bg, onBackground = Ink, surface = Bg, onSurface = Ink,
         surfaceVariant = Raise, onSurfaceVariant = Soft, outline = Edge, outlineVariant = Rule, error = Bad,
@@ -72,7 +86,12 @@ fun AppTheme(content: @Composable () -> Unit) {
         labelMedium = t.labelMedium.sans(), labelSmall = t.labelSmall.sans(), headlineMedium = t.headlineMedium.sans(),
     )
     MaterialTheme(colors, typography = type) {
-        CompositionLocalProvider(LocalContentColor provides Ink, content = content)
+        val density = LocalDensity.current
+        CompositionLocalProvider(
+            LocalContentColor provides Ink,
+            LocalDensity provides Density(density.density * zoom / 100f, density.fontScale),
+            content = content,
+        )
     }
 }
 
@@ -86,6 +105,7 @@ object Icons {
     val back = icon("M19 12H5M11 6l-6 6 6 6")
     val home = icon("M4 11l8-7 8 7v9h-5v-6H9v6H4z")
     val routes = icon("M3.5 6a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0M15.5 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0M8.5 6H15a3 3 0 0 1 0 6H9a3 3 0 0 0 0 6h6.5")
+    val more = icon("M4 6h16M4 12h16M4 18h16")
     val bell = icon("M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 22h4")
     val gear = icon("M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2")
     val warn = icon("M12 4l9 16H3zM12 10v4M12 17v.5")

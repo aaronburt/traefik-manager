@@ -14,9 +14,14 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -32,7 +37,9 @@ fun ConnectScreen(
     server: String, onServer: (String) -> Unit, email: String, onEmail: (String) -> Unit,
     password: String, onPassword: (String) -> Unit, code: String, onCode: (String) -> Unit,
     askCode: Boolean, busy: Boolean, error: String, onContinue: () -> Unit, onScan: () -> Unit, onBack: () -> Unit,
+    onPasskey: () -> Unit = {}, setupLink: String = "", onSetupLink: (String) -> Unit = {}, onSetup: () -> Unit = {},
 ) {
+    var hasLink by rememberSaveable { mutableStateOf(false) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
@@ -51,7 +58,14 @@ fun ConnectScreen(
             Field("Email", email, onEmail, keyboard = KeyboardType.Email)
             Field("Password", password, onPassword, password = true)
             Primary("Continue", Modifier.fillMaxWidth(), !busy && server.isNotBlank() && email.isNotBlank() && password.isNotEmpty(), onContinue)
+            Secondary("Sign in with a passkey", Modifier.fillMaxWidth(), !busy && server.isNotBlank(), onClick = onPasskey)
             Secondary("Scan a QR code from the web panel", Modifier.fillMaxWidth(), !busy, onClick = onScan)
+            if (hasLink) {
+                Field("Setup link", setupLink, onSetupLink, mono = true, keyboard = KeyboardType.Uri)
+                Primary("Open the link", Modifier.fillMaxWidth(), !busy && setupLink.contains("#setup-"), onSetup)
+            } else {
+                TextButton({ hasLink = true }) { Text("I have a setup link") }
+            }
         }
     }
 }
@@ -95,12 +109,18 @@ fun RouteRow(route: Item, sub: String, value: String, onClick: () -> Unit) {
 }
 
 @Composable
-fun OverviewScreen(panel: Panel, period: Int, onPeriod: (Int) -> Unit, onRoute: (Item) -> Unit) {
+fun OverviewScreen(panel: Panel, period: Int, onPeriod: (Int) -> Unit, onRoute: (Item) -> Unit, onCounts: () -> Unit = {}) {
     LazyColumn(Modifier.fillMaxSize()) {
         item { Header("Overview") }
         items(panel.attention) { r -> RouteRow(r, r.statusText, "") { onRoute(r) } }
         if (!panel.counting) {
-            item { Text("Request counts are off. Turn them on from the Routes page of the web panel.", Modifier.padding(16.dp), color = Soft) }
+            item {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Request counts are off.", color = Soft)
+                    if (panel.isAdmin) Secondary("Turn on", onClick = onCounts)
+                }
+            }
+            item { EntryPoints(panel) }
             return@LazyColumn
         }
         val series = panel.series(period)
@@ -126,6 +146,26 @@ fun OverviewScreen(panel: Panel, period: Int, onPeriod: (Int) -> Unit, onRoute: 
                 Meter(n.toFloat() / most)
             }
         }
+        item { EntryPoints(panel) }
+    }
+}
+
+fun portText(p: JSONObject): String {
+    val notes = listOfNotNull(
+        "UDP".takeIf { p.optString("protocol") == "udp" },
+        "HTTPS".takeIf { p.optBoolean("tls") },
+        p.optString("redirectsTo").takeIf { it.isNotEmpty() }?.let { "redirects to $it" },
+    )
+    return (listOf("port ${p.optInt("port")}") + notes).joinToString(", ")
+}
+
+@Composable
+private fun EntryPoints(panel: Panel) {
+    val ports = panel.ports.filter { it.optString("name") != "traefik" }
+    if (ports.isEmpty()) return
+    Column(Modifier.padding(16.dp)) {
+        Heading("Entry points")
+        ports.forEach { Entry(it.optString("name"), portText(it)) }
     }
 }
 
@@ -151,14 +191,37 @@ fun Chart(series: List<Int>, period: String) {
 }
 
 @Composable
-fun RoutesScreen(panel: Panel, query: String, onQuery: (String) -> Unit, period: Int, onRoute: (Item) -> Unit, onAdd: () -> Unit) {
-    val shown = panel.routes.filter { "${it.name} ${it.shown} ${it.service}".contains(query.trim(), ignoreCase = true) }
+fun RoutesScreen(panel: Panel, query: String, onQuery: (String) -> Unit, period: Int, onRoute: (Item) -> Unit, onAdd: () -> Unit, onPeriod: (Int) -> Unit = {}) {
+    var filter by rememberSaveable { mutableStateOf("all") }
+    var sort by rememberSaveable { mutableStateOf("status") }
+    val found = panel.routes.filter { "${it.name} ${it.shown} ${it.service}".contains(query.trim(), ignoreCase = true) }
+        .filter {
+            when (filter) {
+                "attention" -> it.level == "bad" || it.level == "warn"
+                "pending" -> it.change.isNotEmpty()
+                else -> true
+            }
+        }
+    val shown = when (sort) {
+        "name" -> found.sortedBy { it.name.lowercase() }
+        "requests" -> found.sortedByDescending { panel.hits(it, period) ?: -1 }
+        else -> found
+    }
     Column(Modifier.fillMaxSize()) {
         Header("Routes") { if (panel.isAdmin) Secondary("Add", onClick = onAdd) }
         Field("", query, onQuery, Modifier.padding(horizontal = 16.dp), hint = "Search routes")
         Spacer(Modifier.height(12.dp))
         LazyColumn(Modifier.weight(1f)) {
-            item { HorizontalDivider(color = Rule) }
+            item {
+                Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.weight(1f)) { Choice("Show", listOf("all" to "All routes", "attention" to "Need attention", "pending" to "Pending"), filter) { filter = it } }
+                        Box(Modifier.weight(1f)) { Choice("Sort by", listOfNotNull("status" to "Status", "name" to "Name", ("requests" to "Requests").takeIf { panel.counting }), sort) { sort = it } }
+                    }
+                    if (panel.counting) Segments(PERIODS, period, onPeriod)
+                }
+                HorizontalDivider(color = Rule)
+            }
             items(shown, key = { it.proto + "/" + it.name }) { r ->
                 RouteRow(r, r.shown, panel.hits(r, period)?.let(::short).orEmpty()) { onRoute(r) }
             }
@@ -167,42 +230,94 @@ fun RoutesScreen(panel: Panel, query: String, onQuery: (String) -> Unit, period:
     }
 }
 
+private fun securedBy(panel: Panel, route: Item): String {
+    val tls = route.definition.getIgnoringCase("tls") as? JSONObject
+    if (tls == null) {
+        val web = panel.portsFor("http")
+        val named = if (route.entryPoints.isNotEmpty()) web.filter { it.optString("name") in route.entryPoints }
+        else web.filter { it.optBoolean("asDefault") }.ifEmpty { web }
+        val from = named.firstOrNull { it.optBoolean("tls") } ?: return "No HTTPS"
+        return "From entry point ${from.optString("name")}"
+    }
+    val resolver = tls.getIgnoringCase("certResolver")?.toString().orEmpty()
+    val rules = tls.getIgnoringCase("options")?.toString()?.let(::bare).orEmpty()
+    val kind = if (resolver.isNotEmpty()) "Automatic, $resolver" else "Uploaded certificate"
+    return kind + if (rules.isNotEmpty()) " · TLS rules $rules" else ""
+}
+
+@Composable
+private fun Fact(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, color = Soft)
+        Text(value, Modifier.weight(1f), textAlign = TextAlign.End)
+    }
+}
+
 @Composable
 fun RouteScreen(
-    panel: Panel, route: Item, visits: JSONObject?, visitsError: String, period: Int, onPeriod: (Int) -> Unit,
-    onBack: () -> Unit, onEdit: () -> Unit, onYaml: () -> Unit, onService: (Item) -> Unit, onMiddleware: (Item) -> Unit,
+    m: Model, panel: Panel, route: Item, screen: Screen.Route, onEdit: () -> Unit, onYaml: () -> Unit,
+    onService: (Item) -> Unit, onMiddleware: (Item) -> Unit,
 ) {
-    var open by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize()) {
-        Header(route.name, onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val service = panel.find("services", route.proto, route.service)
-            val down = service?.serverStatus?.filterValues { it != "UP" }?.keys.orEmpty()
-            val sick = if (route.level == "bad" || route.level == "warn") route.level else service?.level?.takeIf { it == "bad" || it == "warn" }
-            if (sick != null) {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(levelBg(sick)).padding(14.dp)) {
-                    Text(if (sick == route.level) route.statusText else service?.statusText.orEmpty(), color = levelColor(sick), fontWeight = FontWeight.Bold)
-                    route.details.forEach { Text(it, fontSize = 14.sp) }
-                    down.forEach { Text(it, fontFamily = Mono, fontSize = 14.sp) }
-                }
+    Page(route.name, m) {
+        val service = panel.find("services", route.proto, route.service)
+        val down = service?.serverStatus?.filterValues { it != "UP" }?.keys.orEmpty()
+        val sick = if (route.level == "bad" || route.level == "warn") route.level else service?.level?.takeIf { it == "bad" || it == "warn" }
+        if (sick != null) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(levelBg(sick)).padding(14.dp)) {
+                Text(if (sick == route.level) route.statusText else service?.statusText.orEmpty(), color = levelColor(sick), fontWeight = FontWeight.Bold)
+                route.details.forEach { Text(it, fontSize = 14.sp) }
+                down.forEach { Text(it, fontFamily = Mono, fontSize = 14.sp) }
             }
-            Text(route.shown, fontFamily = Mono)
-            if (route.service.isNotEmpty()) Linked("Service", route.service, service?.let { { onService(it) } })
-            route.middlewares.forEach { name ->
-                val m = panel.find("middlewares", route.proto, name)
-                Linked("Middleware", name, m?.takeIf { panel.isAdmin }?.let { { onMiddleware(it) } })
+        }
+        if (route.addresses.isEmpty()) Text(route.shown, fontFamily = Mono)
+        else route.addresses.forEach { Text(it.shown(route.proto), fontFamily = Mono) }
+        Fact("Arrives on", if (route.entryPoints.isEmpty()) "Any entry point" else route.entryPoints.joinToString { name ->
+            panel.ports.firstOrNull { it.optString("name") == name }?.let { "$name, port ${it.optInt("port")}" } ?: name
+        })
+        if (route.proto != "udp") Fact("Secured by", securedBy(panel, route))
+        route.definition.getIgnoringCase("priority")?.toString()?.takeIf { it != "0" }?.let { Fact("Priority", it) }
+        if (route.service.isNotEmpty()) Linked("Service", route.service, service?.let { { onService(it) } })
+        route.middlewares.forEach { name ->
+            val found = panel.find("middlewares", route.proto, name)
+            Linked("Middleware", name, found?.let { { onMiddleware(it) } })
+        }
+        if (panel.counting && route.proto == "http") {
+            Heading("Requests")
+            Row { PERIODS.forEachIndexed { i, p -> Stat(p, panel.hits(route, i)?.let(::short) ?: "–", Modifier.weight(1f), 16) } }
+        }
+        if (route.proto == "http") TestAddress(m, route)
+        if (panel.isAdmin) {
+            if (route.readOnly.isNotEmpty()) Text(route.readOnly, color = Soft)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Secondary("Edit route", Modifier.weight(1f), route.readOnly.isEmpty(), onClick = onEdit)
+                Secondary("YAML", Modifier.weight(1f), onClick = onYaml)
             }
-            if (panel.isAdmin) {
-                if (route.readOnly.isNotEmpty()) Text(route.readOnly, color = Soft)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Secondary("Edit route", Modifier.weight(1f), route.readOnly.isEmpty(), onClick = onEdit)
-                    Secondary("YAML", Modifier.weight(1f), onClick = onYaml)
-                }
-                if (route.proto == "http") Visitors(visits, visitsError, period, onPeriod, open) { open = if (open == it) "" else it }
-            }
-            Spacer(Modifier.height(16.dp))
+            if (route.proto == "http") Visitors(m, route, screen)
         }
     }
+}
+
+@Composable
+private fun TestAddress(m: Model, route: Item) {
+    var url by rememberSaveable(route.name) {
+        val a = route.addresses.firstOrNull()
+        mutableStateOf(if (a == null) "" else "https://" + a.host.replace("*", "any") + if (a.match == "prefix" || a.match == "exact") a.path else "/")
+    }
+    var answer by remember(route.name) { mutableStateOf("" to false) }
+    Heading("Test an address")
+    Field("Web address", url, { url = it; answer = "" to false }, mono = true, keyboard = KeyboardType.Uri)
+    Secondary("Test", Modifier.fillMaxWidth(), !m.busy && url.isNotBlank()) {
+        m.act("POST", "/api/test-address", JSONObject().put("url", url.trim())) { result ->
+            val names = (result as? JSONObject)?.optJSONArray("matches")?.objects().orEmpty().map { bare(it.optString("name")) }
+            answer = when {
+                names.isEmpty() -> "No route matches. Visitors would see a 404 page." to false
+                names.first() == route.name -> "This route answers." to true
+                route.name in names -> "${names.first()} answers instead. Both match, and it has the higher priority." to false
+                else -> "${names.first()} answers instead. This route does not match that address." to false
+            }
+        }
+    }
+    if (answer.first.isNotEmpty()) Text(answer.first, color = if (answer.second) Add else Warn)
 }
 
 @Composable
@@ -216,49 +331,81 @@ private fun Linked(label: String, value: String, onClick: (() -> Unit)?) {
     }
 }
 
+fun byApp(rows: List<JSONObject>): List<Triple<String, Int, Int>> =
+    rows.groupBy { appName(it.optString("agent")) }
+        .map { (app, all) -> Triple(app, all.sumOf { it.optInt("n") }, all.sumOf { it.optInt("errors") }) }
+        .sortedByDescending { it.second }
+
+private fun errorText(n: Int) = if (n == 1) "1 error" else String.format("%,d errors", n)
+
 @Composable
-private fun Visitors(visits: JSONObject?, error: String, period: Int, onPeriod: (Int) -> Unit, open: String, onOpen: (String) -> Unit) {
+private fun Visitors(m: Model, route: Item, screen: Screen.Route) {
+    var open by remember { mutableStateOf("") }
+    var group by rememberSaveable { mutableStateOf(0) }
     Heading("Who's requesting")
-    Segments(listOf("1 hour", "24 hours", "7 days"), period, onPeriod)
+    Segments(listOf("1 hour", "24 hours", "7 days"), m.visitPeriod) { m.visitPeriod = it }
+    val hosts = route.addresses.map { it.host }.distinct()
+    if (hosts.size > 1) Choice("Domain", listOf("" to "All domains") + hosts.map { it to it }, screen.domain) { screen.domain = it }
+    val visits = m.visits
     when {
-        error.isNotEmpty() -> Problem(error)
+        m.visitsError.isNotEmpty() -> Problem(m.visitsError)
         visits == null -> Text("Loading", color = Soft)
-        visits.optString("state") != "on" -> Text(visits.optString("error").ifEmpty { "Visitor details are off. Turn them on from the web panel." }, color = Soft)
+        visits.optString("state") != "on" -> {
+            Text(visits.optString("error").ifEmpty { "Visitor details are off." }, color = Soft)
+            Secondary("Turn on") { m.open(Screen.Setup(true)) }
+        }
         else -> {
             val total = visits.optInt("n")
             Row {
                 Stat("Requests", String.format("%,d", total), Modifier.weight(1f))
                 Stat("Errors", share(if (total > 0) visits.optInt("errors").toDouble() / total else 0.0), Modifier.weight(1f))
             }
+            Segments(listOf("By address", "By app"), group) { group = it }
             val rows = visits.optJSONArray("rows")?.objects().orEmpty()
-            val most = maxOf(1, rows.maxOfOrNull { it.optInt("n") } ?: 1)
-            rows.forEach { row ->
-                val id = row.optString("address") + " " + row.optString("agent")
-                Column(Modifier.fillMaxWidth().clickable { onOpen(id) }.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Row {
-                        Text(row.optString("address"), Modifier.weight(1f), fontFamily = Mono, fontWeight = FontWeight.Bold)
-                        Text(String.format("%,d", row.optInt("n")), fontWeight = FontWeight.Bold)
+            if (group == 1) {
+                val apps = byApp(rows)
+                val most = maxOf(1, apps.firstOrNull()?.second ?: 1)
+                apps.forEach { (app, n, errors) ->
+                    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row {
+                            Text(app, Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                            Text(String.format("%,d", n), fontWeight = FontWeight.Bold)
+                        }
+                        if (errors > 0) Text(errorText(errors), color = Soft, fontSize = 13.sp)
+                        Meter(n.toFloat() / most)
                     }
-                    Row {
-                        Text(appName(row.optString("agent")) + if (row.optBoolean("local")) " · your network" else "", Modifier.weight(1f), color = Soft, fontSize = 13.sp)
-                        val errors = row.optInt("errors")
-                        if (errors > 0) Text(if (errors == 1) "1 error" else String.format("%,d errors", errors), color = Soft, fontSize = 13.sp)
-                    }
-                    Meter(row.optInt("n").toFloat() / most)
-                    if (open == id) {
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Panel1).padding(12.dp)) {
-                            Text(row.optString("agent"), color = Soft, fontFamily = Mono, fontSize = 12.sp)
-                            row.optJSONArray("paths")?.objects()?.forEach { p ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Text(p.optString("path"), Modifier.weight(1f), fontFamily = Mono, fontSize = 13.sp)
-                                    Text(p.optInt("status").toString(), color = Soft, fontSize = 13.sp)
-                                    Text(p.optInt("n").toString(), fontSize = 13.sp)
+                    HorizontalDivider(color = Rule)
+                }
+            } else {
+                val most = maxOf(1, rows.maxOfOrNull { it.optInt("n") } ?: 1)
+                rows.forEach { row ->
+                    val id = row.optString("address") + " " + row.optString("agent")
+                    Column(Modifier.fillMaxWidth().clickable { open = if (open == id) "" else id }.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row {
+                            Text(row.optString("address"), Modifier.weight(1f), fontFamily = Mono, fontWeight = FontWeight.Bold)
+                            Text(String.format("%,d", row.optInt("n")), fontWeight = FontWeight.Bold)
+                        }
+                        Row {
+                            Text(appName(row.optString("agent")) + if (row.optBoolean("local")) " · your network" else "", Modifier.weight(1f), color = Soft, fontSize = 13.sp)
+                            val errors = row.optInt("errors")
+                            if (errors > 0) Text(errorText(errors), color = Soft, fontSize = 13.sp)
+                        }
+                        Meter(row.optInt("n").toFloat() / most)
+                        if (open == id) {
+                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Panel1).padding(12.dp)) {
+                                Text(row.optString("agent"), color = Soft, fontFamily = Mono, fontSize = 12.sp)
+                                row.optJSONArray("paths")?.objects()?.forEach { p ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Text(p.optString("path"), Modifier.weight(1f), fontFamily = Mono, fontSize = 13.sp)
+                                        Text(p.optInt("status").toString(), color = Soft, fontSize = 13.sp)
+                                        Text(p.optInt("n").toString(), fontSize = 13.sp)
+                                    }
                                 }
                             }
                         }
                     }
+                    HorizontalDivider(color = Rule)
                 }
-                HorizontalDivider(color = Rule)
             }
             if (rows.isEmpty()) Text("No requests in this time.", color = Soft)
         }
@@ -274,9 +421,15 @@ fun EditScreen(
         Header(if (form.isNew) "Add route" else "Edit ${form.name}", onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Problem(error)
-            if (form.isNew) Field("Name", newName, onName, mono = true)
+            if (form.isNew) {
+                Field("Name", newName, onName, mono = true)
+                Choice("Traffic type", listOf("http" to "Web (HTTP)", "tcp" to "Other (TCP)", "udp" to "Other (UDP)"), form.proto) {
+                    if (it != form.proto) onForm(form.copy(proto = it, service = "", middlewares = emptyList(), rule = null, https = if (it == "udp") "off" else form.https, ports = emptyList(), options = "default", priority = ""))
+                }
+            }
             if (form.rule != null) {
                 Field("Rule", form.rule, { onForm(form.copy(rule = it)) }, mono = true, lines = 3)
+                TextButton({ onForm(form.copy(rule = null, addresses = form.addresses.ifEmpty { listOf(Address("")) })) }) { Text("Use address fields instead") }
             } else if (form.proto != "udp") {
                 form.addresses.forEachIndexed { i, a ->
                     fun set(next: Address) = onForm(form.copy(addresses = form.addresses.toMutableList().also { it[i] = next }))
@@ -290,6 +443,7 @@ fun EditScreen(
                     }
                 }
                 TextButton({ onForm(form.copy(addresses = form.addresses + Address(""))) }) { Text("Add another domain") }
+                TextButton({ onForm(form.copy(rule = ruleFor(form.addresses, form.proto))) }) { Text("Write the rule by hand") }
             }
             val services = panel.items("services").filter { it.proto == form.proto }.map { it.name }
             val serviceOptions = (services + listOf(form.service).filter { it.isNotEmpty() }).distinct()
@@ -321,7 +475,23 @@ fun EditScreen(
                         .forEach { add("r:$it" to "Automatic, $it") }
                 }
                 Choice("HTTPS", https, form.https) { onForm(form.copy(https = it)) }
+                if (form.https != "off") {
+                    val rules = (listOf("default") + tlsOptions(panel).map { it.name } + form.options).distinct()
+                    Choice("TLS rules", rules.map { it to it }, form.options) { onForm(form.copy(options = it)) }
+                }
             }
+            val ports = panel.portsFor(form.proto).map { it.optString("name") to portText(it) }
+            val entries = ports + form.ports.filter { name -> ports.none { it.first == name } }.map { it to "Not known to Traefik" }
+            if (entries.isNotEmpty()) {
+                Column {
+                    Text("Entry points. Tick none to use any.", color = Soft, fontSize = 14.sp)
+                    entries.forEach { (name, detail) ->
+                        Check("$name, $detail", name in form.ports) { onForm(form.copy(ports = if (it) form.ports + name else form.ports - name)) }
+                    }
+                }
+            }
+            if (form.proto != "udp") Field("Priority (empty for automatic)", form.priority, { v -> onForm(form.copy(priority = v.filter { it.isDigit() })) }, keyboard = KeyboardType.Number)
+            if (form.isNew) Field("Extra router settings (YAML)", form.extra, { onForm(form.copy(extra = it)) }, mono = true, lines = 3)
             if (!form.isNew) Secondary(if (sure) "Press again to delete" else "Delete route", Modifier.fillMaxWidth(), !busy, Bad, onDelete)
             Spacer(Modifier.height(8.dp))
         }
@@ -344,36 +514,6 @@ fun YamlScreen(title: String, text: String, onText: (String) -> Unit, readOnly: 
         if (readOnly.isEmpty()) BottomBar {
             Secondary("Cancel", Modifier.weight(1f), onClick = onBack)
             Primary("Save", Modifier.weight(2f), !busy, onSave)
-        }
-    }
-}
-
-@Composable
-fun ServiceScreen(
-    service: Item, servers: List<String>, onServers: (List<String>) -> Unit, admin: Boolean, busy: Boolean, error: String,
-    onBack: () -> Unit, onYaml: () -> Unit, onSave: () -> Unit,
-) {
-    val editable = admin && service.readOnly.isEmpty() && service.servers.isNotEmpty()
-    Column(Modifier.fillMaxSize()) {
-        Header(service.name, onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Problem(error)
-            if (service.readOnly.isNotEmpty()) Text(service.readOnly, color = Soft)
-            if (editable) {
-                servers.forEachIndexed { i, s ->
-                    Field("Server ${i + 1}", s, { v -> onServers(servers.toMutableList().also { it[i] = v }) }, mono = true, keyboard = KeyboardType.Uri)
-                    service.serverStatus[s]?.let { if (it != "UP") Text("Down", color = Warn) }
-                    if (servers.size > 1) TextButton({ onServers(servers.filterIndexed { j, _ -> j != i }) }) { Text("Remove this server") }
-                }
-                TextButton({ onServers(servers + "") }) { Text("Add a server") }
-            } else {
-                service.servers.forEach { Text(it, fontFamily = Mono) }
-            }
-            if (admin) Secondary("YAML", Modifier.fillMaxWidth(), onClick = onYaml)
-        }
-        if (editable) BottomBar {
-            Secondary("Cancel", Modifier.weight(1f), onClick = onBack)
-            Primary("Save", Modifier.weight(2f), !busy && servers.any { it.isNotBlank() }, onSave)
         }
     }
 }
@@ -449,23 +589,89 @@ fun AlertsScreen(panel: Panel, onOpen: (JSONObject) -> Unit, onReview: () -> Uni
     }
 }
 
+private data class Spot(val id: String, val label: String, val admin: Boolean = false)
+
+private val SPOTS = listOf(
+    Spot("services", "Services"), Spot("middlewares", "Middlewares"), Spot("certificates", "Certificates and TLS rules"),
+    Spot("logs", "Logs", true), Spot("sessions", "Sessions and password"), Spot("phones", "Phones"), Spot("passkeys", "Passkeys"),
+    Spot("people", "People and sign-in", true), Spot("failed", "Failed sign-ins", true), Spot("alerts", "Alert webhooks", true),
+    Spot("plugins", "Plugins", true), Spot("updates", "Updates", true), Spot("restart", "Restart Traefik", true), Spot("phone", "This phone"),
+)
+
+@Composable
+fun MoreScreen(m: Model, panel: Panel) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val q = query.trim()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Header("More")
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            Field("", query, { query = it }, hint = "Search pages, routes and services")
+            Spacer(Modifier.height(8.dp))
+            SPOTS.filter { (panel.isAdmin || !it.admin) && it.label.contains(q, ignoreCase = true) }.forEach { spot ->
+                Entry(spot.label, onClick = { m.open(Screen.Section(spot.id)) })
+            }
+            if (q.isNotEmpty()) {
+                fun match(x: Item) = x.json.optString("source") != "internal" && "${x.name} ${x.shown} ${x.servers.joinToString()}".contains(q, ignoreCase = true)
+                panel.routes.filter(::match).forEach { r -> Entry(r.name, "Route · ${r.shown}", onClick = { m.open(Screen.Route(r.proto, r.name)) }) }
+                panel.items("services").filter(::match).forEach { x -> Entry(x.name, "Service", onClick = { m.openService(x) }) }
+                panel.items("middlewares").filter(::match).forEach { x -> Entry(x.name, "Middleware", onClick = { m.openMiddleware(x) }) }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
 @Composable
 fun SettingsScreen(
-    server: String, name: String, admin: Boolean, lock: Boolean, onLock: (Boolean) -> Unit, canLock: Boolean,
-    notify: Boolean, onNotify: (Boolean) -> Unit, delivery: String, onWeb: () -> Unit, onSignOut: () -> Unit,
+    m: Model, name: String, lock: Boolean, onLock: (Boolean) -> Unit, canLock: Boolean,
+    notify: Boolean, onNotify: (Boolean) -> Unit, delivery: String, watch: Boolean, onWatch: (Boolean) -> Unit, onWeb: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Header("Settings")
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Stat("Signed in as", name)
-            Stat("Server", server.substringAfter("://"))
-            Toggle("Unlock with fingerprint", if (canLock) "" else "Set a screen lock on this phone first.", lock && canLock, canLock, onLock)
-            Toggle("Notifications", delivery, notify, true, onNotify)
-            Secondary("Open the web panel", Modifier.fillMaxWidth(), onClick = onWeb)
-            if (admin) Text("Certificates, people, plugins and webhooks are managed there.", color = Soft, fontSize = 14.sp)
-            Secondary("Sign out", Modifier.fillMaxWidth(), onClick = onSignOut)
-            Text("Version ${BuildConfig.VERSION_NAME} · AGPL-3.0", color = Soft, fontSize = 13.sp)
+    Page("This phone", m) {
+        Stat("Signed in as", name)
+        Stat("Server", m.server.substringAfter("://"))
+        Toggle("Unlock with fingerprint", if (canLock) "" else "Set a screen lock on this phone first.", lock && canLock, canLock, onLock)
+        Toggle("Notifications", delivery, notify, true, onNotify)
+        Toggle("Check the server is online", "Tells you if it does not answer twice in a row.", watch, true, onWatch)
+        if (watch) {
+            Choice("How often", listOf("15" to "Every 15 minutes", "60" to "Every hour", "360" to "Every 6 hours"), m.watchMinutes.toString()) {
+                m.watchEvery(it.toInt())
+            }
+            Text("Android may delay a check while the phone is asleep. A server you can only reach at home counts as offline when you are away.", color = Soft, fontSize = 13.sp)
         }
+        Pick("Text and button size", listOf(80, 90, 100, 115, 130), m.zoom, { "$it%" }) { m.resize(it) }
+        Check("Stronger contrast", m.contrast) { m.contrasting(it) }
+        Secondary("Open the web panel", Modifier.fillMaxWidth(), onClick = onWeb)
+        Sure("Sign out", Modifier.fillMaxWidth(), color = Ink) { m.signOut() }
+        Text("Version ${BuildConfig.VERSION_NAME} · AGPL-3.0", color = Soft, fontSize = 13.sp)
+    }
+}
+
+@Composable
+fun SetupAccountScreen(m: Model, onBack: () -> Unit) {
+    val o = m.setup ?: return
+    val context = LocalContext.current
+    var name by rememberSaveable { mutableStateOf(o.optString("name")) }
+    var email by rememberSaveable { mutableStateOf(o.optString("email")) }
+    var password by remember { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(if (o.optBoolean("first")) "Create the first account" else "Set up your account", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Problem(m.error)
+        Field("Name", name, { name = it })
+        Field("Email", email, { email = it }, keyboard = KeyboardType.Email)
+        Field("Password, at least 12 characters", password, { password = it }, password = true)
+        Text("Add this account to your authenticator app.", color = Soft)
+        Secondary("Open in authenticator app", Modifier.fillMaxWidth()) {
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(o.optString("link")))) }
+                .onFailure { m.error = "No authenticator app on this phone. Copy the key instead." }
+        }
+        Code(o.optString("secret"), "Copy the key", true)
+        Qr(o.optString("qr"), "QR code for your authenticator app")
+        CodeField(code) { code = it }
+        Primary("Finish", Modifier.fillMaxWidth(), !m.busy && name.isNotBlank() && email.isNotBlank() && password.length >= 12 && code.isNotBlank()) {
+            m.finishSetup(name, email, password, code)
+        }
+        Secondary("Cancel", Modifier.fillMaxWidth(), onClick = onBack)
     }
 }
 
