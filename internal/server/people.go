@@ -16,13 +16,14 @@ type person struct {
 	Email      string     `json:"email"`
 	Role       string     `json:"role"`
 	Ready      bool       `json:"ready"`
+	Passkeys   int        `json:"passkeys"`
 	LastActive *time.Time `json:"lastActive"`
 }
 
 func (s *Server) people(w http.ResponseWriter, _ *http.Request, _ store.Person) {
 	out := []person{}
 	for _, p := range s.Store.Get().People {
-		x := person{p.ID, p.Name, p.Email, p.Role, p.Password != "", nil}
+		x := person{p.ID, p.Name, p.Email, p.Role, p.Password != "", len(p.Passkeys), nil}
 		if !p.LastActive.IsZero() {
 			x.LastActive = &p.LastActive
 		}

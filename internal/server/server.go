@@ -48,6 +48,9 @@ type Server struct {
 	sso   map[string]ssoState
 	totp  map[string]string
 	pairs map[string]pairing
+
+	ceremonies map[string]ceremony
+
 	again restartState
 
 	updates      bool
@@ -115,7 +118,7 @@ var rank = map[string]int{store.Viewer: 1, store.Admin: 2}
 func (s *Server) Handler() http.Handler {
 	s.limit = auth.NewLimiter()
 	s.halfs, s.sso, s.totp = map[string]*half{}, map[string]ssoState{}, map[string]string{}
-	s.pairs = map[string]pairing{}
+	s.pairs, s.ceremonies = map[string]pairing{}, map[string]ceremony{}
 	s.streams, s.done = map[string]*stream{}, make(chan struct{})
 	if s.Now == nil {
 		s.Now = time.Now
@@ -141,6 +144,8 @@ func (s *Server) Handler() http.Handler {
 	open("GET /api/sign-in", s.signInOptions)
 	open("POST /api/sign-in", s.signIn)
 	open("POST /api/sign-in/code", s.signInCode)
+	open("POST /api/sign-in/passkey/start", s.passkeyStart)
+	open("POST /api/sign-in/passkey", s.passkeySignIn)
 	open("POST /api/sign-out", s.signOut)
 	open("POST /api/setup/start", s.setupStart)
 	open("POST /api/setup/finish", s.setupFinish)
@@ -159,6 +164,11 @@ func (s *Server) Handler() http.Handler {
 	as(store.Viewer, "GET /api/config/{proto}/{kind}/{name}", s.get)
 	as(store.Viewer, "POST /api/test-address", s.testAddress)
 	as(store.Viewer, "GET /api/changes", s.changes)
+
+	as(store.Viewer, "GET /api/passkeys", s.listPasskeys)
+	as(store.Viewer, "POST /api/passkeys/start", s.addPasskeyStart)
+	as(store.Viewer, "POST /api/passkeys", s.addPasskey)
+	as(store.Viewer, "DELETE /api/passkeys/{id}", s.removePasskey)
 
 	as(store.Viewer, "GET /api/devices", s.devices)
 	as(store.Viewer, "POST /api/devices/pair", s.pairDevice)

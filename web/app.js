@@ -118,7 +118,7 @@ const update = () => {
   if (running && S.D.version !== running) return location.reload();
   running = S.D.version;
   frame();
-  if (screenOf(S.view) || pluginId(S.view) || ['access', 'alerts', 'phones', 'plugins', 'updates', 'restart', 'request-counts', 'preferences', 'logs'].includes(S.view) || visitsOf(S.view) != null) return;
+  if (screenOf(S.view) || pluginId(S.view) || ['access', 'alerts', 'phones', 'passkeys', 'plugins', 'updates', 'restart', 'request-counts', 'preferences', 'logs'].includes(S.view) || visitsOf(S.view) != null) return;
   const a = document.activeElement, inside = $('#main')?.contains(a) && a !== $('#main');
   const same = !inside ? '' : a.id ? '#' + CSS.escape(a.id) : a.getAttribute('href') ? `#main a[href="${CSS.escape(a.getAttribute('href'))}"]` : a.dataset.a ? `#main [data-a="${a.dataset.a}"]${a.dataset.id ? `[data-id="${CSS.escape(a.dataset.id)}"]` : ''}` : '#main h1';
   if (S.view === 'routes' && !!$('#fper') === (S.D.counts.state === 'on')) { if ($('#short')) $('#short').textContent = shortText(); $('#rows').innerHTML = routeRows(); if (inside && !document.contains(a)) $(same)?.focus({ preventScroll: true }); return; }
@@ -133,12 +133,45 @@ let undoFn = null, running = '';
 const toast = (msg, label, fn) => { undoFn = fn; $('#toasts').innerHTML = `<div class="toast"><span>${e(msg)}</span>${label ? `<button data-a="toastgo">${e(label)}</button>` : ''}<button class="icon bare" data-a="toastx" aria-label="Dismiss message">${ic('x')}</button></div>`; };
 const say = t => { $('#say').textContent = ''; setTimeout(() => { $('#say').textContent = t; }, 30); };
 let busy = false;
+const bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const text64 = b => btoa(Array.from(new Uint8Array(b), c => String.fromCharCode(c)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const PASSKEY_FAILED = { NotAllowedError: 'No passkey was used. Try again.', InvalidStateError: 'There is already a passkey for this account there.', SecurityError: "Passkeys only work at the panel's own address." };
+const passkeyFailure = x => PASSKEY_FAILED[x.name] || (/not allowed|abort/i.test(x.message) ? PASSKEY_FAILED.NotAllowedError : /'rp\.id'/.test(x.message) ? PASSKEY_FAILED.SecurityError : 'The passkey did not work. Try again.');
+let asking = null;
+const dropPasskey = () => { asking?.abort(); asking = null; };
+const askPasskey = async (o, make, signal) => {
+  const ids = l => l?.map(c => ({ ...c, id: bytes(c.id) })), publicKey = { ...o, challenge: bytes(o.challenge) };
+  if (make) Object.assign(publicKey, { user: { ...o.user, id: bytes(o.user.id) }, excludeCredentials: ids(o.excludeCredentials) });
+  let c;
+  try { c = await navigator.credentials[make ? 'create' : 'get']({ publicKey, signal }); }
+  catch (x) { throw new Failed(0, passkeyFailure(x)); }
+  if (!c) throw new Failed(0, PASSKEY_FAILED.NotAllowedError);
+  const r = c.response, response = { clientDataJSON: text64(r.clientDataJSON) };
+  if (make) Object.assign(response, { attestationObject: text64(r.attestationObject), transports: r.getTransports?.() || [] });
+  else Object.assign(response, { authenticatorData: text64(r.authenticatorData), signature: text64(r.signature), userHandle: r.userHandle ? text64(r.userHandle) : '' });
+  return { id: text64(c.rawId), rawId: text64(c.rawId), type: 'public-key', clientExtensionResults: {}, response };
+};
+
 const run = async (button, fn, onError = x => toast(x.message)) => {
   if (busy) return;
   busy = true;
   if (button) button.disabled = true;
   try { await fn(); } catch (x) { if (!(x instanceof Failed)) { console.error(x); x = new Failed(0, 'Something went wrong in this page. Reload it and try again.'); } if (S.D || S.gate) onError(x); }
   finally { busy = false; if (button?.isConnected) button.disabled = false; }
+};
+const passkey = async (button, path, make, done, onError) => {
+  dropPasskey();
+  const mine = asking = new AbortController();
+  let token, credential;
+  try {
+    const a = await api('POST', path + '/start');
+    if (asking !== mine) return;
+    token = a.token;
+    credential = await askPasskey(a.options, make, mine.signal);
+  } catch (x) { if (asking === mine) { asking = null; onError(x); } return; }
+  if (asking !== mine) return;
+  asking = null;
+  run(button, async () => { await api('POST', path, { token, credential }); await done(); }, onError);
 };
 
 const keepBar = () => {
@@ -198,7 +231,7 @@ const render = focus => {
   const plug = pluginId(S.view);
   const seen = visitsOf(S.view);
   $('#main').innerHTML = sc ? screen(sc) : plug ? pluginPage(plug) : seen != null ? V.visitors(seen) : V[S.view]();
-  const list = sc ? sc.list : plug ? 'plugins' : seen != null ? 'overview' : S.view, sec = list === 'request-counts' ? 'routes' : ['access', 'alerts', 'phones', 'plugins', 'updates', 'restart'].includes(list) ? 'preferences' : list;
+  const list = sc ? sc.list : plug ? 'plugins' : seen != null ? 'overview' : S.view, sec = list === 'request-counts' ? 'routes' : ['access', 'alerts', 'phones', 'passkeys', 'plugins', 'updates', 'restart'].includes(list) ? 'preferences' : list;
   document.querySelectorAll('[data-nav]').forEach(a => a.dataset.nav === sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   document.querySelectorAll('[data-w]').forEach(x => { x.style.width = x.dataset.w + '%'; });
   document.querySelectorAll('[data-h]').forEach(x => { x.style.height = x.dataset.h + '%'; });
@@ -270,11 +303,13 @@ const nav = first => {
     if (screenOf(h) || h === 'changes') $('#toasts').innerHTML = '';
   }
   for (const x of ['#notes', '#me']) try { $(x)?.hidePopover(); } catch { }
+  dropPasskey();
   S.view = h; menu(false);
   if (first) render(); else { render('#main h1'); scrollTo(0, 0); }
   if (h === 'access' && isAdmin()) loadPeople();
   if (h === 'alerts' && isAdmin()) loadHooks();
   if (h === 'phones') { S.pair = null; S.phones = null; loadPhones(); } else clearInterval(phonePoll);
+  if (h === 'passkeys') { S.passkeys = null; loadPasskeys(); }
   if (h === 'plugins' && isAdmin()) loadPlugins();
   if (pluginId(h) && isAdmin()) loadPlugin(pluginId(h));
   if (h === 'updates' && isAdmin() && S.D.canUpdate) watchUpdates();
@@ -290,6 +325,11 @@ const loadPeople = async focus => {
 
 const loadHooks = async focus => {
   try { S.hooks = await api('GET', '/api/webhooks'); if (S.view === 'alerts') render(focus || '#main h1'); }
+  catch (x) { if (S.D) toast(x.message); }
+};
+
+const loadPasskeys = async focus => {
+  try { S.passkeys = await api('GET', '/api/passkeys'); if (S.view === 'passkeys') render(focus || '#main h1'); }
   catch (x) { if (S.D) toast(x.message); }
 };
 
@@ -375,12 +415,13 @@ const loadPlugin = async id => {
 };
 
 const toGate = async (g = {}) => {
+  dropPasskey();
   clearTimeout(timer);
-  Object.assign(S, { D: null, view: '', forms: {}, full: null, people: null, hooks: null, settings: null, plugins: null, plugin: null, updates: null, pform: null, link: null, restart: null, gate: { step: 'password', ...g } });
+  Object.assign(S, { D: null, view: '', forms: {}, full: null, people: null, hooks: null, settings: null, passkeys: null, plugins: null, plugin: null, updates: null, pform: null, link: null, restart: null, gate: { step: 'password', ...g } });
   stream?.end(); offline = false; noteHtml = ''; $('#toasts').innerHTML = ''; if ($('#pal').open) $('#pal').close();
   const mine = S.gate;
   render();
-  try { const o = await api('GET', '/api/sign-in'); if (S.gate !== mine) return; Object.assign(mine, o); if ((o.plugins.length || o.needsFirstAdmin) && mine.step === 'password' && !$('#user')?.value) render(); }
+  try { const o = await api('GET', '/api/sign-in'); if (S.gate !== mine) return; Object.assign(mine, o); if ((o.plugins.length || o.passkeys || o.needsFirstAdmin) && mine.step === 'password') { const typed = ['user', 'pass'].map(i => [i, $('#' + i)?.value]), at = document.activeElement?.id; render(); for (const [i, v] of typed) if (v && $('#' + i)) $('#' + i).value = v; if (at === 'user' || at === 'pass') $('#' + at)?.focus(); } }
   catch (x) { if (S.gate === mine) $('#gerr') && ($('#gerr').innerHTML = gerr(x.message)); }
 };
 const startSetup = async token => {
@@ -397,9 +438,9 @@ const active = () => {
   api('GET', '/api/me').catch(() => {});
 };
 for (const type of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(type, active, { capture: true, passive: true });
-const enter = async () => { await load(); told = 0; running = S.D.version; S.gate = null; $('#root').innerHTML = ''; S.view = ''; nav(true); $('#main h1')?.focus(); active(); poll(); };
+const enter = async () => { dropPasskey(); await load(); told = 0; running = S.D.version; S.gate = null; $('#root').innerHTML = ''; S.view = ''; nav(true); $('#main h1')?.focus(); active(); poll(); };
 const notLoaded = x => x.status === 401 ? toGate() : toGate({ step: 'offline', error: x.message });
-const gateErr = field => x => { $('#gerr').innerHTML = gerr(x.message); $(field)?.focus(); };
+const gateErr = field => x => { $('#gerr').innerHTML = gerr(x.message); field && $(field)?.focus(); };
 
 const payload = (kind, d) => {
   if (d.yaml != null && (kind === 'services' || d.type === 'yaml')) return { yaml: d.yaml };
@@ -622,6 +663,13 @@ const ACT = {
     if (S.sure !== i) { S.sure = i; render(again); say('Press again to remove'); return; }
     run(t, async () => { const p = S.people.find(p => p.id === i); await api('DELETE', '/api/people/' + enc(i)); S.sure = ''; if (S.link?.name === p.name) S.link = null; toast(p.name + ' removed.'); await loadPeople(); });
   },
+  passkey: t => passkey(t, '/api/sign-in/passkey', false, () => enter().catch(notLoaded), gateErr()),
+  addpasskey: t => passkey(t, '/api/passkeys', true, async () => { toast('Passkey added.'); await loadPasskeys(); }, x => toast(x.message)),
+  delpasskey: t => {
+    const i = t.dataset.id, again = `[data-a=delpasskey][data-id="${CSS.escape(i)}"]`;
+    if (S.sure !== i) { S.sure = i; render(again); say('Press again to remove'); return; }
+    run(t, async () => { await api('DELETE', '/api/passkeys/' + enc(i)); S.sure = ''; toast('Passkey removed.'); await loadPasskeys(); });
+  },
   addphone: t => run(t, async () => { S.pair = await api('POST', '/api/devices/pair'); render('#pair'); watchPhones(); }),
   donephone: () => { S.pair = null; loadPhones(); },
   delphone: t => {
@@ -672,7 +720,7 @@ const SUBMIT = {
 
 let pi = 0, pl = [];
 const palList = q => {
-  const l = [...navList().map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ['Phones', 'Page', 'phones'], ...(isAdmin() ? [['People and sign-in', 'Page', 'access'], ['Alerts', 'Page', 'alerts'], ['Plugins', 'Page', 'plugins'], ...(S.D.canUpdate ? [['Updates', 'Page', 'updates']] : []), ['Restart Traefik', 'Page', 'restart']] : []),
+  const l = [...navList().map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ['Phones', 'Page', 'phones'], ['Passkeys', 'Page', 'passkeys'], ...(isAdmin() ? [['People and sign-in', 'Page', 'access'], ['Alerts', 'Page', 'alerts'], ['Plugins', 'Page', 'plugins'], ...(S.D.canUpdate ? [['Updates', 'Page', 'updates']] : []), ['Restart Traefik', 'Page', 'restart']] : []),
     ...all('routers').map(r => [r.name + ' ' + (r.addresses?.[0]?.host || ''), 'Route', id('route', r)]), ...all('services').map(r => [r.name, 'Service', id('service', r)]), ...all('middlewares').map(r => [r.name, 'Middleware', id('middleware', r)]), ...(isAdmin() ? [['Add route', 'Action', 'new-route']] : [])];
   pl = l.filter(x => x.join(' ').toLowerCase().includes(q.toLowerCase())).slice(0, 8); pi = 0; palDraw();
 };

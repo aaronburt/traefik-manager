@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/go-webauthn/webauthn/webauthn"
 )
 
 const (
@@ -26,6 +28,15 @@ type Person struct {
 	Setup      string    `json:"setup,omitempty"`
 	SetupUntil time.Time `json:"setupUntil,omitzero"`
 	LastActive time.Time `json:"lastActive,omitzero"`
+	Passkeys   []Passkey `json:"passkeys,omitempty"`
+}
+
+type Passkey struct {
+	ID      string              `json:"id"`
+	Name    string              `json:"name"`
+	Created time.Time           `json:"created"`
+	Used    time.Time           `json:"used,omitzero"`
+	Key     webauthn.Credential `json:"key"`
 }
 
 type Session struct {
