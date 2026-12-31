@@ -42,7 +42,7 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `GET /api/logs/traefik?level=&q=` | The newest 300 lines of Traefik's log. `level` is `debug`, `info`, `warn` or `error`. Admins only |
 | `GET /api/logs/requests?level=&q=` | The newest 300 requests. `level` is `error` (400 and up) or `server` (500 and up). Admins only |
 | `GET /api/updates`, `POST /api/updates/check` | What can be updated, and look for newer images |
-| `POST /api/updates/{id}` | Update `traefik` or `manager`, after a check found something |
+| `POST /api/updates/{id}` | Update `traefik`, `manager` (and the restarter with it) or `restarter`, after a check found something |
 | `GET`, `POST /api/people`, `PATCH`, `DELETE /api/people/{id}` | |
 | `POST /api/people/{id}/reset` | A new setup link. It signs them out everywhere |
 | `GET /api/settings`, `PUT /api/settings/idle` | |

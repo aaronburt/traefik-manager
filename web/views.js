@@ -597,7 +597,7 @@ V.logs = () => {
   return `<div class="bar logbar"><h1 tabindex="-1">Logs</h1>${seg('lview', 'Log', [['traefik', 'Traefik'], ['requests', 'Requests']], l.view)}<div class="tools" role="search"><div class="f"><label class="vh" for="lq">Search the log</label><input id="lq" type="search" placeholder="Search the log" value="${e(l.q)}" autocomplete="off"></div><div class="f"><label class="vh" for="llev">${l.view === 'requests' ? 'Status' : 'Level'}</label><select id="llev">${opt(LOG_PICK[l.view], l.level[l.view])}</select></div><button id="lpause" class="toggle" data-a="logpause" aria-pressed="${l.paused}">Pause</button></div></div><div id="lines">${logRows()}</div>`;
 };
 
-const UPDATE_OF = { traefik: 'Traefik', manager: 'Traefik Manager' };
+const UPDATE_OF = { traefik: 'Traefik', manager: 'Traefik Manager', restarter: 'Restarter' };
 const updateState = (it, u) => u.busy === 'updating' && u.which === it.id ? ['wait', 'Updating'] : { available: ['warn', it.latest && it.latest !== it.version ? `${it.latest} is available` : 'A newer image is available'], current: ['ok', 'Up to date'], updated: ['ok', 'Updated'], failed: ['bad', 'Failed'], pinned: ['ok', 'Pinned to one image'] }[it.state];
 V.updates = () => {
   if (!isAdmin()) return adminOnly('updates', 'do this');
@@ -606,7 +606,7 @@ V.updates = () => {
   if (!u) return inSettings('updates', '<p class="soft" role="status">Loading</p>');
   if (u.error) return inSettings('updates', problems(u.error, u.problems) + '<div class="row"><button class="go" data-a="checkupdates">Check for updates</button></div>');
   const items = u.items || [], action = it => it.state === 'available' ? `<button class="btn" data-a="doupdate" data-id="${it.id}"${u.busy ? ' disabled' : ''}>${S.sure === 'update-' + it.id ? 'Press again to update' : 'Update'}<span class="vh"> ${UPDATE_OF[it.id]}</span></button>` : '';
-  return inSettings('updates', `<div class="stackv"><div class="row"><button class="go" data-a="checkupdates"${u.busy ? ' disabled' : ''}>${u.busy === 'checking' ? 'Checking' : 'Check for updates'}</button></div><div role="status">${table('Updates', ['Name', 'Version', 'Status', act], items.map(it => { const s = updateState(it, u); return [`<b>${UPDATE_OF[it.id]}</b>`, e(it.version || ''), `${s ? st(s) : ''}${it.error ? `<p class="soft any">${e(it.error)}</p>` : ''}`, action(it)]; }))}</div>${items.some(it => it.state === 'available') ? '<p class="soft">Updating restarts it, so your sites or this panel stop answering for a moment.</p>' : ''}</div>`);
+  return inSettings('updates', `<div class="stackv"><div class="row"><button class="go" data-a="checkupdates"${u.busy ? ' disabled' : ''}>${u.busy === 'checking' ? 'Checking' : 'Check for updates'}</button></div><div role="status">${table('Updates', ['Name', 'Version', 'Status', act], items.map(it => { const s = updateState(it, u); return [`<b>${UPDATE_OF[it.id]}</b>`, e(it.version || ''), `${s ? st(s) : ''}${it.error ? `<p class="soft any">${e(it.error)}</p>` : ''}`, action(it)]; }))}</div>${items.some(it => it.state === 'available' && it.id !== 'restarter') ? '<p class="soft">Updating restarts it, so your sites or this panel stop answering for a moment.</p>' : ''}</div>`);
 };
 V.restart = () => {
   const r = S.restart || {};
