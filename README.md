@@ -104,8 +104,14 @@ old one is started again.
 
 It stays on your tag, so `traefik:v3.8` gets newer 3.8 releases and not 3.9. A
 digest (`@sha256:`) is never updated, and images that need a registry sign-in
-can't be downloaded. The restarter does not replace itself; `docker compose up -d`
-does.
+can't be downloaded.
+
+Updating the manager also updates the restarter, which has a line of its own for
+updating it alone. It starts its replacement, and stops itself once that one
+answers. If it doesn't, the old one carries on. It refuses if another container
+can write to the `/run/restarter` volume, because that may be a second restarter.
+A restarter from before this was added needs `docker compose pull && docker compose up -d`
+one last time.
 
 If your compose file is not the one in `example/`, give the `restarter` service
 `UPDATES: "true"`, and `MANAGER_CONTAINER` with the `container_name` of the
@@ -142,8 +148,8 @@ would load no file routes at all.
 Access to the Docker socket is control of the whole machine, so the manager
 does not have it. A second container, `restarter`, does. It has no network,
 and the only thing it can do is restart the container named in
-`TRAEFIK_CONTAINER`, and with `UPDATES` on, replace it and
-`MANAGER_CONTAINER` with newer images of the same tags.
+`TRAEFIK_CONTAINER`, and with `UPDATES` on, replace it,
+`MANAGER_CONTAINER` and itself with newer images of the same tags.
 
 ## Request counts
 

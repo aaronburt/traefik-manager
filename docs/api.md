@@ -46,7 +46,7 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `POST /api/policies`, `PUT`, `DELETE /api/policies/{id}` | `{name, all, routes, middlewares, local}`. `routes` are like `http/app`, and are the exceptions when `all` is true |
 | `POST /api/policies/check` | The same, answers the routes that break it now |
 | `GET /api/updates`, `POST /api/updates/check` | What can be updated, and look for newer images |
-| `POST /api/updates/{id}` | Update `traefik` or `manager`, after a check found something |
+| `POST /api/updates/{id}` | Update `traefik`, `manager` (and the restarter with it) or `restarter`, after a check found something |
 | `GET`, `POST /api/people`, `PATCH`, `DELETE /api/people/{id}` | |
 | `POST /api/people/{id}/reset` | A new setup link. It signs them out everywhere |
 | `GET /api/settings`, `PUT /api/settings/idle` | |

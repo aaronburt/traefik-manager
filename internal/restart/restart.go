@@ -10,10 +10,11 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/aaronburt/traefik-manager/internal/version"
 )
 
 func dial(socket string, timeout time.Duration) *http.Client {
@@ -35,7 +36,9 @@ type Options struct {
 type helper struct {
 	docker                         *http.Client
 	updates                        bool
-	log                            string
+	log, socket, me, name          string
+	server                         *http.Server
+	failed                         chan error
 	delay, every, settle, patience time.Duration
 
 	mu           sync.Mutex
@@ -82,22 +85,20 @@ func Serve(listen string, o Options) error {
 	if o.Traefik == "" {
 		return errors.New("set TRAEFIK_CONTAINER to the name of Traefik's container")
 	}
-	if err := os.Remove(listen); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	l, err := net.Listen("unix", listen)
+	h := newHelper(o)
+	h.socket, h.me, h.failed = listen, ownID(), make(chan error, 1)
+	h.server = &http.Server{Handler: h.handler(), ReadHeaderTimeout: 5 * time.Second}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	err := h.begin(ctx)
+	cancel()
 	if err != nil {
 		return err
 	}
-	if err := os.Chmod(listen, 0o666); err != nil {
-		return err
-	}
-	h := newHelper(o)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	ctx, cancel = context.WithTimeout(context.Background(), time.Minute)
 	h.recover(ctx)
 	cancel()
-	slog.Info("ready", "container", o.Traefik, "updates", o.Updates)
-	return (&http.Server{Handler: h.handler(), ReadHeaderTimeout: 5 * time.Second}).Serve(l)
+	slog.Info("ready", "version", version.Version, "container", o.Traefik, "updates", o.Updates)
+	return <-h.failed
 }
 
 func ask(ctx context.Context, socket, method, path string) (*Report, error) {
