@@ -253,6 +253,9 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("GET /editor/"+name, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Security-Policy", "default-src 'none'")
 			w.Header().Set("Cache-Control", "no-cache")
+			if strings.HasSuffix(name, ".ttf") {
+				w.Header().Set("Content-Type", "font/ttf")
+			}
 			w.Header().Set("Content-Encoding", "gzip")
 			w.Header().Set("ETag", f.Tag)
 			http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(f.Body))
