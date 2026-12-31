@@ -201,7 +201,7 @@ document.addEventListener('click', ev => {
   const box = reach(ev.target, '.u-order'); if (!box) return;
   const ol = box.firstElementChild, li = reach(ev.target, '.u-order>ol>li'), step = reach(ev.target, '[data-step]');
   if (step) { const from = orderOf(ol).indexOf(li.dataset.id), n = +step.dataset.step; ol.insertBefore(li, n < 0 ? li.previousElementSibling : li.nextElementSibling?.nextElementSibling || null); step.focus(); moved(li, ol, from); }
-  else if (reach(ev.target, '[data-remove]')) { const index = orderOf(ol).indexOf(li.dataset.id); say(li.dataset.name + ' removed'); send(box, 'ui-remove', { id: li.dataset.id, index }); const next = ol.children[Math.min(index, ol.children.length - 1)]; (next?.querySelector('[data-remove]') || box.querySelector('[data-add]'))?.focus(); }
+  else if (reach(ev.target, '[data-remove]')) { const index = orderOf(ol).indexOf(li.dataset.id); say(li.dataset.name + ' removed'); send(box, 'ui-remove', { id: li.dataset.id, index }); const next = ol.children[Math.min(index, ol.children.length - 1)]; (next?.querySelector(':scope>.u-tools [data-remove]') || box.querySelector(':scope>.u-row [data-add]'))?.focus(); }
   else if (reach(ev.target, '[data-add]')) { const n = ol.children.length; send(box, 'ui-add', {}); if (ol.children.length > n) ol.lastElementChild.querySelector('input,select,textarea')?.focus(); }
 });
 document.addEventListener('pointerdown', ev => {
@@ -262,7 +262,7 @@ document.addEventListener('change', ev => {
 });
 for (const [type, on] of [['dragenter', true], ['dragleave', false], ['drop', false]]) document.addEventListener(type, ev => reach(ev.target, '.u-drop')?.classList.toggle('u-over', on));
 
-document.addEventListener('input', ev => { const c = reach(ev.target, '.u-code'); if (c && ev.target.parentNode === c) { const p = c.firstElementChild; p.textContent = ev.target.value.split('\n').map((_, i) => i + 1).join('\n'); p.scrollTop = ev.target.scrollTop; } });
+document.addEventListener('input', ev => { const c = reach(ev.target, '.u-code'); if (c && ev.target.parentNode === c && !c.classList.contains('u-live')) { const p = c.firstElementChild; p.textContent = ev.target.value.split('\n').map((_, i) => i + 1).join('\n'); p.scrollTop = ev.target.scrollTop; } });
 document.addEventListener('scroll', ev => { if (ev.target.matches?.('.u-code>textarea')) ev.target.previousElementSibling.scrollTop = ev.target.scrollTop; }, true);
 document.addEventListener('keydown', ev => {
   const t = ev.target; if (!t.matches?.('.u-code>textarea') || ev.isComposing || !only(ev, 'Enter')) return;

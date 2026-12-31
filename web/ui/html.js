@@ -47,7 +47,7 @@ const syncChildren = (old, next) => {
     if (hit === at) at = at.nextSibling; else old.insertBefore(hit, at);
     sync(hit, n);
   }
-  while (at) { const gone = at; at = at.nextSibling; gone.remove(); }
+  while (at) { const gone = at; at = at.nextSibling; if (gone.dataset?.own == null) gone.remove(); }
 };
 
 export const patch = (box, content) => {

@@ -111,6 +111,27 @@ test('a busy button follows the page state', async p => {
   });
   assert.deepEqual(got, [null, 'true', null]);
 });
+test('rows inside rows, and one picker for an ordered list', async p => {
+  const got = await p.evaluate(async () => {
+    const u = await import('/ui/ui.js'), box = document.body.appendChild(document.createElement('div')), rows = [['a'], ['b', 'c']], chain = ['x'], heard = [];
+    const row = (n, i) => ({ id: String(i), name: 'inner ' + n, body: u.text({ id: 'in-' + n, aria: n, value: n }) });
+    const draw = () => u.patch(box, u.html`${u.list({ id: 'outer', label: 'Outer', move: false, tall: true, add: 'Add outer', items: rows.map((r, i) => ({ id: String(i), name: 'outer ' + i, body: u.list({ id: 'inner-' + i, label: 'Inner', move: false, quiet: true, add: 'Add inner', items: r.map(row) }) })) })}${u.combo({ id: 'mws', label: 'Add', name: 'mws', many: true, quiet: true, options: ['x', 'y'], value: chain })}`);
+    box.addEventListener('ui-remove', ev => { heard.push(ev.target.id); ev.target.id === 'outer' ? rows.splice(ev.detail.index, 1) : rows[+ev.target.id.split('-')[1]].splice(ev.detail.index, 1); draw(); });
+    draw(); box.querySelector('[aria-label="Remove inner b"]').click(); const first = document.activeElement.getAttribute('aria-label');
+    box.querySelector('[aria-label="Remove outer 0"]').click(); const second = document.activeElement.getAttribute('aria-label');
+    const chips = box.querySelector('.u-picked').checkVisibility(), stored = box.querySelector('[data-value]').value; box.remove();
+    return [heard, first, second, rows, chips, stored];
+  });
+  assert.deepEqual(got, [['inner-1', 'outer'], 'Remove inner c', 'Remove outer 0', [['c']], false, '["x"]']);
+});
+test('a code editor survives updates and follows the page', async p => {
+  const got = await p.evaluate(async () => {
+    const u = await import('/ui/ui.js'), box = document.body.appendChild(document.createElement('div')), draw = value => u.patch(box, u.code({ id: 'cb', label: 'Code', value }));
+    draw('a: 1'); const host = document.createElement('div'); host.dataset.own = ''; const code = box.querySelector('.u-code'); code.append(host); code.classList.add('u-live');
+    draw('a: 2'); const out = [host.isConnected, code.classList.contains('u-live'), box.querySelector('textarea').value]; box.remove(); return out;
+  });
+  assert.deepEqual(got, [true, true, 'a: 2']);
+});
 test('accessible with stronger contrast and open pickers', async p => { await p.locator('#contrast').check(); await p.locator('#c2').click(); await violations(p); }, { axe: true });
 
 const queue = tests.filter(t => t[0].includes(process.argv[2] || ''));
