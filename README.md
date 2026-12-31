@@ -133,6 +133,25 @@ from Docker labels or another provider, it keeps serving them, and
 Notifications names them. Turn that provider off in `traefik.yml`, or move the
 routes into the files.
 
+## Error pages
+
+Show your own page when a site fails. Under **Middlewares**, press **Add
+middleware**, choose **Error page**, set the status codes, such as
+`404, 500-599`, and write the HTML next to its preview. Then add the middleware
+to the routes that should use it.
+
+`{{status}}` and `{{message}}` in the page become the error's code and name, such
+as `503` and `Service Unavailable`.
+
+The pages are kept as files in `error-pages/` in the dynamic folder. A saved edit
+is a new file, so visitors see it once you apply it. Files that nothing uses any
+more are removed after a day. The manager serves the pages, so Traefik needs a
+route to it, as in `example/`. While the manager is stopped, visitors see
+Traefik's plain error instead.
+
+An address that no route matches still gets Traefik's own 404, because
+middlewares belong to routes.
+
 ## Restarting Traefik
 
 No change made here needs a restart. It is there for when Traefik itself
@@ -340,5 +359,6 @@ Run the tests with `docker build --target test .`. More in
 [AGPL-3.0](LICENSE). If you change Traefik Manager and let others use your
 version, also over a network, you have to offer them its source code. Settings
 links to it; `internal/version` holds the address. The images hold the licences
-of the libraries they use, in `/licenses`. The fonts are under the
+of the libraries they use, in `/licenses`. The code editor is Microsoft's
+[Monaco](https://github.com/microsoft/monaco-editor), under the MIT licence. The fonts are under the
 [Open Font License](web/OFL.txt).

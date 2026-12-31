@@ -68,7 +68,7 @@ const errors = d => {
   return d.err?.all ? problems(d.err.all.message, d.err.all.problems) : l.length ? problems(many(l.length, 'field needs', 'fields need') + ' fixing', l) : '';
 };
 export const gutter = t => t.split('\n').map((_, i) => i + 1).join('\n');
-const codeBox = (i, f, t, label, err) => `<label for="${i}">${label}</label><div class="code"><pre aria-hidden="true">${gutter(t)}</pre><textarea id="${i}" data-f="${f}" wrap="off" ${plain}${desc(i, 0, err)}>${e(t)}</textarea></div>${err ? `<span class="err" id="${i}-e">${ic('bad')}${e(err)}</span>` : ''}`;
+const codeBox = (i, f, t, label, err, lang = 'yaml') => `<div class="codel"><label for="${i}">${label}</label><span class="hint">Ctrl+M, then Tab to leave</span></div><div class="code ${lang}" data-lang="${lang}"><pre aria-hidden="true">${gutter(t)}</pre><textarea id="${i}" data-f="${f}" wrap="off" ${plain}${desc(i, 0, err)}>${e(t)}</textarea></div>${err ? `<span class="err" id="${i}-e">${ic('bad')}${e(err)}</span>` : ''}`;
 const extraBox = (d, label) => `<details class="adv"${d.extra || d.err.extra ? ' open' : ''}><summary>Advanced YAML</summary><div class="yaml">${codeBox('extra', 'extra', d.extra || '', label, d.err.extra)}</div></details>`;
 const buttons = (save, del) => `<div class="save"><button class="go" type="submit">${save}</button><button type="button" data-a="cancel">Cancel</button>${del ? `<button type="button" class="bare end" data-a="del">${del}</button>` : ''}</div>`;
 const day = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
@@ -258,7 +258,7 @@ const mwSum = it => {
     headers: () => [v.stsSeconds && 'HTTPS enforced', v.frameDeny && 'no framing', v.contentTypeNosniff && 'no type guessing', d.extra && 'custom headers'].filter(Boolean).join(', '),
     compress: () => 'Gzip, Brotli and Zstandard', rateLimit: () => `${v.average || 'No limit'} a second${v.burst ? ', bursts of ' + v.burst : ''}`,
     stripPrefix: () => lines(v.prefixes).join(', '), ipAllowList: () => lines(v.sourceRange).join(', '),
-    redirectScheme: () => v.permanent ? 'Permanent' : 'Temporary', basicAuth: () => many(lines(v.users).length, 'user'),
+    redirectScheme: () => v.permanent ? 'Permanent' : 'Temporary', basicAuth: () => many(lines(v.users).length, 'user'), errors: () => v.status,
   }[d.type]());
 };
 V.middlewares = () => {
@@ -352,11 +352,12 @@ const serviceBody = d => {
  ${extraBox(d, 'Extra loadBalancer settings')}${d.isNew ? '<div class="row"><button type="button" class="bare" data-a="asyaml">Write it as YAML</button></div>' : ''}` : `<div class="yaml">${codeBox('yaml', 'yaml', d.yaml, 'Service settings', E.yaml)}</div>`}
  ${buttons('Save service', d.isNew ? '' : 'Delete service')}</form>`;
 };
+const pageBody = d => d.html == null ? `<p class="soft" role="status">Loading</p>` : `<div class="page"><div class="yaml">${codeBox('html', 'html', d.html, 'Page HTML', d.err.html, 'html')}<p class="hint"><code>{{status}}</code> and <code>{{message}}</code> become the error's code and name.</p></div><div class="yaml"><p class="lab">Preview</p><div id="shown"></div></div></div>`;
 const middlewareBody = d => {
   const E = d.err, T = TYPES[d.type], code = d.type === 'yaml';
-  return `<form id="form" class="form" novalidate>${d.isNew ? `<div class="two">${fld('name', 'Middleware name', input('name', 'name', d.name, E.name), '', E.name)}${fld('proto', 'Traffic type', `<select id="proto" data-f="proto" data-r>${opt({ http: PROTO.http, tcp: PROTO.tcp }, d.proto)}</select>`)}</div>${d.proto === 'http' && !code ? fld('type', 'What it does', `<select id="type" data-f="type" data-r>${opt(Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [k, v[0]])), d.type)}</select>`) : ''}` : ''}
+  return `<form id="form" class="form${d.type === 'errors' ? ' paged' : ''}" novalidate>${d.isNew ? `<div class="two">${fld('name', 'Middleware name', input('name', 'name', d.name, E.name), '', E.name)}${fld('proto', 'Traffic type', `<select id="proto" data-f="proto" data-r>${opt({ http: PROTO.http, tcp: PROTO.tcp }, d.proto)}</select>`)}</div>${d.proto === 'http' && !code ? fld('type', 'What it does', `<select id="type" data-f="type" data-r>${opt(Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [k, v[0]])), d.type)}</select>`) : ''}` : ''}
  ${d.proto === 'http' ? `<div class="row"><button type="button" class="toggle" data-a="codemode" aria-pressed="${code}">Code</button></div>` : ''}
- ${T ? (T[1].map(([k, l, t]) => { const i = 'v-' + k, f = 'v.' + k; return t === 'bool' ? check(i, f, d.v[k], l) : fld(i, l, t === 'list' ? `<textarea id="${i}" data-f="${f}" rows="4" class="mono" spellcheck="false"${desc(i, k === 'users', E[i])}>${e(d.v[k])}</textarea>` : input(i, f, d.v[k], E[i], 'inputmode="numeric" class="short"'), k === 'users' ? 'New passwords are stored scrambled.' : '', E[i]); }).join('') || '<p class="soft">Nothing to set up.</p>') + extraBox(d, `Extra ${d.type} settings`)
+ ${T ? (T[1].map(([k, l, t]) => { const i = 'v-' + k, f = 'v.' + k; return t === 'bool' ? check(i, f, d.v[k], l) : fld(i, l, t === 'list' ? `<textarea id="${i}" data-f="${f}" rows="4" class="mono" spellcheck="false"${desc(i, k === 'users', E[i])}>${e(d.v[k])}</textarea>` : input(i, f, d.v[k], E[i], t === 'codes' ? 'placeholder="404, 500-599"' : 'inputmode="numeric" class="short"'), k === 'users' ? 'New passwords are stored scrambled.' : '', E[i]); }).join('') || '<p class="soft">Nothing to set up.</p>') + (d.type === 'errors' ? pageBody(d) : '') + extraBox(d, `Extra ${d.type} settings`)
     : `<div class="yaml">${codeBox('yaml', 'yaml', d.yaml || '', 'Middleware settings', E.yaml)}</div>`}
  ${buttons('Save middleware', d.isNew ? '' : 'Delete middleware')}</form>`;
 };

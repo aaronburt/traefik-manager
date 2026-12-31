@@ -30,6 +30,10 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `POST /api/certificates` | Form with `certificate`, `key` and optional `replace` (an id) |
 | `POST /api/hash` | `{password}`, answers the hash that the basicAuth middleware stores |
 | `POST /api/yaml` | `{yaml}`, answers `{definition}` |
+| `POST /api/error-pages` | `{name, html}`, stores a page and answers the `{service, query}` that an `errors` middleware needs. `service` can be sent to keep your own. Admins only |
+| `GET /api/error-pages/{page}` | `{html}`. Admins only |
+| `POST /api/error-pages/preview` | Form with `html` and `status`, answers the page. Admins only |
+| `GET /error-pages/{page}/{status}` | The page as visitors see it. No sign-in, because Traefik asks for it |
 | `POST /api/test-address` | `{url}`, answers the routes that match, winner first |
 | `GET /api/changes` | Before and after each pending change |
 | `DELETE /api/changes/{section}/{name}` | Discard one. Certificates use `tls/certificates` |
