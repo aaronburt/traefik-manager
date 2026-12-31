@@ -1,7 +1,7 @@
 import { TYPES, CONDITIONS, condition, conditionsFor, isKeyed, newAddress, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, codes, showAddr, PAGE_HTML } from './model.js';
-import { S, V, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, shortText, visitsOf, routeFlow, tryUrl, tryAs, tryResult, breachList, asRoute, asYaml, tlsRules, gutter, isAdmin, navList, logRows, AI_MODEL } from './views.js';
+import { S, V, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, shortText, visitsOf, routeFlow, tryUrl, tryAs, tryResult, breachList, asRoute, asYaml, tlsRules, isAdmin, navList, logRows, AI_MODEL } from './views.js';
 
-import { patch, toast as show } from './ui/ui.js';
+import { patch, toast as show, dress, editors } from './ui/ui.js';
 
 const $ = s => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -116,7 +116,7 @@ const poll = wait => {
     if (S.D) poll();
   }, wait ?? 3000);
 };
-const LISTS = ['routes', 'services', 'middlewares', 'certificates', 'policies'];
+const LISTS = ['routes', 'services', 'middlewares', 'certificates', 'policies', 'changes'];
 const redraw = () => { patch($('#main'), V[S.view]()); };
 const relist = change => { const l = S.lists[S.view]; Object.assign(l, { page: 1 }, change); redraw(); say(many(l.found, S.view.slice(0, -1)) + ' shown'); };
 const update = () => {
@@ -161,9 +161,10 @@ const askPasskey = async (o, make, signal) => {
 const run = async (button, fn, onError = x => toast(x.message)) => {
   if (busy) return;
   busy = true;
-  if (button) button.disabled = true;
+  const spins = button?.matches?.('.u-btn');
+  if (spins) button.setAttribute('aria-busy', 'true'); else if (button) button.disabled = true;
   try { await fn(); } catch (x) { if (!(x instanceof Failed)) { console.error(x); x = new Failed(0, 'Something went wrong in this page. Reload it and try again.'); } if (S.D || S.gate) onError(x); }
-  finally { busy = false; if (button?.isConnected) button.disabled = false; }
+  finally { busy = false; if (spins) button.removeAttribute('aria-busy'); else if (button?.isConnected) button.disabled = false; }
 };
 const passkey = async (button, path, make, done, onError) => {
   dropPasskey();
@@ -230,28 +231,6 @@ const frame = () => {
   if (html !== noteHtml || !list.innerHTML) { const had = list.contains(document.activeElement); noteHtml = html; list.innerHTML = html; if (had) $('#notesx').focus(); }
   keepBar();
 };
-let editors = [], dressing = 0;
-const undress = () => { dressing++; editors.splice(0).forEach(x => x.close()); };
-const dress = async () => {
-  const mine = dressing, plain = () => [...document.querySelectorAll('.code:not(.live) > textarea')].filter(t => !t.closest('details:not([open])'));
-  if (!matchMedia('(pointer: fine)').matches || !plain().length) return;
-  let editor;
-  try { editor = await import('./editor/editor.js'); } catch { return; }
-  if (mine !== dressing) return;
-  if (!$('#editorcss')) document.head.insertAdjacentHTML('beforeend', '<link id="editorcss" rel="stylesheet" href="editor/editor.css">');
-  for (const t of plain()) {
-    const box = t.closest('.code'), had = document.activeElement === t, host = document.createElement('div'), look = getComputedStyle(t);
-    box.append(host); box.classList.add('live');
-    const ed = editor.open(host, {
-      value: t.value, language: box.dataset.lang, label: t.labels[0].textContent, invalid: $(`#${t.id}-e`)?.textContent, size: parseFloat(look.fontSize), family: look.fontFamily,
-      onChange: v => { t.value = v; t.dispatchEvent(new Event('input', { bubbles: true })); },
-    });
-    t.tabIndex = -1; t.setAttribute('aria-hidden', 'true'); t.addEventListener('focus', ed.focus);
-    editors.push(ed);
-    if (had) ed.focus();
-  }
-};
-document.addEventListener('toggle', ev => { if (ev.target.open && ev.target.querySelector?.('.code')) dress(); }, true);
 let showing = 0;
 const showPage = (wait = 0) => {
   clearTimeout(showing);
@@ -278,20 +257,26 @@ const storePage = async d => {
   const r = await api('POST', '/api/error-pages', { name: d.id || d.name, html: d.html, service: d.service || '' });
   Object.assign(d, r, { page: r.query.split('/')[2], kept: d.html });
 };
+let drawn = '';
 const render = focus => {
-  undress();
   if (S.gate) { $('#root').innerHTML = gate(); document.title = (S.gate.step === 'offline' ? 'Not loaded' : 'Sign in') + ' | Traefik Manager'; $(focus || 'h1')?.focus(); return; }
-  if (!$('#app')) { $('#root').innerHTML = shell(); noteHtml = ''; }
+  if (!$('#app')) { $('#root').innerHTML = shell(); noteHtml = drawn = ''; }
   const sc = screenOf(S.view);
   const plug = pluginId(S.view);
   const seen = visitsOf(S.view);
-  $('#main').innerHTML = sc ? screen(sc) : plug ? pluginPage(plug) : seen != null ? V.visitors(seen) : V[S.view]();
+  const again = sc && drawn === S.view;
+  if (again) {
+    if (focus && $('#main').contains(document.activeElement) && !document.activeElement.matches(focus)) document.activeElement.blur();
+    patch($('#main'), screen(sc));
+    document.querySelectorAll('#main details:has(.u-error)').forEach(d => { d.open = true; });
+  } else $('#main').innerHTML = sc ? screen(sc) : plug ? pluginPage(plug) : seen != null ? V.visitors(seen) : V[S.view]();
+  drawn = S.view; dress();
   const list = sc ? sc.list : plug ? 'plugins' : seen != null ? 'overview' : S.view, sec = list === 'request-counts' ? 'routes' : ['access', 'alerts', 'phones', 'passkeys', 'sessions', 'failed-sign-ins', 'policies', 'plugins', 'assist', 'updates', 'restart'].includes(list) ? 'preferences' : list;
   document.querySelectorAll('[data-nav]').forEach(a => a.dataset.nav === sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   document.querySelectorAll('[data-w]').forEach(x => { x.style.width = x.dataset.w + '%'; });
   document.querySelectorAll('[data-h]').forEach(x => { x.style.height = x.dataset.h + '%'; });
   frame();
-  if (sc) { loadFull(sc); loadPage(); dress(); showPage(); }
+  if (sc) { loadFull(sc); loadPage(); if (!again || !$('#shown iframe')) showPage(); }
   if ($('#try')) testAddress();
   if ($('#breaks')) checkPolicy();
   if (S.view === 'overview') requestAnimationFrame(drawMap);
@@ -603,7 +588,7 @@ const WRONG = {
     }
     if (!d.svc) E.svc = 'Choose a service.';
     else if (!find(d.proto, 'services', d.svc) && !d.svc.endsWith('@internal')) E.svc = `${d.svc} does not exist. Choose another service.`;
-    if (!d.ep.length && !d.anyEp && $('#ep-0')) E['ep-0'] = 'Choose at least one entry point.';
+    if (!d.ep.length && !d.anyEp && $('#ep-0')) E.ep = 'Choose at least one entry point.';
     if (d.prio && !/^\d+$/.test(d.prio = d.prio.trim())) E.prio = 'Priority must be a whole number.';
     return E;
   },
@@ -665,7 +650,7 @@ const saveForm = button => {
 };
 const saveCert = (button, d) => {
   const cert = $('#cc').files[0], key = $('#ck').files[0];
-  if (!cert || !key) { d.err = { ...(!cert && { cc: 'Choose a certificate file.' }), ...(!key && { ck: 'Choose a private key file.' }) }; const keep = [$('#cc').files, $('#ck').files]; render('#errs'); $('#cc').files = keep[0]; $('#ck').files = keep[1]; return; }
+  if (!cert || !key) { d.err = { ...(!cert && { cc: 'Choose a certificate file.' }), ...(!key && { ck: 'Choose a private key file.' }) }; return render('#errs'); }
   const body = new FormData();
   body.set('certificate', cert); body.set('key', key); if (d.id) body.set('replace', d.id);
   run(button, async () => { const r = await api('POST', '/api/certificates', body); await load(); back(); saved(r.domains[0] || 'Certificate'); }, formError(d));
@@ -733,19 +718,8 @@ const ACT = {
   quiet: () => { S.quiet = !S.quiet; render('#main [data-a=quiet]'); }, mwmore: t => { const k = t.dataset.id; S.mwOpen[k] = !S.mwOpen[k]; render(`#main [data-a=mwmore][data-id="${CSS.escape(k)}"]`); },
   clear: () => { Object.assign(S.lists[S.view], { q: '', page: 1 }, S.lists[S.view].levels ? { levels: [] } : {}); render('#q'); },
   remove: t => { const [p, w] = t.dataset.kind.split('/'), it = find(p, w, t.dataset.name); if (it) removeItem(null, it.kind, it, () => render('#main h1')); },
-  jump: t => { const x = $('#' + t.dataset.id); const box = x?.closest('details'); if (box) box.open = true; x?.focus(); x?.scrollIntoView({ block: 'center' }); },
-  addaddr: () => edit(d => d.addr.push(newAddress()), '#h' + form().addr.length),
-  deladdr: t => { edit(d => { d.addr.splice(+t.dataset.i, 1); d.err = {}; }, '#h0'); say('Address removed'); },
-  addcond: t => { const i = +t.dataset.i, d = form(); edit(d => d.addr[i].also.push({ type: conditionsFor(d.proto)[0], not: 'is', key: '', value: '' }), `#c${i}-${d.addr[i].also.length}t`); },
-  delcond: t => { const i = +t.dataset.i; edit(d => { d.addr[i].also.splice(+t.dataset.j, 1); d.err = {}; }, '#addcond' + i); say('Condition removed'); },
   custom: () => edit(d => { d.addr.forEach(a => cleanAddress(a, d.proto === 'http')); d.custom = d.addr.some(a => a.host) ? rule(d) : ''; d.err = {}; }, '#custom'),
   simple: () => edit(d => { d.custom = null; d.err = {}; }, '#h0'),
-  mv: t => { if (t.getAttribute('aria-disabled') === 'true') return; const i = +t.dataset.i, n = +t.dataset.d, j = i + n; edit(d => { [d.mw[i], d.mw[j]] = [d.mw[j], d.mw[i]]; }, `#${n < 0 ? 'up' : 'dn'}${j}`); say(`${form().mw[j]} is now ${j + 1} of ${form().mw.length}`); },
-  delmw: t => { const m = form().mw[+t.dataset.i]; edit(d => d.mw.splice(+t.dataset.i, 1), '#addmw'); say(m + ' removed'); },
-  addmw: () => { const m = $('#addmw').value; edit(d => d.mw.push(m), '#addmw'); say(`${m} added as number ${form().mw.length}`); },
-  copy: t => copy($('#' + t.dataset.from), 'YAML copied.'),
-  addurl: () => edit(d => d.servers.push({ url: '', rest: {} }), '#u' + form().servers.length),
-  delurl: t => edit(d => { d.servers.splice(+t.dataset.i, 1); d.err = {}; }, '#u0'),
   codemode: t => {
     const d = form();
     if (d.type === 'errors' && d.isNew && !d.name?.trim()) { d.err = { name: 'Enter a name.' }; return render('#name'); }
@@ -773,7 +747,6 @@ const ACT = {
   keep: t => run(t, async () => { await api('POST', `/api/applied/${t.dataset.id}/confirm`); await load(); update(); $('#main').focus(); toast('Changes kept.'); }),
   drop: t => run(t, async () => { await api('DELETE', `/api/changes/${t.dataset.kind}/${enc(t.dataset.id)}`); await load(); S.applyError = null; render('#main h1'); say('Change discarded'); }),
   apply: t => run(t, async () => {
-    t.textContent = 'Applying';
     const r = await api('POST', '/api/apply');
     await load(); S.applyError = null; poll();
     const to = V[S.from] && S.from !== 'changes' ? S.from : 'overview';
@@ -894,13 +867,8 @@ document.addEventListener('click', ev => {
   if (ev.target.id === 'pal') { const r = ev.target.getBoundingClientRect(); if (ev.clientY < r.top || ev.clientY > r.bottom || ev.clientX < r.left || ev.clientX > r.right) ev.target.close(); }
 });
 document.addEventListener('submit', ev => { ev.preventDefault(); SUBMIT[ev.target.id]?.(ev.submitter || ev.target.querySelector('button:not([type=button])')); });
-document.addEventListener('scroll', ev => { if (ev.target.matches?.('.code > textarea')) ev.target.previousElementSibling && (ev.target.previousElementSibling.scrollTop = ev.target.scrollTop); }, true);
 document.addEventListener('keydown', ev => {
   const t = ev.target;
-  if (t.matches?.('.code > textarea') && ev.key === 'Enter' && !ev.ctrlKey && !ev.metaKey && !ev.isComposing) {
-    ev.preventDefault(); const line = t.value.slice(0, t.selectionStart).split('\n').pop();
-    t.setRangeText('\n' + line.match(/^ */)[0] + (line.endsWith(':') ? '  ' : ''), t.selectionStart, t.selectionEnd, 'end'); t.dispatchEvent(new Event('input', { bubbles: true })); return;
-  }
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k' && S.D) { ev.preventDefault(); palette(); }
   if (ev.key === 'Escape' && $('#nav')?.classList.contains('open')) { menu(false); $('#menu').focus(); }
   if (t.id === 'pq') {
@@ -931,13 +899,12 @@ document.addEventListener('input', ev => {
   }
   const d = form();
   if (!f || !d || !t.closest('#form')) return;
-  if (t.closest('.code')) t.closest('.code').firstElementChild.textContent = gutter(t.value);
   d.dirty = true;
   if (f === 'ep') { d.ep = [...document.querySelectorAll('[data-f=ep]:checked')].map(x => x.value); }
   else if (f === 'routes' || f === 'mw') d[f === 'mw' ? 'mw' : d.all ? 'except' : 'chosen'] = JSON.parse(t.value);
   else { const p = f.split('.'), last = p.pop(); p.reduce((o, k) => o[k], d)[last] = t.type === 'checkbox' ? t.checked : t.value; }
-  if (d.type === 'errors') showPage(500);
-  if ('r' in t.dataset) { reshape(d, f, screenOf(S.view)); render('#' + t.id); } else refresh();
+  if (f === 'html' || f === 'v.status') showPage(500);
+  if ('r' in t.dataset) { reshape(d, f, screenOf(S.view)); render(t.id && '#' + t.id); } else refresh();
 });
 document.addEventListener('change', ev => {
   const t = ev.target;
@@ -957,6 +924,17 @@ document.addEventListener('change', ev => {
   }, x => { toast(x.message); render('#' + t.id); });
   if (t.id === 'polon') run(t, async () => { await api('PUT', '/api/policies', { on: t.checked }); await load(); render('#polon'); toast(t.checked ? 'Policies are on.' : 'Policies are off.'); }, x => { toast(x.message); render('#polon'); });
   if (t.id === 'idle') run(t, async () => { await api('PUT', '/api/settings/idle', { minutes: +t.value }); S.settings.idleMinutes = +t.value; toast('Sign-in rules saved.'); });
+});
+const ROWS = {
+  addresses: { add: d => d.addr.push(newAddress()), remove: (d, i) => d.addr.splice(i, 1) },
+  conds: { add: (d, _, n) => d.addr[n].also.push({ type: conditionsFor(d.proto)[0], not: 'is', key: '', value: '' }), remove: (d, i, n) => d.addr[n].also.splice(i, 1) },
+  servers: { add: d => d.servers.push({ url: '', rest: {} }), remove: (d, i) => d.servers.splice(i, 1) },
+  chain: { order: (d, ids) => { d.mw = ids; }, remove: (d, i) => d.mw.splice(i, 1) },
+};
+for (const [type, what] of [['ui-add', 'add'], ['ui-remove', 'remove'], ['ui-order', 'order']]) document.addEventListener(type, ev => {
+  const d = form(), [name, n] = ev.target.id.split('-'), change = ROWS[name]?.[what]; if (!d || !change) return;
+  change(d, ev.detail.index ?? ev.detail.ids, +n); d.dirty = true; if (what === 'remove') d.err = {};
+  render();
 });
 document.addEventListener('ui-sort', ev => { if (S.lists[ev.target.id]) { S.lists[ev.target.id].sort = ev.detail; relist(); } });
 document.addEventListener('ui-page', ev => { if (S.lists[ev.target.id]) { S.lists[ev.target.id].page = ev.detail.page; redraw(); scrollTo(0, 0); } });
@@ -994,6 +972,7 @@ const applyPrefs = () => {
 };
 try { Object.assign(S.prefs, JSON.parse(localStorage.traefikManager || '{}')); } catch { }
 applyPrefs();
+editors(new URL('./editor/', import.meta.url).href);
 
 const failedSSO = location.hash.match(/^#sign-in-failed-(\w+)$/);
 if (failedSSO) history.replaceState(null, '', '#overview');
