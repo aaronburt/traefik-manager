@@ -207,13 +207,38 @@ an entry open.
   query strings and without this panel's own background requests. After the
   manager restarts, it only has those still in the access log.
 
+## Route policies
+
+Optional rules for your routes, under Settings, Route policies. A policy covers
+every route, with exceptions, or only the ones you choose. Each covered route
+needs at least one of:
+
+- a middleware you pick, such as your sign-in page
+- **Local addresses only**: an IP allowlist with nothing but private ranges in it
+  (including `100.64.0.0/10`, which Tailscale uses)
+
+A middleware also counts inside a chain, on the route's service, on its parent
+routes, or on every entry point the route uses. If a route has to have two
+things, make two policies.
+
+**In the manager**, a change that would break a policy is refused, both when you
+save and when you apply. That includes changing a middleware that other routes
+rely on. Undoing the last apply is always allowed.
+
+**In files edited by hand**, nothing is blocked or switched off. The route keeps
+working, and shows a warning in the list, in Notifications and in your alerts.
+
+A policy looks at which middlewares a route has, not at what they do, so it can't
+tell whether a sign-in middleware is set up well. UDP routes can't have
+middlewares, so make them exceptions.
+
 ## Alerts
 
 Admins can add webhooks under Settings, Alerts: Discord, [ntfy](https://ntfy.sh),
 or any address that takes JSON. A message is sent when:
 
 - a certificate expires within 14 days, has expired, or fails to renew
-- a route stops working
+- a route stops working, or breaks a [policy](#route-policies)
 - a server fails its health check (Traefik only checks services that have one)
 - the manager can't reach Traefik
 - there are many failed sign-ins to the panel, 20 in 15 minutes unless you change it

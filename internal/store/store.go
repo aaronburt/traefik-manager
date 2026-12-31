@@ -68,6 +68,15 @@ type Plugin struct {
 	Settings map[string]string `json:"settings,omitempty"`
 }
 
+type Policy struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	All         bool     `json:"all"`
+	Routes      []string `json:"routes"`
+	Middlewares []string `json:"middlewares"`
+	Local       bool     `json:"local"`
+}
+
 type Webhook struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
@@ -127,6 +136,15 @@ type Data struct {
 	Drafts      map[string]Draft   `json:"drafts"`
 	Applied     *Applied           `json:"applied,omitempty"`
 	Webhooks    []Webhook          `json:"webhooks,omitempty"`
+	Policies    []Policy           `json:"policies,omitempty"`
+	PoliciesOff bool               `json:"policiesOff,omitempty"`
+}
+
+func (d *Data) ActivePolicies() []Policy {
+	if d.PoliciesOff {
+		return nil
+	}
+	return d.Policies
 }
 
 func (d *Data) Rules() SignInRules {

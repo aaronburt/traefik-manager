@@ -2,7 +2,7 @@ package traefik
 
 import "slices"
 
-func attached(all []EntryPoint, names []string) []EntryPoint {
+func Attached(all []EntryPoint, names []string) []EntryPoint {
 	var out, defaults []EntryPoint
 	for _, e := range all {
 		switch {
@@ -38,7 +38,7 @@ func InheritedTLS(all []EntryPoint, router map[string]any) (EntryPoint, bool) {
 	if _, own := router["tls"]; own {
 		return EntryPoint{}, false
 	}
-	for _, e := range attached(all, entryPointNames(router)) {
+	for _, e := range Attached(all, entryPointNames(router)) {
 		if e.TLS {
 			return e, true
 		}
@@ -53,7 +53,7 @@ func Schemes(c Candidate, router map[string]any, all []EntryPoint) []Candidate {
 	}
 	c.TLS = true
 	out := []Candidate{c}
-	if slices.ContainsFunc(attached(all, entryPointNames(router)), func(e EntryPoint) bool { return !e.TLS }) {
+	if slices.ContainsFunc(Attached(all, entryPointNames(router)), func(e EntryPoint) bool { return !e.TLS }) {
 		c.TLS = false
 		out = append(out, c)
 	}
