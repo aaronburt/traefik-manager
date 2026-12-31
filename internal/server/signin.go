@@ -23,7 +23,9 @@ func (s *Server) signInOptions(w http.ResponseWriter, _ *http.Request) {
 			on = append(on, map[string]string{"id": p.ID, "button": c.Button})
 		}
 	}
-	reply(w, 200, map[string]any{"plugins": on, "needsFirstAdmin": len(d.People) == 0})
+	_, passkeys := s.passkeys()
+	passkeys = passkeys && slices.ContainsFunc(d.People, func(p store.Person) bool { return len(p.Passkeys) > 0 })
+	reply(w, 200, map[string]any{"plugins": on, "passkeys": passkeys, "needsFirstAdmin": len(d.People) == 0})
 }
 
 const wrong = "That username or password is not right."
@@ -256,6 +258,7 @@ func (s *Server) setupFinish(w http.ResponseWriter, r *http.Request) {
 		}
 		p := &d.People[i]
 		p.ID, p.Password, p.TOTP, p.TOTPStep, p.Setup, p.SetupUntil = id, hash, secret, step, "", time.Time{}
+		p.Passkeys = nil
 		d.DropSessions(id, "")
 		return nil
 	})

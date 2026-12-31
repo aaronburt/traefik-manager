@@ -14,8 +14,8 @@ hand.
   and you can undo the last apply.
 - **Keep your files.** It edits Traefik's dynamic YAML files, and your comments
   and layout stay.
-- **Sign in safely.** A password and a code from an authenticator app, with
-  admin and viewer accounts.
+- **Sign in safely.** A passkey, or a password and a code from an
+  authenticator app, with admin and viewer accounts.
 
 ![Reviewing two changes, with the values before and after](docs/images/review.png)
 
@@ -230,7 +230,12 @@ off.
 
 ## Signing in
 
-Password and a TOTP code. Single sign-on comes from a plugin.
+Password and a TOTP code, or a passkey. Single sign-on comes from a plugin.
+
+Add a passkey under Settings, Passkeys. Bitwarden and other password managers
+can keep it. Passkeys need `PUBLIC_URL` to be https with a domain name, and stop
+working if that name changes. The password keeps working beside them. Finishing a
+new setup link removes a person's passkeys.
 
 | Role | Can |
 | --- | --- |

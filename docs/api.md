@@ -9,9 +9,11 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 
 | Call | |
 | --- | --- |
-| `GET /api/sign-in` | Which plugins are on, does the first admin exist |
+| `GET /api/sign-in` | Which plugins are on, does anyone have a passkey, does the first admin exist |
 | `POST /api/sign-in` | `{user, password}`, answers `{token}` |
 | `POST /api/sign-in/code` | `{token, code}` |
+| `POST /api/sign-in/passkey/start` | Answers `{token, options}`, with WebAuthn request options as JSON |
+| `POST /api/sign-in/passkey` | `{token, credential}` |
 | `POST /api/sign-out` | |
 | `GET /auth/start/{plugin}` | Sign in with a plugin |
 | `POST /api/setup/start` | `{token}`, answers a TOTP secret and QR code |
@@ -47,6 +49,8 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `GET`, `POST /api/webhooks` | `POST` takes `{name, format, url, token}`, with `format` `discord`, `ntfy` or `json`. Addresses are not given back in full |
 | `POST /api/webhooks/{id}/test`, `DELETE /api/webhooks/{id}` | |
 | `GET /api/plugins`, `GET`, `PUT /api/plugins/{id}` | `PUT` takes `{on, settings}` |
+| `GET /api/passkeys`, `DELETE /api/passkeys/{id}` | Your own passkeys |
+| `POST /api/passkeys/start`, `POST /api/passkeys` | Add one: WebAuthn creation options, then `{token, credential}`. Browser sessions only |
 | `GET /api/devices`, `DELETE /api/devices/{id}` | Phones signed in with the app. Admins see everyone's |
 | `POST /api/devices/pair` | A one-use link and QR code for the app, for 5 minutes. Browser sessions only |
 | `POST /api/devices/claim` | `{code, name}` from that link, answers `{token}` |
