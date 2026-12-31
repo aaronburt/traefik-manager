@@ -355,6 +355,7 @@ class MainActivity : FragmentActivity() {
                 "failed" -> FailedScreen(m)
                 "alerts" -> WebhooksScreen(m)
                 "plugins" -> PluginsScreen(m)
+                "assist" -> AssistScreen(m)
                 "updates" -> UpdatesScreen(m, panel)
                 "restart" -> RestartScreen(m, panel)
                 else -> PhoneSettings(panel)

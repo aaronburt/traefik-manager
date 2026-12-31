@@ -615,7 +615,7 @@ private val SPOTS = listOf(
     Spot("services", "Services"), Spot("middlewares", "Middlewares"), Spot("certificates", "Certificates and TLS rules"),
     Spot("logs", "Logs", true), Spot("sessions", "Sessions and password"), Spot("phones", "Phones"), Spot("passkeys", "Passkeys"),
     Spot("policies", "Route policies", true), Spot("people", "People and sign-in", true), Spot("failed", "Failed sign-ins", true), Spot("alerts", "Alert webhooks", true),
-    Spot("plugins", "Plugins", true), Spot("updates", "Updates", true), Spot("restart", "Restart Traefik", true), Spot("phone", "This phone"),
+    Spot("plugins", "Plugins", true), Spot("assist", "Assist", true), Spot("updates", "Updates", true), Spot("restart", "Restart Traefik", true), Spot("phone", "This phone"),
 )
 
 @Composable

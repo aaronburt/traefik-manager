@@ -164,6 +164,11 @@ class LiveTest {
         until("policies off") { !it.policiesOn }
         api.request("DELETE", "/api/policies/${panel().policies[0].id}")
         until("no policies") { it.policies.isEmpty() }
+        api.request("PUT", "/api/settings/assist", body("on" to false, "provider" to "openai", "address" to "http://127.0.0.1:1/v1", "model" to "small", "key" to "made-up"))
+        val assist = api.obj("GET", "/api/settings/assist")
+        assertTrue(!assist.getBoolean("on") && assist.getBoolean("hasKey"))
+        api.request("DELETE", "/api/settings/assist")
+        assertTrue(!api.obj("GET", "/api/settings/assist").getBoolean("hasKey"))
 
         api.request("POST", "/api/devices/current/mute", JSONObject().put("key", "route|http|shop").put("minutes", 60))
         api.request("POST", "/api/sign-out")
