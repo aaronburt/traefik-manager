@@ -21,7 +21,8 @@ type logState struct {
 	Error    string           `json:"error,omitempty"`
 	Quiet    bool             `json:"quiet,omitempty"`
 	More     bool             `json:"more"`
-	Lines    []traefik.Line   `json:"lines,omitempty"`
+	Assist   string           `json:"assist,omitempty"`
+	Lines    []logLine        `json:"lines,omitempty"`
 	Requests []visits.Request `json:"requests,omitempty"`
 }
 
@@ -67,7 +68,8 @@ func (s *Server) traefikLog(w http.ResponseWriter, r *http.Request, _ store.Pers
 		reply(w, http.StatusOK, logState{State: "broken", Error: why})
 		return
 	}
-	reply(w, http.StatusOK, logState{State: "on", Quiet: s.onlyErrors(), More: more, Lines: l})
+	lines, who := s.askable(l)
+	reply(w, http.StatusOK, logState{State: "on", Quiet: s.onlyErrors(), More: more, Assist: who, Lines: lines})
 }
 
 func (s *Server) requestLog(w http.ResponseWriter, r *http.Request, _ store.Person) {
