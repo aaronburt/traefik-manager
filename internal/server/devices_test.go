@@ -86,9 +86,6 @@ func TestPhoneStaysSignedInUntilRemoved(t *testing.T) {
 	if me() != 200 {
 		t.Fatal("ended like a browser session")
 	}
-	if got := call(t, http.DefaultClient, "POST", h.URL+"/api/devices/pair", token, nil, nil); got != 403 {
-		t.Fatal("a phone added another phone:", got)
-	}
 	var list []deviceInfo
 	call(t, http.DefaultClient, "GET", h.URL+"/api/devices", token, nil, &list)
 	if len(list) != 1 || !list[0].Current || list[0].Name != "Pixel" {
@@ -162,4 +159,59 @@ func totp(t *testing.T, secret string, at time.Time) string {
 	h := m.Sum(nil)
 	n := binary.BigEndian.Uint32(h[h[len(h)-1]&15:]) & 0x7fffffff
 	return fmt.Sprintf("%06d", n%1000000)
+}
+
+func TestPhoneNeedsAFreshCodeToAddAnotherWayIn(t *testing.T) {
+	s, h, browser := setup(t)
+	now := time.Now()
+	s.Now = func() time.Time { return now }
+	token := paired(t, s, h.URL, browser)
+	ask := func(path string, body map[string]any) int {
+		return call(t, http.DefaultClient, "POST", h.URL+path, token, body, nil)
+	}
+	password := func(code string) int {
+		return ask("/api/password", map[string]any{"current": "correct horse battery", "password": "a much better password", "code": code})
+	}
+	if got := ask("/api/devices/pair", map[string]any{"code": "000000x"}); got != 422 {
+		t.Fatal("paired with a wrong code:", got)
+	}
+	code := totp(t, s.Store.Get().People[0].TOTP, now)
+	if got := ask("/api/devices/pair", map[string]any{"code": code}); got != 200 {
+		t.Fatal(got)
+	}
+	if got := password(code); got != 422 {
+		t.Fatal("a code worked twice:", got)
+	}
+	now = now.Add(time.Minute)
+	if got := password(totp(t, s.Store.Get().People[0].TOTP, now)); got != 204 {
+		t.Fatal(got)
+	}
+	if got := call(t, http.DefaultClient, "GET", h.URL+"/api/me", token, nil, nil); got != 200 {
+		t.Fatal("the phone that changed the password was signed out:", got)
+	}
+}
+
+func TestAppPasskeyTrust(t *testing.T) {
+	s, h, _ := setup(t)
+	links := func() int {
+		return call(t, http.DefaultClient, "GET", h.URL+"/.well-known/assetlinks.json", "", nil, nil)
+	}
+	if got := links(); got != 404 {
+		t.Fatal(got)
+	}
+	cert, err := ParseAppCert(strings.Repeat("AB:", 31) + "AB")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.AppCert = cert
+	var out []map[string]any
+	if got := call(t, http.DefaultClient, "GET", h.URL+"/.well-known/assetlinks.json", "", nil, &out); got != 200 || len(out) != 1 {
+		t.Fatal(got, out)
+	}
+	if !strings.Contains(fmt.Sprint(out), "io.github.aaronburt.traefikmanager") {
+		t.Fatal(out)
+	}
+	if _, err := ParseAppCert("abcd"); err == nil {
+		t.Fatal("a short fingerprint was taken")
+	}
 }

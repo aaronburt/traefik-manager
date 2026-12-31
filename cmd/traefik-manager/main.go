@@ -99,6 +99,10 @@ func serve() error {
 		}
 		trusted = append(trusted, p)
 	}
+	appCert, err := server.ParseAppCert(os.Getenv("ANDROID_APP_CERT"))
+	if err != nil {
+		return err
+	}
 	plugins, err := plugin.Parse(os.Getenv("PLUGINS"))
 	if err != nil {
 		return fmt.Errorf("PLUGINS: %w", err)
@@ -116,7 +120,7 @@ func serve() error {
 	}
 	m.Resume()
 	s := &server.Server{
-		Config: m, Store: st, PublicURL: public, Trusted: trusted, Plugins: plugins,
+		Config: m, Store: st, PublicURL: public, Trusted: trusted, Plugins: plugins, AppCert: appCert,
 		StaticFile: os.Getenv("TRAEFIK_STATIC_FILE"), LogFile: os.Getenv("TRAEFIK_LOG_FILE"), RestartSocket: os.Getenv("RESTARTER_SOCKET"),
 	}
 	metrics := env("TRAEFIK_METRICS_URL", strings.TrimSuffix(m.Traefik.Base, "/")+"/metrics")

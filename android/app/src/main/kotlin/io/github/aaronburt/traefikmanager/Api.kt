@@ -33,6 +33,23 @@ class Api(val server: String, var token: String = "") {
         return c
     }
 
+    fun upload(path: String, fields: Map<String, String>, files: Map<String, Pair<String, ByteArray>>) {
+        val edge = "tm" + System.nanoTime().toString(16)
+        val body = java.io.ByteArrayOutputStream()
+        fun line(s: String) = body.write((s + "\r\n").toByteArray())
+        fun part(name: String, file: String?, data: ByteArray) {
+            line("--$edge")
+            line("Content-Disposition: form-data; name=\"$name\"" + if (file != null) "; filename=\"${file.replace("\"", "")}\"" else "")
+            line("")
+            body.write(data)
+            line("")
+        }
+        fields.forEach { (name, value) -> part(name, null, value.toByteArray()) }
+        files.forEach { (name, file) -> part(name, file.first, file.second) }
+        line("--$edge--")
+        send("POST", path, "multipart/form-data; boundary=$edge", body.toByteArray(), false)
+    }
+
     private fun failure(status: Int, body: String): ApiError {
         val o = runCatching { JSONObject(body) }.getOrNull()
         val problems = o?.optJSONArray("problems")?.objects()?.map { it.optString("message") } ?: emptyList()
@@ -40,13 +57,16 @@ class Api(val server: String, var token: String = "") {
         return ApiError(status, message.ifEmpty { "The panel can't be reached ($status)." }, problems)
     }
 
-    fun request(method: String, path: String, body: JSONObject? = null, background: Boolean = false): Any? {
+    fun request(method: String, path: String, body: JSONObject? = null, background: Boolean = false): Any? =
+        send(method, path, "application/json", body?.toString()?.toByteArray(), background)
+
+    private fun send(method: String, path: String, type: String, body: ByteArray?, background: Boolean): Any? {
         try {
             val c = open(method, path, background)
             if (body != null) {
                 c.doOutput = true
-                c.setRequestProperty("Content-Type", "application/json")
-                c.outputStream.use { it.write(body.toString().toByteArray()) }
+                c.setRequestProperty("Content-Type", type)
+                c.outputStream.use { it.write(body) }
             }
             val status = c.responseCode
             val stream: InputStream? = if (status < 400) c.inputStream else c.errorStream

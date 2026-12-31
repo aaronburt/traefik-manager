@@ -25,6 +25,8 @@ import java.util.Date
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
+const val ONLINE = "online"
+private const val AGAIN = 30_000L
 private const val CHANNEL = "alerts"
 private const val MUTE_MINUTES = 60
 
@@ -61,9 +63,22 @@ object Notices {
         manager.notify(key, 0, builder.build())
     }
 
+    private fun watch(context: Context, store: Store, work: WorkManager) {
+        if (!store.signedIn || !store.watch) {
+            work.cancelUniqueWork(ONLINE)
+            context.getSystemService(NotificationManager::class.java).cancel(ONLINE, 0)
+            return
+        }
+        val request = PeriodicWorkRequestBuilder<OnlineWorker>(store.watchMinutes.toLong(), TimeUnit.MINUTES)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        work.enqueueUniquePeriodicWork(ONLINE, ExistingPeriodicWorkPolicy.UPDATE, request)
+    }
+
     fun schedule(context: Context) {
         val store = Store(context)
         val work = WorkManager.getInstance(context)
+        watch(context, store, work)
         val widgets = AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, StatusWidget::class.java))
         if (!store.signedIn || (widgets.isEmpty() && (!store.notify || store.pushing))) {
             work.cancelUniqueWork("poll")
@@ -162,6 +177,38 @@ class PollWorker(context: Context, params: WorkerParameters) : Worker(context, p
             }
             store.seen = now.keys
         }
+        return Result.success()
+    }
+}
+
+fun answers(api: Api): Boolean = try {
+    api.request("GET", "/healthz", background = true)
+    true
+} catch (e: ApiError) {
+    e.status == 401 || e.status == 403
+}
+
+fun twice(again: Long, ask: () -> Boolean): Boolean {
+    if (ask()) return true
+    Thread.sleep(again)
+    return ask()
+}
+
+fun check(context: Context, again: Long = AGAIN) {
+    val store = Store(context)
+    if (!store.signedIn || !store.watch) return
+    val api = Api(store.server)
+    val up = twice(again) { answers(api) }
+    if (up == !store.missed) return
+    store.missed = !up
+    val host = store.server.substringAfter("://")
+    if (up) Notices.show(context, ONLINE, "Traefik Manager is back", "$host answers again.", "ok")
+    else Notices.show(context, ONLINE, "Traefik Manager can't be reached", "$host did not answer twice in a row.", "bad")
+}
+
+class OnlineWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
+    override fun doWork(): Result {
+        check(applicationContext)
         return Result.success()
     }
 }

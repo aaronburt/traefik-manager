@@ -30,9 +30,33 @@ the ntfy server. Instant alerts are for admins.
 
 Without ntfy, and for viewers, the app checks about every 15 minutes.
 
-## What stays on the web panel
+## What it does
 
-Certificates, people, plugins, webhooks, updates and restarting Traefik.
+Everything on the web panel: routes, services, middlewares, certificates and
+TLS rules, logs, visitor details, sessions, phones, passkeys, people and
+sign-in rules, webhooks, plugins, updates and restarting Traefik. Turning on
+request counts or visitor details and restarting Traefik ask for your
+fingerprint or screen lock first.
+
+Adding another way in (another phone, a passkey or a new password) also asks for
+a code from your authenticator app.
+
+## Passkeys in the app
+
+Android only lets an app use a site's passkeys when the site names the app. Set
+`ANDROID_APP_CERT` in the manager's environment to the SHA-256 fingerprint of
+the certificate that signed your APK, and restart it. The app shows the exact
+line under **More, Passkeys**. The server needs to be on https with a domain
+name that your phone can reach.
+
+## Checking the server is online
+
+Alerts come from the manager, so they stop if it does. Turn on **Check the
+server is online** under **More, This phone** and the phone asks every 15
+minutes, hour or 6 hours. It is off until you turn it on. A check that fails is
+tried again 30 seconds later before you are told. Android may delay a check
+while the phone is asleep, and a server you can only reach at home counts as
+offline when you are away.
 
 ## Releasing
 

@@ -60,20 +60,24 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `POST /api/webhooks/{id}/test`, `DELETE /api/webhooks/{id}` | |
 | `GET /api/plugins`, `GET`, `PUT /api/plugins/{id}` | `PUT` takes `{on, settings}` |
 | `GET /api/passkeys`, `DELETE /api/passkeys/{id}` | Your own passkeys |
-| `POST /api/passkeys/start`, `POST /api/passkeys` | Add one: WebAuthn creation options, then `{token, credential}`. Browser sessions only |
+| `POST /api/passkeys/start`, `POST /api/passkeys` | Add one: WebAuthn creation options, then `{token, credential}`. The app sends `{code}` from the authenticator to the first |
 | `GET /api/sessions`, `DELETE /api/sessions/{id}` | The browsers you are signed in on |
 | `POST /api/sessions/end` | `{here, phones}`, ends your other sessions, and with these also this one and your phones |
-| `POST /api/password` | `{current, password, phones}`. Ends your other sessions. Browser sessions only |
+| `POST /api/password` | `{current, password, phones}`. Ends your other sessions. The app also sends `code` |
 | `GET /api/devices`, `DELETE /api/devices/{id}` | Phones signed in with the app. Admins see everyone's |
-| `POST /api/devices/pair` | A one-use link and QR code for the app, for 5 minutes. Browser sessions only |
+| `POST /api/devices/pair` | A one-use link and QR code for the app, for 5 minutes. The app sends `{code}` |
 | `POST /api/devices/claim` | `{code, name}` from that link, answers `{token}` |
 | `PUT`, `DELETE /api/devices/current/push` | `{url, p256dh, auth}`, a Web Push address for this phone. Admins only |
 | `POST /api/devices/current/mute` | `{key, minutes}`, no alerts about one thing on this phone |
 
 The app sends `Authorization: Bearer <token>` in place of the cookie. It gets a
 token from `/api/devices/claim`, or from `/api/sign-in/code` when that has a
-`device` name. A token lasts until the phone is removed, the person is reset or
-removed, or it goes unused for 90 days.
+`device` name, as do `/api/sign-in/passkey` and `/api/setup/finish`. A token
+lasts until the phone is removed, the person is reset or removed, or it goes
+unused for 90 days.
+
+With `ANDROID_APP_CERT` set, `GET /.well-known/assetlinks.json` names the app
+and passkeys made in it are accepted.
 
 `POST` and `PUT` on an entry take one of:
 

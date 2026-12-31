@@ -63,8 +63,9 @@ and `docker compose down` in `try/`.
 
 ## Android app
 
-A native app for a phone: check routes and traffic, edit and apply changes, get
-alerts as notifications and keep a widget on the home screen. See
+A native app for a phone that does what the web panel does, plus alerts as
+notifications, an optional check that the server is online and a widget on the
+home screen. See
 [android/README.md](android/README.md).
 
 ## Updating
@@ -378,6 +379,7 @@ you must set.
 | `RESTARTER_SOCKET` | none | Turns on restarting |
 | `PLUGINS` | none | Such as `oauth=http://oauth:9100`. See Plugins |
 | `TRUSTED_PROXIES` | none | Networks whose `X-Forwarded-For` is believed |
+| `ANDROID_APP_CERT` | none | The Android app's certificate fingerprint, to allow passkeys in the app |
 | `LISTEN` | `:9000` | |
 
 ## Working on it

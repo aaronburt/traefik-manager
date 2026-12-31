@@ -7,7 +7,9 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 
 sealed interface Screen {
-    data class Route(val proto: String, val name: String) : Screen
+    data class Route(val proto: String, val name: String) : Screen {
+        var domain by mutableStateOf("")
+    }
     class Edit(val original: Item?, initial: RouteForm) : Screen {
         var form by mutableStateOf(initial)
         var newName by mutableStateOf("")
@@ -18,9 +20,30 @@ sealed interface Screen {
         var text by mutableStateOf(initial)
     }
 
-    class Service(val proto: String, val name: String, initial: List<String>) : Screen {
-        var servers by mutableStateOf(initial)
+    data class Section(val id: String) : Screen
+
+    class ServiceEdit(initial: ServiceForm, val item: Item?) : Screen {
+        var form by mutableStateOf(initial)
+        var name by mutableStateOf("")
     }
+
+    class MiddlewareEdit(initial: MiddlewareForm, val item: Item?) : Screen {
+        var form by mutableStateOf(initial)
+        var name by mutableStateOf("")
+    }
+
+    class Upload(val id: String, val domains: String) : Screen {
+        var cert by mutableStateOf<Pair<String, ByteArray>?>(null)
+        var key by mutableStateOf<Pair<String, ByteArray>?>(null)
+    }
+
+    class Tls(initial: TlsForm) : Screen {
+        var form by mutableStateOf(initial)
+        var name by mutableStateOf("")
+    }
+
+    data class Plugin(val id: String) : Screen
+    data class Setup(val visits: Boolean) : Screen
 
     data object Review : Screen
 }
@@ -58,6 +81,15 @@ class Model(val app: Application) {
     var visits by mutableStateOf<JSONObject?>(null)
     var visitsError by mutableStateOf("")
     var lockOn by mutableStateOf(store.lock)
+    var zoom by mutableStateOf(store.zoom)
+    var contrast by mutableStateOf(store.contrast)
+    var watchOn by mutableStateOf(store.watch)
+    var watchMinutes by mutableStateOf(store.watchMinutes)
+    var ticks by mutableStateOf(0)
+    var notice by mutableStateOf("")
+    var setup by mutableStateOf<JSONObject?>(null)
+    var setupLink by mutableStateOf("")
+    var guard: (String, () -> Unit) -> Unit = { _, work -> work() }
     var notifyOn by mutableStateOf(store.notify)
 
     private var raw: JSONObject? = null
@@ -66,6 +98,7 @@ class Model(val app: Application) {
 
     fun open(screen: Screen) {
         error = ""
+        notice = ""
         if (screen is Screen.Route) {
             visits = null
             visitsError = ""
@@ -75,13 +108,45 @@ class Model(val app: Application) {
 
     fun back() {
         error = ""
+        notice = ""
         stack.removeLastOrNull()
+    }
+
+    fun watchEvery(minutes: Int) {
+        watchMinutes = minutes
+        store.watchMinutes = minutes
+        Notices.schedule(app)
+    }
+
+    fun watching(on: Boolean) {
+        watchOn = on
+        store.watch = on
+        store.missed = false
+        Notices.schedule(app)
+    }
+
+    fun resize(percent: Int) {
+        zoom = percent
+        store.zoom = percent
+    }
+
+    fun contrasting(on: Boolean) {
+        contrast = on
+        store.contrast = on
+        contrasted(on)
+    }
+
+    fun guarded(title: String, work: () -> Unit) = guard(title, work)
+
+    fun lost() {
+        if (signedIn) forget("You were signed out. Sign in again.")
     }
 
     private fun run(work: suspend () -> Unit) {
         if (busy) return
         busy = true
         error = ""
+        notice = ""
         scope.launch {
             try {
                 work()
@@ -139,6 +204,11 @@ class Model(val app: Application) {
         unregisterPush(app)
         store.clear()
         Notices.schedule(app)
+        watchOn = false
+        watchMinutes = 60
+        zoom = 100
+        contrast = false
+        contrasted(false)
         StatusWidget.draw(app, null)
         signedIn = false
         locked = false
@@ -201,17 +271,34 @@ class Model(val app: Application) {
         connected = true
     }
 
-    fun loadVisits(route: String) {
+    fun loadVisits(route: String, domain: String = "") {
         val p = listOf("1h", "24h", "7d")[visitPeriod]
         val api = store.api()
         scope.launch {
             try {
                 visitsError = ""
-                visits = io { api.obj("GET", "/api/visits?period=$p&route=${enc(route)}") }
+                visits = io { api.obj("GET", "/api/visits?period=$p&route=${enc(route)}&domain=${enc(domain)}") }
             } catch (e: ApiError) {
                 visitsError = e.message.orEmpty()
             }
         }
+    }
+
+    fun act(method: String, path: String, body: JSONObject? = null, done: String = "", then: (Any?) -> Unit = {}) = run {
+        val api = store.api()
+        val result = io { api.request(method, path, body) }
+        ticks++
+        notice = done
+        then(result)
+    }
+
+    fun openService(item: Item) = open(Screen.ServiceEdit(ServiceForm.of(item), item))
+
+    fun openMiddleware(item: Item) = open(Screen.MiddlewareEdit(MiddlewareForm.of(item), item))
+
+    private fun refused(why: String): Boolean {
+        if (why.isNotEmpty()) error = why
+        return why.isNotEmpty()
     }
 
     private fun path(kind: String, name: String) = "/api/config/$kind/${enc(name)}"
@@ -240,7 +327,94 @@ class Model(val app: Application) {
 
     fun saveYaml(s: Screen.Yaml) = save("PUT", s.kind, s.name, JSONObject().put("yaml", s.text))
 
-    fun saveService(item: Item, servers: List<String>) = save("PUT", item.kind, item.name, serviceBody(item, servers))
+    fun delete(kind: String, name: String) = save("DELETE", kind, name, null)
+
+    fun saveService(s: Screen.ServiceEdit) {
+        val f = s.form
+        if (refused(f.problem())) return
+        val name = if (f.isNew) s.name.trim() else f.name
+        save(if (f.isNew) "POST" else "PUT", "${f.proto}/services", name, f.body())
+    }
+
+    private suspend fun hashed(f: MiddlewareForm): MiddlewareForm {
+        if (f.typed?.name != "basicAuth") return f
+        val api = store.api()
+        val scrambled = Regex("^(\\$(2[abxy]?|apr1)\\$|\\{SHA\\})")
+        val users = lines(f.values["users"].orEmpty()).map { line ->
+            val user = line.substringBefore(':')
+            val password = line.substringAfter(':')
+            if (scrambled.containsMatchIn(password)) line
+            else user + ":" + io { api.obj("POST", "/api/hash", JSONObject().put("password", password)) }.getString("hash")
+        }
+        return f.copy(values = f.values + ("users" to users.joinToString("\n")))
+    }
+
+    fun saveMiddleware(s: Screen.MiddlewareEdit) {
+        if (refused(s.form.problem())) return
+        run {
+            val f = hashed(s.form)
+            val name = if (f.isNew) s.name.trim() else f.name
+            val api = store.api()
+            io { api.request(if (f.isNew) "POST" else "PUT", path("${f.proto}/middlewares", name), f.body()) }
+            back()
+            open(Screen.Review)
+        }
+    }
+
+    fun asCode(s: Screen.MiddlewareEdit) = run {
+        val f = hashed(s.form)
+        s.form = f.copy(type = "yaml", yaml = f.code())
+    }
+
+    fun saveTls(s: Screen.Tls) {
+        val f = s.form
+        val name = if (f.isNew) s.name.trim() else f.name
+        save(if (f.isNew || f.unset) "POST" else "PUT", "tls/options", name, f.body())
+    }
+
+    fun upload(s: Screen.Upload) = run {
+        val api = store.api()
+        val cert = s.cert ?: return@run
+        val key = s.key ?: return@run
+        io { api.upload("/api/certificates", if (s.id.isEmpty()) emptyMap() else mapOf("replace" to s.id), mapOf("certificate" to cert, "key" to key)) }
+        back()
+        open(Screen.Review)
+    }
+
+    fun passkeyOptions(then: (String, String) -> Unit) = run {
+        val address = normaliseServer(server)
+        val o = io { Api(address).obj("POST", "/api/sign-in/passkey/start") }
+        then(o.getString("token"), o.getJSONObject("options").toString())
+    }
+
+    fun passkeySignIn(half: String, answer: String) = run {
+        val address = normaliseServer(server)
+        val body = JSONObject().put("token", half).put("credential", JSONObject(answer)).put("device", deviceName)
+        val token = io { Api(address).obj("POST", "/api/sign-in/passkey", body) }.optString("token")
+        if (token.isEmpty()) throw ApiError(0, "Update Traefik Manager on your server to use passkeys in the app.")
+        signedInWith(address, token)
+    }
+
+    fun startSetup() = run {
+        val address = normaliseServer(setupLink.substringBefore("#"))
+        val t = setupLink.substringAfter("#setup-", "").trim()
+        if (address.isEmpty() || t.isEmpty()) throw ApiError(0, "Paste the whole setup link.")
+        val o = io { Api(address).obj("POST", "/api/setup/start", JSONObject().put("token", t)) }
+        server = address
+        setup = o.put("token", t)
+    }
+
+    fun finishSetup(name: String, address: String, password: String, code: String) = run {
+        val o = setup ?: return@run
+        val body = JSONObject().put("token", o.getString("token")).put("name", name).put("email", address)
+            .put("password", password).put("code", code.trim()).put("device", deviceName)
+        val at = server
+        val token = io { Api(at).obj("POST", "/api/setup/finish", body) }.optString("token")
+        if (token.isEmpty()) throw ApiError(0, "Your account is ready. Update Traefik Manager on your server to use the app.")
+        setup = null
+        setupLink = ""
+        signedInWith(at, token)
+    }
 
     fun discard(change: JSONObject) = run {
         val api = store.api()
@@ -262,6 +436,7 @@ class Model(val app: Application) {
 
     fun openAlert(key: String) {
         val parts = key.split('|')
+        if (key == ONLINE) return
         tab = 2
         stack.clear()
         if (parts.size == 3 && parts[0] == "route") open(Screen.Route(parts[1], bare(parts[2])))
@@ -274,7 +449,9 @@ class Model(val app: Application) {
         val p = panel ?: return
         when (kind.substringAfter('/', "")) {
             "routers" -> open(Screen.Route(proto, name))
-            "services" -> p.find("services", proto, name)?.let { open(Screen.Service(proto, it.name, it.servers)) }
+            "services" -> p.find("services", proto, name)?.let(::openService)
+            "middlewares" -> p.find("middlewares", proto, name)?.let(::openMiddleware)
+            "certificates", "options" -> open(Screen.Section("certificates"))
         }
     }
 }

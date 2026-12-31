@@ -191,21 +191,26 @@ func (s *Server) signInCode(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	delete(s.halfs, key)
 	s.mu.Unlock()
-	device := ""
-	if err == nil && in.Device != "" {
-		device, err = s.addDevice(h.person, in.Device)
-	} else if err == nil {
-		err = s.start(w, r, h.person)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	s.signedIn(w, r, h.person, in.Device)
+}
+
+func (s *Server) signedIn(w http.ResponseWriter, r *http.Request, person, device string) {
+	out := map[string]string{"next": "done"}
+	var err error
+	if device != "" {
+		out["token"], err = s.addDevice(person, device)
+	} else {
+		err = s.start(w, r, person)
 	}
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	if device != "" {
-		reply(w, 200, map[string]string{"next": "done", "token": device})
-		return
-	}
-	reply(w, 200, map[string]string{"next": "done"})
+	reply(w, 200, out)
 }
 
 func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
@@ -283,7 +288,7 @@ func (s *Server) setupStart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) setupFinish(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Token, Name, Email, Password, Code string }
+	var in struct{ Token, Name, Email, Password, Code, Device string }
 	if !read(w, r, &in) {
 		return
 	}
@@ -331,14 +336,11 @@ func (s *Server) setupFinish(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	delete(s.totp, key)
 	s.mu.Unlock()
-	if err == nil {
-		err = s.start(w, r, id)
-	}
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	reply(w, 200, map[string]string{"next": "done"})
+	s.signedIn(w, r, id, in.Device)
 }
 
 func newPerson(d *store.Data, name, email, role string) (store.Person, string) {

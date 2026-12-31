@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -89,8 +90,7 @@ func (s *Server) addDevice(person, name string) (string, error) {
 }
 
 func (s *Server) pairDevice(w http.ResponseWriter, r *http.Request, p store.Person) {
-	if _, ok := bearer(r); ok {
-		problem(w, http.StatusForbidden, "Add a phone from the web panel.")
+	if !s.proved(w, r, p) {
 		return
 	}
 	t, now := auth.Token(), s.Now()
@@ -110,6 +110,51 @@ func (s *Server) pairDevice(w http.ResponseWriter, r *http.Request, p store.Pers
 	s.mu.Unlock()
 	reply(w, 200, map[string]string{"link": link, "qr": "data:image/png;base64," + base64.StdEncoding.EncodeToString(img.PNG())})
 }
+
+func (s *Server) proved(w http.ResponseWriter, r *http.Request, p store.Person) bool {
+	if _, ok := bearer(r); !ok {
+		return true
+	}
+	var in struct{ Code string }
+	return read(w, r, &in) && s.code(w, r, p, in.Code)
+}
+
+func (s *Server) code(w http.ResponseWriter, r *http.Request, p store.Person, given string) bool {
+	if p.TOTP == "" {
+		problem(w, http.StatusForbidden, "Set up an authenticator app for your account on the web panel first.")
+		return false
+	}
+	rules := s.Store.Get().Rules()
+	undo, ok := s.take(w, rules, auth.Limit{Key: "app code " + p.ID, Max: rules.Tries})
+	if !ok {
+		s.missed(s.ip(r), p.Email, p.ID, stopped)
+		return false
+	}
+	err := s.Store.Update(func(d *store.Data) error {
+		for i := range d.People {
+			if x := &d.People[i]; x.ID == p.ID {
+				if step, ok := auth.CheckTOTP(x.TOTP, given, x.TOTPStep, s.Now()); ok {
+					x.TOTPStep = step
+					return nil
+				}
+			}
+		}
+		return errBadCode
+	})
+	switch {
+	case errors.Is(err, errBadCode):
+		s.missed(s.ip(r), p.Email, p.ID, wrongCode)
+		problem(w, http.StatusUnprocessableEntity, "That code is not right. Wait for the next one and try again.")
+		return false
+	case err != nil:
+		fail(w, err)
+		return false
+	}
+	undo()
+	return true
+}
+
+var errBadCode = errors.New("bad code")
 
 func (s *Server) claimDevice(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Code, Name string }

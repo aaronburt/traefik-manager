@@ -33,6 +33,7 @@ type Server struct {
 	Store         *store.Store
 	PublicURL     *url.URL
 	Trusted       []netip.Prefix
+	AppCert       []byte
 	Plugins       []plugin.Plugin
 	StaticFile    string
 	LogFile       string
@@ -157,6 +158,7 @@ func (s *Server) Handler() http.Handler {
 	open("POST /api/setup/start", s.setupStart)
 	open("POST /api/setup/finish", s.setupFinish)
 	open("POST /api/devices/claim", s.claimDevice)
+	open("GET /.well-known/assetlinks.json", s.assetLinks)
 	open("GET /auth/start/{id}", s.ssoStart)
 	open("GET /error-pages/{page}/{status}", s.errorPage)
 	open("GET /auth/callback/{id}", s.ssoCallback)

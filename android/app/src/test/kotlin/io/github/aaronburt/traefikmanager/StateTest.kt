@@ -43,12 +43,82 @@ class StateTest {
 
     @Test
     fun editingServersKeepsTheirOtherSettings() {
-        val service = item("""{"kind":"http/services","name":"web","definition":{"loadBalancer":{"servers":[{"url":"http://a","weight":3}],"sticky":{"cookie":{}}}}}""")
-        val lb = serviceBody(service, listOf("http://b", " ", "http://c")).getJSONObject("definition").getJSONObject("loadBalancer")
+        val service = item("""{"kind":"http/services","name":"web","definition":{"loadBalancer":{"servers":[{"url":"http://a","weight":3}],"sticky":{"cookie":{"name":"s"}},"passHostHeader":false}}}""")
+        val body = ServiceForm.of(service).copy(servers = listOf("http://b", "http://c")).body()
+        val lb = body.getJSONObject("definition").getJSONObject("loadBalancer")
         assertEquals(2, lb.getJSONArray("servers").length())
         assertEquals(3, lb.getJSONArray("servers").getJSONObject(0).getInt("weight"))
         assertEquals("http://b", lb.getJSONArray("servers").getJSONObject(0).getString("url"))
-        assertTrue(lb.has("sticky"))
+        assertEquals("s", lb.getJSONObject("sticky").getJSONObject("cookie").getString("name"))
+        assertEquals("passHostHeader: false", body.getString("extra"))
+        assertEquals("", ServiceForm.of(service).problem())
+        assertNotEquals("", ServiceForm("", "http", true, listOf("a:80")).problem())
+    }
+
+    @Test
+    fun aServiceOfAnotherShapeIsEditedAsText() {
+        val form = ServiceForm.of(item("""{"kind":"http/services","name":"split","definition":{"weighted":{"services":[{"name":"a","weight":1}]}}}"""))
+        assertEquals("weighted:\n  services:\n    - name: a\n      weight: 1", form.body().getString("yaml"))
+    }
+
+    @Test
+    fun middlewareFormsKeepExtraSettings() {
+        val limit = item("""{"kind":"http/middlewares","name":"limit","definition":{"rateLimit":{"average":10,"burst":5,"period":"1m"}}}""")
+        val form = MiddlewareForm.of(limit)
+        assertEquals("10", form.values["average"])
+        assertEquals("period: \"1m\"", form.extra)
+        assertEquals(setOf("rateLimit:", "  average: 10", "  burst: 5", "  period: \"1m\""), form.code().split('\n').toSet())
+        assertTrue(form.code().startsWith("rateLimit:\n"))
+        assertNotEquals("", MiddlewareForm("", "http", true, "ipAllowList", mapOf("sourceRange" to "home")).problem())
+        assertEquals("compress: {}", MiddlewareForm("", "http", true, "compress").code())
+    }
+
+    @Test
+    fun tlsRulesKeepExtraSettings() {
+        val form = TlsForm.of(item("""{"kind":"tls/options","name":"modern","definition":{"minVersion":"VersionTLS13","sniStrict":true,"cipherSuites":["A"]}}"""))
+        assertTrue(form.sni)
+        assertEquals("cipherSuites:\n  - A", form.body().getString("extra"))
+        assertEquals("VersionTLS13", form.body().getJSONObject("definition").getString("minVersion"))
+    }
+
+    @Test
+    fun routesCarryEntryPointsPriorityAndTlsRules() {
+        val route = item("""{"kind":"http/routers","name":"a","addresses":[{"host":"a.test"}],"definition":{"service":"web","entryPoints":["web"],"priority":5,"tls":{"options":"modern@file"}}}""")
+        val form = RouteForm.of(route)
+        assertEquals(listOf("web"), form.ports)
+        assertEquals("modern", form.options)
+        assertEquals("modern@file", form.body().getJSONObject("definition").getJSONObject("tls").getString("options"))
+        val changed = form.copy(ports = emptyList(), priority = "", options = "default").body().getJSONObject("definition")
+        assertFalse(changed.has("entryPoints"))
+        assertFalse(changed.has("priority"))
+        assertFalse(changed.getJSONObject("tls").has("options"))
+    }
+
+    @Test
+    fun aNewRouteStartsOnTheSecurePort() {
+        val panel = Panel(JSONObject("""{"overview":{"entryPoints":[{"name":"web","port":80},{"name":"websecure","port":443}],"resolvers":[{"name":"le","challenge":"dns"}]}}"""))
+        assertEquals(listOf("websecure"), panel.newRoute().ports)
+        assertEquals("r:le", panel.newRoute().https)
+        assertEquals("(Host(`a.test`) && PathPrefix(`/x`)) || Host(`b.test`)", ruleFor(listOf(Address("a.test", "prefix", "/x"), Address("b.test")), "http"))
+    }
+
+    @Test
+    fun visitorsGroupByApp() {
+        val rows = listOf("""{"agent":"curl/8.1","n":2,"errors":1}""", """{"agent":"curl/7.0","n":3}""", """{"agent":"Wget/1","n":1}""").map { JSONObject(it) }
+        assertEquals(listOf(Triple("curl", 5, 1), Triple("Wget", 1, 0)), byApp(rows))
+    }
+
+    @Test
+    fun theOnlineCheckAsksTwiceBeforeGivingUp() {
+        var asked = 0
+        assertTrue(twice(0) { ++asked == 2 })
+        assertEquals(2, asked)
+        asked = 0
+        assertFalse(twice(0) { asked++; false })
+        assertEquals(2, asked)
+        asked = 0
+        assertTrue(twice(0) { asked++; true })
+        assertEquals(1, asked)
     }
 
     @Test

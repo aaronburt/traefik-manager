@@ -2,8 +2,12 @@ package server
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -71,12 +75,46 @@ func (s *Server) passkeys() (*webauthn.WebAuthn, bool) {
 	if p := s.PublicURL.Port(); p != "" && !(s.PublicURL.Scheme == "https" && p == "443") && !(s.PublicURL.Scheme == "http" && p == "80") {
 		origin += ":" + p
 	}
+	var apps []string
+	if len(s.AppCert) > 0 {
+		apps = append(apps, "android:apk-key-hash:"+base64.RawURLEncoding.EncodeToString(s.AppCert))
+	}
 	resident := true
 	w, err := webauthn.New(&webauthn.Config{
-		RPID: host, RPDisplayName: "Traefik Manager", RPOrigins: []string{origin}, AttestationPreference: protocol.PreferNoAttestation,
+		RPID: host, RPDisplayName: "Traefik Manager", RPOrigins: []string{origin}, RPOpaqueOrigins: apps, AttestationPreference: protocol.PreferNoAttestation,
 		AuthenticatorSelection: protocol.AuthenticatorSelection{RequireResidentKey: &resident, ResidentKey: protocol.ResidentKeyRequirementRequired, UserVerification: protocol.VerificationRequired},
 	})
 	return w, err == nil
+}
+
+const appID = "io.github.aaronburt.traefikmanager"
+
+func ParseAppCert(v string) ([]byte, error) {
+	b, err := hex.DecodeString(strings.ReplaceAll(strings.TrimSpace(v), ":", ""))
+	if err != nil || len(b) != sha256.Size && len(b) != 0 {
+		return nil, errors.New("ANDROID_APP_CERT must be the SHA-256 fingerprint of the app's signing certificate")
+	}
+	return b, nil
+}
+
+func (s *Server) appPasskeys() bool {
+	_, ok := s.passkeys()
+	return ok && len(s.AppCert) > 0
+}
+
+func (s *Server) assetLinks(w http.ResponseWriter, r *http.Request) {
+	if len(s.AppCert) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	var pairs []string
+	for _, b := range s.AppCert {
+		pairs = append(pairs, fmt.Sprintf("%02X", b))
+	}
+	reply(w, 200, []any{map[string]any{
+		"relation": []string{"delegate_permission/common.get_login_creds"},
+		"target":   map[string]any{"namespace": "android_app", "package_name": appID, "sha256_cert_fingerprints": []string{strings.Join(pairs, ":")}},
+	}})
 }
 
 const noPasskeys = "Passkeys need the panel to be on https with a domain name."
@@ -151,6 +189,7 @@ func (s *Server) passkeySignIn(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Token      string
 		Credential json.RawMessage
+		Device     string
 	}
 	if !read(w, r, &in) {
 		return
@@ -213,13 +252,10 @@ func (s *Server) passkeySignIn(w http.ResponseWriter, r *http.Request) {
 	}
 	undo()
 	if err == nil {
-		err = s.start(w, r, id)
-	}
-	if err != nil {
-		fail(w, err)
+		s.signedIn(w, r, id, in.Device)
 		return
 	}
-	reply(w, 200, map[string]string{"next": "done"})
+	fail(w, err)
 }
 
 type passkeyInfo struct {
@@ -239,19 +275,11 @@ func (s *Server) listPasskeys(w http.ResponseWriter, _ *http.Request, p store.Pe
 		out = append(out, x)
 	}
 	_, ok := s.passkeys()
-	reply(w, 200, map[string]any{"available": ok, "passkeys": out})
-}
-
-func fromApp(w http.ResponseWriter, r *http.Request) bool {
-	_, ok := bearer(r)
-	if ok {
-		problem(w, http.StatusForbidden, "Add a passkey from the web panel.")
-	}
-	return ok
+	reply(w, 200, map[string]any{"available": ok, "app": s.appPasskeys(), "passkeys": out})
 }
 
 func (s *Server) addPasskeyStart(w http.ResponseWriter, r *http.Request, p store.Person) {
-	if fromApp(w, r) {
+	if !s.proved(w, r, p) {
 		return
 	}
 	a, ok := s.passkeysOrRefuse(w)
@@ -275,7 +303,7 @@ func (s *Server) addPasskey(w http.ResponseWriter, r *http.Request, p store.Pers
 		Token      string
 		Credential json.RawMessage
 	}
-	if fromApp(w, r) || !read(w, r, &in) {
+	if !read(w, r, &in) {
 		return
 	}
 	a, ok := s.passkeysOrRefuse(w)

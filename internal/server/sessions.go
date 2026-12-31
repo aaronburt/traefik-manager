@@ -169,12 +169,8 @@ func allowed(password string) bool {
 
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request, p store.Person) {
 	var in struct {
-		Current, Password string
-		Phones            bool
-	}
-	if _, ok := bearer(r); ok {
-		problem(w, http.StatusForbidden, "Change your password from the web panel.")
-		return
+		Current, Password, Code string
+		Phones                  bool
 	}
 	if !read(w, r, &in) {
 		return
@@ -195,6 +191,9 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request, p store.
 		return
 	}
 	undo()
+	if _, ok := bearer(r); ok && !s.code(w, r, p, in.Code) {
+		return
+	}
 	hash, keep := auth.Hash(in.Password), s.current(r)
 	s.edit(w, func(d *store.Data) string {
 		i := slices.IndexFunc(d.People, func(x store.Person) bool { return x.ID == p.ID })
