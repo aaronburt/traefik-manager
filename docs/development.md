@@ -34,6 +34,29 @@ release that added each setting:
 go run ./tools/since DIR_3.0 DIR_3.1 ... # one unpacked Traefik module per release, writes since.json
 ```
 
+## Components
+
+`web/ui` holds the page's shared components, so that a button or a table looks
+and works the same on every screen. The screens don't use them yet.
+
+- `parts.js` has a function for each component. It returns HTML, and escapes
+  every value put into it.
+- `live.js` handles clicks and keys for all of them. Load it once.
+- `html.js` has the `html` template tag, and `patch`, which updates part of the
+  page without losing focus, typing, open menus or open details.
+- `ui.css` has the colours, sizes and styles.
+
+To see them all, serve `web` with any static file server and open
+`/ui/gallery/`. The gallery is not part of the built program. To check them in
+Chrome, including for accessibility:
+
+```sh
+cd web/ui/check && npm ci --ignore-scripts && npm run check
+```
+
+Set `CHROME` to use another Chromium. Add a name after `--` to run only the
+checks that contain it, such as `npm run check -- menu`.
+
 ## Releasing
 
 Every merge into `main` is a release. It runs CI, publishes both images as the

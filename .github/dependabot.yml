@@ -15,6 +15,12 @@ updates:
     cooldown: {default-days: 7}
     groups:
       editor: {patterns: ["*"]}
+  - package-ecosystem: npm
+    directory: /web/ui/check
+    schedule: {interval: weekly}
+    cooldown: {default-days: 7}
+    groups:
+      check: {patterns: ["*"]}
   - package-ecosystem: docker
     directory: /
     schedule: {interval: weekly}

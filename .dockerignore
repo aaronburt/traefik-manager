@@ -6,3 +6,5 @@ try
 android
 web/editor/node_modules
 web/editor/dist
+web/ui/check
+web/ui/gallery

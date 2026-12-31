@@ -1,0 +1,12 @@
+{
+  "name": "traefik-manager-ui-check",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node check.js"
+  },
+  "devDependencies": {
+    "axe-core": "4.11.0",
+    "playwright-core": "1.63.0"
+  }
+}
