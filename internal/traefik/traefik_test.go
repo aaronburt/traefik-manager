@@ -46,6 +46,11 @@ func TestRules(t *testing.T) {
 	for _, r := range []string{
 		"Host(`a.b`)", "Host(`a.b`) && PathPrefix(`/x`)", "Host(`a.b`) || (Host(`c.d`) && Path(`/y`))",
 		"HostRegexp(`^[^.]+\\.a\\.b$`)", "Host(`a.b`) && PathRegexp(`^/(a|b)||c$`)",
+		"PathPrefix(`/`)", "PathPrefix(`/x`)", "Host(`a`) && Method(`GET`)", "!Host(`a`)", "HostRegexp(`.+`)",
+		"Method(`GET`) || Method(`POST`)", "ClientIP(`10.0.0.0/8`) && Host(`a.b`)", "Host(`*.a.b`)",
+		"Host(`a.b`) && (Method(`GET`) || Method(`POST`)) && !ClientIP(`10.0.0.0/8`) && !ClientIP(`::1`)",
+		"Host(`a.b`) && Header(`X-A`, `(1, 2)`) && HeaderRegexp(`X-B`, `^a|b$`) && Query(`q`, `1`) && QueryRegexp(`r`, `.`) && Query(`s`)",
+		"(Host(`a.b`) && PathPrefix(`/x`) && !PathPrefix(`/x/y`)) || Host(`c.d`) || (PathRegexp(`^/z`) && HostRegexp(`^(a|b)$`))",
 	} {
 		as := ParseRule("http", r)
 		if as == nil || BuildRule("http", as) != r {
@@ -55,10 +60,31 @@ func TestRules(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	for _, r := range []string{"Host(`a`) && Method(`GET`)", "!Host(`a`)", "HostRegexp(`.+`)", "Host(`a`) && (Path(`/a`) || Path(`/b`))"} {
+	for _, r := range []string{
+		"HostSNI(`*`)", "HostSNI(`a.b`) && ALPN(`h2`)", "HostSNI(`a.b`) && !ClientIP(`10.0.0.1`)", "HostSNIRegexp(`^a`)",
+		"HostSNI(`*`) && (ClientIP(`10.0.0.1`) || ClientIP(`10.0.0.2`))",
+	} {
+		as := ParseRule("tcp", r)
+		if as == nil || BuildRule("tcp", as) != r {
+			t.Errorf("%s -> %v", r, as)
+		}
+		if err := CheckRule("tcp", r, ""); err != nil {
+			t.Error(err)
+		}
+	}
+	if as := ParseRule("http", "Host(`a.b`) && (Method(`GET`) || Method(`POST`))"); len(as) != 1 || len(as[0].Also) != 1 || !slices.Equal(as[0].Also[0].Values, []string{"GET", "POST"}) {
+		t.Error(as)
+	}
+	for _, r := range []string{
+		"Host(`a`) && (Path(`/a`) || Path(`/b`))", "Host(`a`) && (Method(`GET`) || ClientIP(`::1`))", "(Host(`a`) || Host(`b`)) && Path(`/a`)",
+		"Host(`a`) && (!Method(`GET`) || !Method(`PUT`))", "!(Host(`a`) && Path(`/b`))", "Host(\"a`b\")", "Host(`a`, `b`)", "Other(`a`)",
+	} {
 		if as := ParseRule("http", r); as != nil {
 			t.Errorf("%s -> %v", r, as)
 		}
+	}
+	if as := ParseRule("tcp", "ClientIP(`10.0.0.1`)"); as != nil {
+		t.Error(as)
 	}
 	for _, r := range []string{"", "Hots(`a`)", "Host(`a`", "Host(a)"} {
 		if CheckRule("http", r, "") == nil {
@@ -70,6 +96,19 @@ func TestRules(t *testing.T) {
 	}
 	if d := Domains("http", "Host(`a.b`) || HostRegexp(`^[^.]+\\.c\\.d$`)"); !slices.Equal(d, []string{"a.b", "*.c.d"}) {
 		t.Error(d)
+	}
+}
+
+func TestMatchRequest(t *testing.T) {
+	u, _ := url.Parse("http://a.b/x?q=1")
+	r := Request{URL: u, Method: "post", IP: "10.1.2.3", Headers: map[string]string{"x-key": "v"}}
+	for rule, want := range map[string]bool{
+		"Method(`POST`)": true, "Method(`GET`)": false, "ClientIP(`10.0.0.0/8`)": true, "!ClientIP(`10.0.0.0/8`)": false,
+		"Header(`X-Key`, `v`)": true, "Header(`X-Key`, `w`)": false, "Query(`q`, `1`)": true, "Query(`q`)": false,
+	} {
+		if got := len(MatchRequest(r, []Candidate{{Name: "r", Rule: rule}})) == 1; got != want {
+			t.Errorf("%s: %v", rule, got)
+		}
 	}
 }
 

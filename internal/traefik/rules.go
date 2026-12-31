@@ -1,6 +1,9 @@
 package traefik
 
 import (
+	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,94 +17,251 @@ import (
 	tcpmuxer "github.com/traefik/traefik/v3/pkg/muxer/tcp"
 
 	"github.com/traefik/traefik/v3/pkg/middlewares/requestdecorator"
+	"github.com/traefik/traefik/v3/pkg/rules"
+	"github.com/vulcand/predicate"
 )
 
 type Address struct {
-	Host  string `json:"host"`
-	Match string `json:"match"`
-	Path  string `json:"path"`
+	Host  string      `json:"host"`
+	Match string      `json:"match"`
+	Path  string      `json:"path"`
+	Also  []Condition `json:"also,omitempty"`
 }
 
-var matchers = map[string]string{"prefix": "PathPrefix", "exact": "Path", "regex": "PathRegexp"}
-
-func BuildRule(proto string, as []Address) string {
-	parts := make([]string, len(as))
-	for i, a := range as {
-		if proto == "tcp" {
-			parts[i] = "HostSNI(`" + a.Host + "`)"
-			continue
-		}
-		s := "Host(`" + a.Host + "`)"
-		if d, ok := strings.CutPrefix(a.Host, "*"); ok {
-			s = "HostRegexp(`^[^.]+" + regexp.QuoteMeta(d) + "$`)"
-		}
-		if m, ok := matchers[a.Match]; ok {
-			s += " && " + m + "(`" + a.Path + "`)"
-			if len(as) > 1 {
-				s = "(" + s + ")"
-			}
-		}
-		parts[i] = s
-	}
-	return strings.Join(parts, " || ")
+type Condition struct {
+	Type   string   `json:"type"`
+	Not    bool     `json:"not,omitempty"`
+	Key    string   `json:"key,omitempty"`
+	Values []string `json:"values"`
 }
+
+const AnyHost = "*"
 
 var (
-	term     = regexp.MustCompile("^(Host|HostRegexp|HostSNI)\\(`([^`]+)`\\)(?:\\s*&&\\s*(PathPrefix|Path|PathRegexp)\\(`([^`]+)`\\))?$")
-	wildcard = regexp.MustCompile(`^\^\[\^\.\]\+\\\.(.+)\$$`)
+	matchers = map[string]string{"prefix": "PathPrefix", "exact": "Path", "regex": "PathRegexp"}
+	types    = map[string][]string{
+		"http": {"Host", "HostRegexp", "Path", "PathPrefix", "PathRegexp", "Method", "Header", "HeaderRegexp", "Query", "QueryRegexp", "ClientIP"},
+		"tcp":  {"HostSNI", "HostSNIRegexp", "ClientIP", "ALPN"},
+	}
+	keyed = []string{"Header", "HeaderRegexp", "Query", "QueryRegexp"}
+	lists = []string{"Method", "ClientIP", "ALPN"}
 )
 
-func ParseRule(proto, rule string) []Address {
-	var out []Address
-	for _, p := range splitOr(strings.Join(strings.Fields(rule), " ")) {
-		p = strings.TrimSpace(p)
-		if strings.HasPrefix(p, "(") && strings.HasSuffix(p, ")") {
-			p = strings.TrimSpace(p[1 : len(p)-1])
+func (c Condition) Check(proto string) error {
+	if !slices.Contains(types[proto], c.Type) {
+		return fmt.Errorf("%q is not a condition for this kind of route", c.Type)
+	}
+	if slices.Contains(keyed, c.Type) && c.Key == "" {
+		return fmt.Errorf("enter a name for the %s condition", c.Type)
+	}
+	if !slices.Contains(keyed, c.Type) && c.Key != "" {
+		return fmt.Errorf("a %s condition has no name", c.Type)
+	}
+	if len(c.Values) == 0 && c.Type != "Query" {
+		return fmt.Errorf("enter a value for the %s condition", c.Type)
+	}
+	if len(c.Values) > 1 && !slices.Contains(lists, c.Type) {
+		return fmt.Errorf("a %s condition takes one value", c.Type)
+	}
+	for _, v := range append([]string{c.Key}, c.Values...) {
+		if strings.Contains(v, "`") {
+			return errors.New("remove the backtick from the condition")
 		}
-		m := term.FindStringSubmatch(p)
-		if m == nil || (m[1] == "HostSNI") != (proto == "tcp") {
-			return nil
-		}
-		a := Address{Host: m[2], Match: "all"}
-		if m[1] == "HostRegexp" {
-			w := wildcard.FindStringSubmatch(m[2])
-			if w == nil {
-				return nil
-			}
-			a.Host = "*." + strings.ReplaceAll(w[1], `\`, "")
-			if BuildRule(proto, []Address{a}) != "HostRegexp(`"+m[2]+"`)" {
-				return nil
-			}
-		}
-		for k, v := range matchers {
-			if v == m[3] {
-				a.Match, a.Path = k, m[4]
-			}
-		}
-		out = append(out, a)
+	}
+	if slices.Contains(c.Values, "") {
+		return fmt.Errorf("enter a value for the %s condition", c.Type)
+	}
+	return nil
+}
+
+func (c Condition) terms() []string {
+	if c.Key != "" {
+		return []string{call(c.Type, append([]string{c.Key}, c.Values...)...)}
+	}
+	out := make([]string, len(c.Values))
+	for i, v := range c.Values {
+		out[i] = call(c.Type, v)
 	}
 	return out
 }
 
-func splitOr(s string) []string {
+func call(name string, args ...string) string {
+	return name + "(`" + strings.Join(args, "`, `") + "`)"
+}
+
+func (a Address) terms(proto string) []string {
 	var out []string
-	depth, quoted, from := 0, false, 0
-	for i := 0; i < len(s); i++ {
-		switch c := s[i]; {
-		case c == '`':
-			quoted = !quoted
-		case quoted:
-		case c == '(':
-			depth++
-		case c == ')':
-			depth--
-		case c == '|' && depth == 0 && i+1 < len(s) && s[i+1] == '|':
-			out = append(out, s[from:i])
-			i++
-			from = i + 1
+	switch d, wild := strings.CutPrefix(a.Host, "*."); {
+	case a.Host == AnyHost && (proto == "http" || slices.ContainsFunc(a.Also, func(c Condition) bool { return !c.Not && strings.HasPrefix(c.Type, "HostSNI") })):
+	case proto == "tcp":
+		out = append(out, call("HostSNI", a.Host))
+	case wild:
+		out = append(out, call("HostRegexp", `^[^.]+`+regexp.QuoteMeta("."+d)+"$"))
+	default:
+		out = append(out, call("Host", a.Host))
+	}
+	if m, ok := matchers[a.Match]; ok && proto != "tcp" {
+		out = append(out, call(m, a.Path))
+	}
+	for _, c := range a.Also {
+		ts := c.terms()
+		switch {
+		case c.Not:
+			for _, t := range ts {
+				out = append(out, "!"+t)
+			}
+		case len(ts) > 1 && len(out)+len(a.Also) > 1:
+			out = append(out, "("+strings.Join(ts, " || ")+")")
+		default:
+			out = append(out, strings.Join(ts, " || "))
 		}
 	}
-	return append(out, s[from:])
+	if len(out) == 0 {
+		out = append(out, call("PathPrefix", "/"))
+	}
+	return out
+}
+
+func BuildRule(proto string, as []Address) string {
+	parts := make([]string, len(as))
+	for i, a := range as {
+		ts := a.terms(proto)
+		parts[i] = strings.Join(ts, " && ")
+		if len(ts) > 1 && len(as) > 1 {
+			parts[i] = "(" + parts[i] + ")"
+		}
+	}
+	return strings.Join(parts, " || ")
+}
+
+func Simple(as []Address) bool {
+	return !slices.ContainsFunc(as, func(a Address) bool { return len(a.Also) > 0 })
+}
+
+var (
+	wildcard = regexp.MustCompile(`^\^\[\^\.\]\+\\\.(.+)\$$`)
+	loose    = strings.NewReplacer(" ", "", "\t", "", "\n", "", "\r", "", "(", "", ")", "")
+	trees    = map[string]predicate.Parser{"http": treeParser("http"), "tcp": treeParser("tcp")}
+)
+
+func treeParser(proto string) predicate.Parser {
+	p, err := rules.NewParser(types[proto])
+	if err != nil {
+		panic(err)
+	}
+	return p
+}
+
+func ParseRule(proto, rule string) []Address {
+	p := trees[proto]
+	if p == nil || strings.TrimSpace(rule) == "" {
+		return nil
+	}
+	v, err := p.Parse(rule)
+	if err != nil {
+		return nil
+	}
+	build, ok := v.(rules.TreeBuilder)
+	if !ok {
+		return nil
+	}
+	var out []Address
+	for _, group := range split(build(), "or") {
+		cs, ok := conditions(proto, group)
+		if !ok {
+			return nil
+		}
+		a := address(proto, cs)
+		if n := len(out); n > 0 && bareList(a) && bareList(out[n-1]) && out[n-1].Also[0].Type == a.Also[0].Type {
+			out[n-1].Also[0].Values = append(out[n-1].Also[0].Values, a.Also[0].Values...)
+			continue
+		}
+		out = append(out, a)
+	}
+	if loose.Replace(BuildRule(proto, out)) != loose.Replace(rule) {
+		return nil
+	}
+	return out
+}
+
+func bareList(a Address) bool {
+	return a.Host == AnyHost && a.Match == "all" && len(a.Also) == 1 && !a.Also[0].Not && slices.Contains(lists, a.Also[0].Type)
+}
+
+func split(t *rules.Tree, op string) []*rules.Tree {
+	if t.Matcher != op {
+		return []*rules.Tree{t}
+	}
+	return append(split(t.RuleLeft, op), split(t.RuleRight, op)...)
+}
+
+func conditions(proto string, group *rules.Tree) ([]Condition, bool) {
+	var out []Condition
+	for _, t := range split(group, "and") {
+		var one Condition
+		for i, leaf := range split(t, "or") {
+			c := Condition{Type: leaf.Matcher, Not: leaf.Not, Values: leaf.Value}
+			if slices.Contains(keyed, c.Type) && len(c.Values) > 0 {
+				c.Key, c.Values = c.Values[0], c.Values[1:]
+			}
+			if c.Check(proto) != nil {
+				return nil, false
+			}
+			if i == 0 {
+				one = c
+				continue
+			}
+			if c.Type != one.Type || c.Not || one.Not || !slices.Contains(lists, c.Type) {
+				return nil, false
+			}
+			one.Values = append(one.Values, c.Values...)
+		}
+		if n := len(out); n > 0 && one.Not && out[n-1].Not && out[n-1].Type == one.Type && slices.Contains(lists, one.Type) {
+			out[n-1].Values = append(out[n-1].Values, one.Values...)
+			continue
+		}
+		out = append(out, one)
+	}
+	return out, true
+}
+
+func address(proto string, cs []Condition) Address {
+	a := Address{Host: AnyHost, Match: "all"}
+	if len(cs) > 0 && !cs[0].Not {
+		if h := hostOf(proto, cs[0]); h != "" {
+			a.Host, cs = h, cs[1:]
+		}
+	}
+	if len(cs) > 0 && !cs[0].Not {
+		for k, m := range matchers {
+			if m == cs[0].Type {
+				a.Match, a.Path, cs = k, cs[0].Values[0], cs[1:]
+				break
+			}
+		}
+	}
+	if a.Host == AnyHost && a.Match == "prefix" && a.Path == "/" && len(cs) == 0 {
+		a.Match, a.Path = "all", ""
+	}
+	a.Also = cs
+	return a
+}
+
+func hostOf(proto string, c Condition) string {
+	switch {
+	case c.Type == "HostSNI" && proto == "tcp":
+		return c.Values[0]
+	case c.Type == "Host" && !strings.HasPrefix(c.Values[0], "*"):
+		return c.Values[0]
+	case c.Type == "HostRegexp":
+		if w := wildcard.FindStringSubmatch(c.Values[0]); w != nil {
+			h := "*." + strings.ReplaceAll(w[1], `\`, "")
+			if (Address{Host: h}).terms("http")[0] == call(c.Type, c.Values[0]) {
+				return h
+			}
+		}
+	}
+	return ""
 }
 
 var domains = struct {
@@ -149,6 +309,32 @@ type Candidate struct {
 }
 
 func Match(u *url.URL, cs []Candidate) []Candidate {
+	return MatchRequest(Request{URL: u}, cs)
+}
+
+type Request struct {
+	URL     *url.URL
+	Method  string
+	IP      string
+	Headers map[string]string
+}
+
+func (r Request) http() *http.Request {
+	req := httptest.NewRequest(http.MethodGet, r.URL.String(), nil)
+	if r.Method != "" {
+		req.Method = strings.ToUpper(r.Method)
+	}
+	if r.IP != "" {
+		req.RemoteAddr = net.JoinHostPort(r.IP, "1234")
+	}
+	for k, v := range r.Headers {
+		req.Header.Set(k, v)
+	}
+	return req
+}
+
+func MatchRequest(r Request, cs []Candidate) []Candidate {
+	u := r.URL
 	var hits []Candidate
 	for _, c := range cs {
 		if c.TLS != (u.Scheme == "https") {
@@ -162,8 +348,7 @@ func Match(u *url.URL, cs []Candidate) []Candidate {
 		if m.AddRoute(c.Rule, c.Syntax, c.Priority, "file", http.HandlerFunc(func(http.ResponseWriter, *http.Request) { ok = true })) != nil {
 			continue
 		}
-		req := httptest.NewRequest(http.MethodGet, u.String(), nil)
-		requestdecorator.New(nil).ServeHTTP(httptest.NewRecorder(), req, m.ServeHTTP)
+		requestdecorator.New(nil).ServeHTTP(httptest.NewRecorder(), r.http(), m.ServeHTTP)
 		if ok {
 			hits = append(hits, c)
 		}

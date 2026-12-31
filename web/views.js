@@ -1,4 +1,4 @@
-import { TYPES, MATCH, STRATEGIES, get, bare, yaml, rule, showAddr, routeForm, routeYaml, serviceForm, serversOf, middlewareForm, middlewareDef, serviceDef, typeOf, lines, facts, entryTls, tlsName, tlsForm, diff } from './model.js';
+import { TYPES, MATCH, CONDITIONS, conditionsFor, condition, isKeyed, newAddress, STRATEGIES, get, bare, yaml, rule, showAddr, routeForm, routeYaml, serviceForm, serversOf, middlewareForm, middlewareDef, serviceDef, typeOf, lines, facts, entryTls, tlsName, tlsForm, diff } from './model.js';
 
 export const S = {
   vis: { period: '24h', by: 'address', domain: '' }, visits: null,
@@ -37,7 +37,7 @@ const mwLabel = it => { const t = it && (typeOf(it.definition) || Object.keys(it
 export const blankRoute = () => {
   const o = S.D.overview, eps = o.entryPoints.filter(p => p.protocol !== 'udp' && p.name !== 'traefik'), ep = eps.find(p => p.port === 443) || eps.find(p => p.tls) || eps.find(p => !p.redirectsTo) || eps[0];
   const r = o.resolvers.find(r => r.challenge === 'dns') || o.resolvers[0];
-  return { isNew: true, name: '', proto: 'http', addr: [{ host: '', match: 'all', path: '' }], custom: null, ep: ep ? [ep.name] : [], svc: '', mw: [], tls: ep?.tls ? 'off' : r ? 'r:' + r.name : ep?.port === 443 ? 'file' : 'off', tlsRest: {}, opt: 'default', prio: '', extra: '', err: {} };
+  return { isNew: true, name: '', proto: 'http', addr: [newAddress()], custom: null, ep: ep ? [ep.name] : [], svc: '', mw: [], tls: ep?.tls ? 'off' : r ? 'r:' + r.name : ep?.port === 443 ? 'file' : 'off', tlsRest: {}, opt: 'default', prio: '', extra: '', err: {} };
 };
 
 const st = ([c, t]) => `<span class="st ${c}">${ic(c)}${e(t)}</span>`;
@@ -100,7 +100,8 @@ const KINDS = { routers: 'Route', services: 'Service', middlewares: 'Middleware'
 
 export const V = {};
 const routeKey = it => `${protoOf(it)}/${it.name}`;
-const shown = it => it.addresses?.length ? showAddr(it.addresses[0], protoOf(it)) + (it.addresses.length > 1 ? ` and ${it.addresses.length - 1} more` : '') : String(get(it.definition, 'rule') ?? (protoOf(it) === 'udp' ? 'All UDP traffic' : ''));
+const addrOf = it => it.addresses || it.matches;
+const shown = it => addrOf(it)?.length ? showAddr(addrOf(it)[0], protoOf(it)) + (addrOf(it).length > 1 ? ` and ${addrOf(it).length - 1} more` : '') : String(get(it.definition, 'rule') ?? (protoOf(it) === 'udp' ? 'All UDP traffic' : ''));
 const epsOf = it => { const l = get(it.definition, 'entryPoints'); return l?.length ? l : S.D.overview.entryPoints.filter(p => p.name !== 'traefik' && (p.protocol === 'udp') === (protoOf(it) === 'udp')).map(p => p.name); };
 const redirects = () => S.D.overview.entryPoints.flatMap(p => { const to = S.D.overview.entryPoints.find(q => q.name === p.redirectsTo || p.redirectsTo === ':' + q.port); return to ? [[p.name, to.name]] : []; });
 
@@ -174,7 +175,7 @@ const flow = (routes, eps) => {
   };
   const node = r => {
     const k = e(routeKey(r)), [c, t] = stOf(r), v = n(r), s = svcOf(r);
-    return `<li><a class="node s-${c}" data-route="${k}" data-c="${c}" data-ep="${e(JSON.stringify(on(r)))}"${s ? ` data-s="s-${e(s)}"` : ''} href="#${id('route', r)}"><span class="what"><b>${e(bare(r.name))}</b><small${r.addresses || !get(r.definition, 'rule') ? '' : ' class="mono"'}>${e(shown(r))}</small>${mwOf(r).length ? `<small class="inmw">${through(r)}</small>` : ''}${c === 'ok' ? `<span class="vh">${e(t)}.</span>` : st(stOf(r))}<span class="vh">${s ? ` Goes to ${e(s)}.` : ''}</span></span>${v == null ? '' : `<span class="rate">${num(v)}<span class="vh"> requests in the last ${PERIODS[i][0]}</span></span>`}</a></li>`;
+    return `<li><a class="node s-${c}" data-route="${k}" data-c="${c}" data-ep="${e(JSON.stringify(on(r)))}"${s ? ` data-s="s-${e(s)}"` : ''} href="#${id('route', r)}"><span class="what"><b>${e(bare(r.name))}</b><small${addrOf(r) || !get(r.definition, 'rule') ? '' : ' class="mono"'}>${e(shown(r))}</small>${mwOf(r).length ? `<small class="inmw">${through(r)}</small>` : ''}${c === 'ok' ? `<span class="vh">${e(t)}.</span>` : st(stOf(r))}<span class="vh">${s ? ` Goes to ${e(s)}.` : ''}</span></span>${v == null ? '' : `<span class="rate">${num(v)}<span class="vh"> requests in the last ${PERIODS[i][0]}</span></span>`}</a></li>`;
   };
   const svc = (p, name) => {
     const s = find(p, 'services', name, S.D.live), l = s ? serversOf(s).length : 0, level = s?.status.level, sick = level === 'warn' || level === 'bad';
@@ -228,7 +229,7 @@ export const routeRows = () => {
   const sh = (k, l, num) => ({ l, num, h: `<button data-a="sort" data-k="${k}" id="sort-${k}">${l}${f.sort === k ? ic(f.dir > 0 ? 'up' : 'down') : ''}</button>`, sort: f.sort === k ? (f.dir > 0 ? 'ascending' : 'descending') : '' });
   if (l.length) return table('Routes', [sh('name', 'Route'), sh('addr', 'Address'), sh('svc', 'Service'), ...(counting() ? [sh('hits', 'Requests', 1)] : []), chev], l.map(r => [
     `${nameLink('route', r)} ${source(r)} ${proto(r)} ${changed(r.change)} ${protoOf(r) !== 'udp' && !get(r.definition, 'tls') && !(protoOf(r) === 'http' && entryTls(S.D.overview.entryPoints, get(r.definition, 'entryPoints'))) ? '<span class="tag">No HTTPS</span>' : ''}${r.status.level === 'ok' ? `<span class="vh">${e(r.status.text)}</span>` : `<span class="under">${st(stOf(r))}</span>`}`,
-    r.addresses ? r.addresses.map(a => `<div class="any">${e(showAddr(a, protoOf(r)))}</div>`).join('') : `<code>${e(shown(r))}</code>`,
+    addrOf(r) ? addrOf(r).map(a => `<div class="any">${e(showAddr(a, protoOf(r)))}</div>`).join('') : `<code>${e(shown(r))}</code>`,
     `<span class="any">${e(svcOf(r))}</span>`, ...(counting() ? [hitCell(r)] : []), ic('chev')]), l.map(r => 'r-' + r.status.level), l.map(r => id('route', r)), 'routes');
   return all('routers').length ? '<div class="empty"><h2>No routes match</h2><button data-a="clear">Clear filters</button></div>' : `<div class="empty"><h2>No routes yet</h2></div>`;
 };
@@ -294,17 +295,28 @@ V.changes = () => {
 const inherited = d => d.proto === 'http' && d.tls === 'off' ? entryTls(S.D.overview.entryPoints, d.ep) : undefined;
 const certsFor = d => d.tls === 'off' && !inherited(d) ? [] : [...new Set(d.addr.flatMap(a => { const m = S.D.certificates.filter(c => c.notAfter && c.domains.some(x => covers(x, a.host))); return m.slice(0, 1); }))];
 export const routeFlow = d => {
-  const c = d.custom == null ? certsFor(d) : [], svc = find(d.proto, 'services', d.svc), known = svc || builtIn(d.svc), udp = d.proto === 'udp';
+  const open = d.custom != null || d.addr.some(a => a.host === '*' && d.proto === 'http'), c = open ? [] : certsFor(d), svc = find(d.proto, 'services', d.svc), known = svc || builtIn(d.svc), udp = d.proto === 'udp';
   const from = inherited(d), pending = d.tls !== 'file' && (!from || from.certResolver);
   return `<ol class="line">${[
     [d.ep.length ? d.ep.map(port).join(' and ') : 'Any entry point', 'Arrives on'],
     ...(udp ? [] : [[d.custom != null ? d.custom || 'No rule yet' : d.addr.map(a => showAddr(a, d.proto) || 'No address yet').join(' or '), 'Matches', d.custom != null ? !d.custom : d.addr.some(a => !a.host), d.custom != null]]),
-    ...(d.tls === 'off' && !from || udp ? [] : [[c.length ? 'Certificate for ' + c.flatMap(x => x.domains).join(', ') : d.custom != null ? 'The certificate that fits the address' : get(d.tlsRest, 'passthrough') ? 'The service itself' : pending ? 'A new certificate, requested on apply' : from ? 'Traefik\'s default certificate' : 'No uploaded certificate covers this address', 'Secured by', !c.length && d.tls === 'file' && d.custom == null && !get(d.tlsRest, 'passthrough')]]),
+    ...(d.tls === 'off' && !from || udp ? [] : [[c.length ? 'Certificate for ' + c.flatMap(x => x.domains).join(', ') : open ? 'The certificate that fits the address' : get(d.tlsRest, 'passthrough') ? 'The service itself' : pending ? 'A new certificate, requested on apply' : from ? 'Traefik\'s default certificate' : 'No uploaded certificate covers this address', 'Secured by', !c.length && d.tls === 'file' && !open && !get(d.tlsRest, 'passthrough')]]),
     ...d.mw.map(m => { const it = find(d.proto, 'middlewares', m); return [m, it || builtIn(m) ? it ? mwLabel(it) : elsewhere(m) : 'This middleware is missing', !it && !builtIn(m)]; }),
     [d.svc || 'No service chosen', svc ? get(svc.definition, 'loadBalancer') ? 'Answered by ' + many(serversOf(svc).length, 'server') : 'Answered by' : known ? elsewhere(d.svc) : d.svc ? 'This service does not exist' : 'Choose where visitors go', !known],
   ].map(([b, s, bad, mono]) => `<li class="${bad ? 'bad' : ''}"><div><span>${e(s)}</span><b${mono ? ' class="mono"' : ''}>${bad ? '<span class="vh">Problem: </span>' : ''}${e(b)}</b></div></li>`).join('')}</ol>`;
 };
-export const tryUrl = d => d.tryv ?? (d.custom == null && d.addr[0].host ? 'https://' + d.addr[0].host.replace('*', 'any') + (['prefix', 'exact'].includes(d.addr[0].match) ? d.addr[0].path : '/') : '');
+const wants = (d, type) => d.custom == null ? d.addr[0].also.map(condition).find(c => c.type === type && !c.not) : undefined;
+export const tryUrl = d => {
+  if (d.tryv != null) return d.tryv;
+  const a = d.addr[0]; if (d.custom != null || !a.host) return '';
+  const path = ['prefix', 'exact'].includes(a.match) ? a.path : (wants(d, 'Path') || wants(d, 'PathPrefix'))?.values[0] || '/';
+  const query = a.also.map(condition).filter(c => c.type === 'Query' && !c.not && c.key).map(c => `${encodeURIComponent(c.key)}=${encodeURIComponent(c.values[0] || '')}`).join('&');
+  return (d.tls === 'off' && !inherited(d) ? 'http://' : 'https://') + (a.host === '*' ? wants(d, 'Host')?.values[0] || 'any.example.com' : a.host.replace('*', 'any')) + path + (query ? '?' + query : '');
+};
+export const tryAs = d => ({
+  method: d.trym ?? (wants(d, 'Method')?.values[0] || 'GET'), ip: d.tryip ?? (wants(d, 'ClientIP')?.values[0] || '').split('/')[0],
+  headers: d.tryh ?? (d.custom == null ? d.addr[0].also.map(condition).filter(c => c.type === 'Header' && !c.not && c.key).map(c => `${c.key}: ${c.values[0] || ''}`).join('\n') : ''),
+});
 export const tryResult = (r, me) => {
   if (!r) return '<p class="soft">Enter an address.</p>';
   if (r.error) return st(['bad', r.error]);
@@ -313,10 +325,20 @@ export const tryResult = (r, me) => {
   if (a.name === me) return st(['ok', 'This route answers']) + (b ? `<p class="soft">${e(b.name)} also matches, but its priority is lower (${b.priority} against ${a.priority}).</p>` : '');
   return st(['warn', bare(a.name) + ' answers instead']) + (r.matches.some(h => h.name === me) ? `<p class="soft">Both match, and ${e(a.name)} has the higher priority (${a.priority}).</p>` : '<p class="soft">This route does not match that address.</p>');
 };
+const tryMore = d => { const t = tryAs(d); return `<details${d.custom == null && d.addr.some(a => a.also.length) ? ' open' : ''}><summary>Request details</summary><div class="stackv"><div class="two">${fld('trym', 'Method', `<input id="trym" ${plain} value="${e(t.method)}">`)}${fld('tryip', 'Visitor IP', `<input id="tryip" ${plain} value="${e(t.ip)}">`)}</div>${fld('tryh', 'Headers, one on each line', `<textarea id="tryh" rows="2" class="mono" placeholder="X-Name: value" ${plain}>${e(t.headers)}</textarea>`)}</div></details>`; };
 const side = d => `${d.isNew ? '' : hitSide(find(d.proto, 'routers', d.id))}<section><h2 class="gap-b">Path of a request</h2><div id="flow">${routeFlow(d)}</div></section>
- ${d.proto === 'http' ? `<section class="stackv"><h2>Test an address</h2>${fld('try', 'Web address', `<input id="try" inputmode="url" ${plain} value="${e(tryUrl(d))}">`)}<div class="result" id="tryout" role="status"></div></section>` : ''}
+ ${d.proto === 'http' ? `<section class="stackv"><h2>Test an address</h2>${fld('try', 'Web address', `<input id="try" inputmode="url" ${plain} value="${e(tryUrl(d))}">`)}${tryMore(d)}<div class="result" id="tryout" role="status"></div></section>` : ''}
  ${isAdmin() ? `<section><details><summary>Traefik configuration</summary><pre class="rule" id="yml" tabindex="0" aria-label="Generated YAML">${e(routeYaml(d))}</pre><button type="button" class="gap-s" data-a="copy" data-from="yml">Copy YAML</button></details></section>` : ''}`;
 
+const conditionRow = (d, i, c, j) => {
+  const E = d.err, k = `c${i}-${j}`, f = `addr.${i}.also.${j}.`, [label, hint] = CONDITIONS[c.type], n = `condition ${j + 1} of address ${i + 1}`, keyed = isKeyed(c.type);
+  const field = (x, name, v, more) => input(k + x, f + name, v, E[k + x], `aria-label="${name === 'key' ? 'Name' : 'Value'}, ${n}" ${more}`);
+  return `<div class="cond${keyed ? ' keyed' : ''}" role="group" aria-label="${e(label)}, ${n}"><select id="${k}t" data-f="${f}type" data-r aria-label="Type, ${n}">${opt(Object.fromEntries(conditionsFor(d.proto).map(t => [t, CONDITIONS[t][0]])), c.type)}</select>
+ <select id="${k}n" data-f="${f}not" aria-label="Is or is not, ${n}">${opt(/regex$/.test(label) ? { is: 'matches', not: 'doesn\'t match' } : { is: 'is', not: 'is not' }, c.not)}</select>
+ ${keyed ? field('k', 'key', c.key, `placeholder="${c.type.startsWith('Header') ? 'X-Name' : 'name'}"`) : ''}${field('v', 'value', c.value, `placeholder="${e(hint)}"`)}
+ <button type="button" class="icon bare" data-a="delcond" data-i="${i}" data-j="${j}" aria-label="Remove ${n}">${ic('x')}<span class="vh">Remove condition</span></button>
+ ${['k', 'v'].map(x => E[k + x] ? `<span class="err" id="${k + x}-e">${ic('bad')}${e(E[k + x])}</span>` : '').join('')}</div>`;
+};
 const routeBody = d => {
   const E = d.err, tcp = d.proto === 'tcp', udp = d.proto === 'udp', svcs = (S.D.draft[d.proto + '/services'] || []).map(s => s.name), avail = (S.D.draft[d.proto + '/middlewares'] || []).filter(m => !d.mw.includes(m.name)), eps = entryPoints(d);
   const lostSvc = d.svc && !svcs.includes(d.svc);
@@ -325,10 +347,11 @@ const routeBody = d => {
  ${udp ? '' : `<fieldset><legend><h2>Addresses</h2></legend>
  ${d.custom != null ? fld('custom', 'Rule', `<textarea id="custom" data-f="custom" rows="4" class="mono" spellcheck="false"${desc('custom', 0, E.custom)}>${e(d.custom)}</textarea>`, '', E.custom) + '<div class="row"><button type="button" data-a="simple">Back to address fields</button></div>'
     : `${d.addr.map((a, i) => `<div class="addr${tcp ? ' tcp' : ''}" role="group" aria-label="Address ${i + 1}">
- ${fld('h' + i, 'Domain', input('h' + i, `addr.${i}.host`, a.host, E['h' + i], `inputmode="url" placeholder="${tcp && d.tls === 'off' ? '*' : 'app.example.com'}"`))}
+ ${fld('h' + i, 'Domain', input('h' + i, `addr.${i}.host`, a.host, E['h' + i], `inputmode="url" placeholder="${tcp && d.tls === 'off' ? '*' : 'app.example.com, or * for any'}"`))}
  ${tcp ? '' : fld('m' + i, 'Paths', `<select id="m${i}" data-f="addr.${i}.match" data-r>${opt(MATCH, a.match)}</select>`) + (a.match === 'all' ? '<div></div>' : fld('p' + i, a.match === 'regex' ? 'Pattern' : 'Path', input('p' + i, `addr.${i}.path`, a.path, E['p' + i], `placeholder="${a.match === 'regex' ? '^/item/[0-9]+$' : '/shop'}"`)))}
  ${d.addr.length > 1 ? `<button type="button" class="icon bare" data-a="deladdr" data-i="${i}">${ic('x')}<span class="vh">Remove address ${i + 1}</span></button>` : '<span></span>'}
- ${['h', 'p'].map(x => E[x + i] ? `<span class="err" id="${x + i}-e">${ic('bad')}${e(E[x + i])}</span>` : '').join('')}</div>`).join('')}
+ ${['h', 'p'].map(x => E[x + i] ? `<span class="err" id="${x + i}-e">${ic('bad')}${e(E[x + i])}</span>` : '').join('')}
+ ${a.also.map((c, j) => conditionRow(d, i, c, j)).join('')}<div class="full"><button type="button" class="bare" id="addcond${i}" data-a="addcond" data-i="${i}">${ic('plus')}Add condition<span class="vh"> to address ${i + 1}</span></button></div></div>`).join('')}
  <div class="row"><button type="button" data-a="addaddr" id="addaddr">${ic('plus')}Add address</button><button type="button" class="bare" data-a="custom">Write the rule by hand</button></div>
  <div><h3 class="gap-b">Resulting rule</h3><p class="rule mono" id="rulep">${e(rule(d))}</p></div>`}</fieldset>`}
  <section><h2>Destination</h2>${fld('svc', 'Service', `<select id="svc" data-f="svc"${desc('svc', 0, E.svc)}><option value="">Choose a service</option>${lostSvc ? `<option value="${e(d.svc)}" selected>${e(d.svc)}${builtIn(d.svc) ? '' : ' (missing)'}</option>` : ''}${opt(Object.fromEntries(svcs.map(s => [s, s])), d.svc)}</select>`, '', E.svc)}</section>
@@ -409,7 +432,7 @@ V.policies = () => {
 
 const readOnly = (it, extra = '') => {
   const why = it.readOnly || '';
-  const body = `<div class="changes">${why ? noteBox('', `<p>${e(why)}</p>`) : ''}${factList(facts(it.kind, it.definition, it.addresses, resolver, isAdmin(), S.D.overview.entryPoints))}${isAdmin() ? `<details><summary>Show as YAML</summary><pre class="rule">${e(it.yaml)}</pre></details>` : ''}</div>`;
+  const body = `<div class="changes">${why ? noteBox('', `<p>${e(why)}</p>`) : ''}${factList(facts(it.kind, it.definition, addrOf(it), resolver, isAdmin(), S.D.overview.entryPoints))}${isAdmin() ? `<details><summary>Show as YAML</summary><pre class="rule">${e(it.yaml)}</pre></details>` : ''}</div>`;
   return extra ? `<div class="edit"><div>${body}</div><aside aria-label="Route preview">${extra}</aside></div>` : body;
 };
 const editing = (what, form) => (proto, name) => {
