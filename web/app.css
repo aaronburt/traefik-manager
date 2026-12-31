@@ -185,6 +185,7 @@ legend{font-size:1.2rem;font-weight:700;padding:0;margin-bottom:.35rem}
 .rule{background:var(--nav);border-radius:6px;padding:.75rem .9rem;border:1px solid var(--line)}
 .edit .chain li{display:flex;align-items:center;gap:.4rem;padding:.3rem .3rem .3rem .9rem;background:var(--panel);border-radius:6px;margin-bottom:.4rem}
 .edit .chain li>div{flex:1}
+.picks{max-height:22rem;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(17rem,100%),1fr));gap:0 1rem}.broken{display:grid}.broken a{display:inline-flex;align-items:center;min-height:2rem}
 .save{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}
 aside{display:grid;gap:1.75rem;position:sticky;top:1.5rem}
 .line{padding-left:.1rem}

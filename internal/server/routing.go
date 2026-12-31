@@ -47,6 +47,12 @@ type item struct {
 	Long     bool              `json:"long,omitempty"`
 	Status   status            `json:"status"`
 	Servers  map[string]string `json:"serverStatus,omitempty"`
+	Breaks   []broken          `json:"breaks,omitempty"`
+}
+
+type broken struct {
+	Policy  string `json:"policy"`
+	Message string `json:"message"`
 }
 
 func kindOf(r *http.Request) string { return r.PathValue("proto") + "/" + r.PathValue("kind") }
@@ -57,6 +63,8 @@ type view struct {
 	live         *traefik.State
 	users        map[config.Ref][]string
 	brief        bool
+	policies     []store.Policy
+	breaches     []config.Breach
 }
 
 func (s *Server) look(r *http.Request) (view, error) {
@@ -64,18 +72,26 @@ func (s *Server) look(r *http.Request) (view, error) {
 	if err != nil {
 		return view{}, err
 	}
-	return view{files: files, draft: draft, drafts: drafts, live: s.Config.Live(r.Context())}, nil
+	return view{files: files, draft: draft, drafts: drafts, live: s.Config.Live(r.Context()), policies: s.Store.Get().ActivePolicies()}, nil
 }
 
 func (v view) applied() view {
-	return view{files: v.files, draft: v.files, live: v.live, brief: v.brief}
+	return view{files: v.files, draft: v.files, live: v.live, brief: v.brief, policies: v.policies}
 }
 
 func (v view) indexed() view {
 	if v.users == nil {
 		v.users = v.draft.Users()
+		v.breaches = v.judged()
 	}
 	return v
+}
+
+func (v view) judged() []config.Breach {
+	if v.live == nil {
+		return []config.Breach{}
+	}
+	return v.draft.Breaches(v.live, v.policies)
 }
 
 func (v view) items(p store.Person, kind string) []item {
@@ -110,6 +126,14 @@ func (v view) items(p store.Person, kind string) []item {
 		}
 		out = append(out, it)
 	}
+	breaks := map[string][]broken{}
+	if what == "routers" {
+		for _, b := range v.breaches {
+			if b.Kind == kind {
+				breaks[b.Route] = append(breaks[b.Route], broken{b.Policy, b.Message})
+			}
+		}
+	}
 	onDisk := map[string]bool{}
 	for _, e := range files.Entries(kind) {
 		onDisk[e.Name] = true
@@ -128,6 +152,9 @@ func (v view) items(p store.Person, kind string) []item {
 			copies = live.Live(kind, e.Name)
 		}
 		it.Status, it.Servers = health(live, kind, copies, exists)
+		if it.Breaks = breaks[e.Name]; it.Breaks != nil && it.Status.Level == "ok" {
+			it.Status = status{Level: "warn", Text: "Breaks a policy", Details: it.Status.Details}
+		}
 		finish(it, e)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -879,7 +906,7 @@ func (s *Server) snapshot(r *http.Request, p store.Person) (map[string]any, erro
 	}
 	return map[string]any{
 		"me": map[string]string{"id": p.ID, "name": p.Name, "role": p.Role}, "overview": s.summary(v), "live": live, "draft": draft,
-		"certificates": s.certs(v, p), "counts": s.countState(), "changes": ch.Changes, "lastApplied": ch.Last, "notifications": s.notes(v, p), "canRestart": s.RestartSocket != "", "canUpdate": p.Role == store.Admin && s.canUpdate(r.Context()),
+		"certificates": s.certs(v, p), "counts": s.countState(), "changes": ch.Changes, "lastApplied": ch.Last, "notifications": s.notes(v, p), "policies": s.policies(), "canRestart": s.RestartSocket != "", "canUpdate": p.Role == store.Admin && s.canUpdate(r.Context()),
 		"version": version.Version, "source": version.Source(),
 	}, nil
 }
@@ -903,7 +930,7 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request, p store.P
 
 func (s *Server) notes(v view, p store.Person) []note {
 	out := []note{}
-	v = v.applied()
+	v = v.applied().indexed()
 	files, live := v.files, v.live
 	if live == nil {
 		out = append(out, note{Level: "bad", Title: "Traefik can't be reached", Text: "The manager could not read Traefik's API, so statuses are missing.", Kind: "overview"})
@@ -959,6 +986,16 @@ func (s *Server) notes(v view, p store.Person) []note {
 				}
 			}
 		}
+	}
+	last := ""
+	for _, b := range v.breaches {
+		key := b.Kind + "/" + b.Route
+		if key == last {
+			out[len(out)-1].Text += " " + b.Message
+			continue
+		}
+		last = key
+		out = append(out, note{"warn", b.Route + " breaks a policy", b.Message, b.Kind, b.Route})
 	}
 	for _, c := range s.certs(v, p) {
 		if c.Until.IsZero() {

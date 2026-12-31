@@ -1,5 +1,5 @@
 import { TYPES, CONDITIONS, condition, conditionsFor, isKeyed, newAddress, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, showAddr } from './model.js';
-import { S, V, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, routeRows, shortText, visitsOf, routeFlow, tryUrl, tryAs, tryResult, asRoute, asYaml, tlsRules, gutter, isAdmin, navList, logRows } from './views.js';
+import { S, V, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, routeRows, shortText, visitsOf, routeFlow, tryUrl, tryAs, tryResult, breachList, asRoute, asYaml, tlsRules, gutter, isAdmin, navList, logRows } from './views.js';
 
 const $ = s => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -231,13 +231,14 @@ const render = focus => {
   const plug = pluginId(S.view);
   const seen = visitsOf(S.view);
   $('#main').innerHTML = sc ? screen(sc) : plug ? pluginPage(plug) : seen != null ? V.visitors(seen) : V[S.view]();
-  const list = sc ? sc.list : plug ? 'plugins' : seen != null ? 'overview' : S.view, sec = list === 'request-counts' ? 'routes' : ['access', 'alerts', 'phones', 'passkeys', 'sessions', 'failed-sign-ins', 'plugins', 'updates', 'restart'].includes(list) ? 'preferences' : list;
+  const list = sc ? sc.list : plug ? 'plugins' : seen != null ? 'overview' : S.view, sec = list === 'request-counts' ? 'routes' : ['access', 'alerts', 'phones', 'passkeys', 'sessions', 'failed-sign-ins', 'policies', 'plugins', 'updates', 'restart'].includes(list) ? 'preferences' : list;
   document.querySelectorAll('[data-nav]').forEach(a => a.dataset.nav === sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   document.querySelectorAll('[data-w]').forEach(x => { x.style.width = x.dataset.w + '%'; });
   document.querySelectorAll('[data-h]').forEach(x => { x.style.height = x.dataset.h + '%'; });
   frame();
   if (sc) loadFull(sc);
   if ($('#try')) testAddress();
+  if ($('#breaks')) checkPolicy();
   if (S.view === 'overview') requestAnimationFrame(drawMap);
   if (focus) ($(focus) || $('#main h1'))?.focus();
   document.title = ($('#main h1')?.textContent || '') + ' | Traefik Manager';
@@ -255,6 +256,7 @@ const loadFull = async sc => {
   finally { fetching = ''; }
 };
 const refresh = () => {
+  if ($('#breaks')) checkPolicy();
   const d = form(); if (!$('#flow') || !d) return;
   $('#flow').innerHTML = routeFlow(d); $('#yml').textContent = routeYaml(d);
   if ($('#rulep')) $('#rulep').textContent = rule(d);
@@ -265,6 +267,35 @@ const refresh = () => {
   }
   testAddress();
 };
+let polAsk = 0, polTimer = 0;
+const policyOf = d => ({ name: d.name.trim(), all: !!d.all, routes: d.all ? d.except : d.chosen, middlewares: d.mw, local: d.local });
+const checkPolicy = () => {
+  clearTimeout(polTimer);
+  const n = ++polAsk, p = policyOf(form());
+  const show = r => { if (n === polAsk && $('#breaks')) { const h = breachList(r); if ($('#breaks').innerHTML !== h) $('#breaks').innerHTML = h; } };
+  if (!p.local && !p.middlewares.length || !p.all && !p.routes.length) return show(null);
+  polTimer = setTimeout(async () => {
+    try { show(await api('POST', '/api/policies/check', { ...p, name: 'x' })); } catch (x) { show({ error: x.message }); }
+  }, 250);
+};
+const savePolicy = (button, d) => {
+  const p = policyOf(d), E = d.err = {};
+  if (!p.name) E.name = 'Enter a name.';
+  if (!p.all && !p.routes.length) E['rt-0'] = 'Choose at least one route.';
+  if (!p.local && !p.middlewares.length) E.local = 'Choose at least one.';
+  if (Object.keys(E).length) return render('#errs');
+  run(button, async () => {
+    const view = S.view;
+    await api(d.isNew ? 'POST' : 'PUT', '/api/policies' + (d.isNew ? '' : '/' + enc(d.id)), p);
+    d.dirty = false; await load(); delete S.forms[view]; go('policies'); toast('Policy saved.');
+  }, formError(d));
+};
+const removePolicy = (button, d) => run(button, async () => {
+  const { id, ...was } = S.D.policies.rules.find(p => p.id === d.id);
+  await api('DELETE', '/api/policies/' + enc(id));
+  d.dirty = false; await load(); back();
+  toast(`${was.name} deleted.`, 'Undo', () => run(null, async () => { await api('POST', '/api/policies', was); await load(); render('#main h1'); }));
+}, formError(d));
 let asked = 0, askTimer = 0;
 const testAddress = () => {
   clearTimeout(askTimer);
@@ -544,6 +575,7 @@ const saveForm = button => {
   if (c.kind === 'certificates') return saveCert(button, d);
   if (c.list === 'access') return savePerson(button, d);
   if (c.list === 'alerts') return saveHook(button, d);
+  if (c.list === 'policies') return savePolicy(button, d);
   const E = d.err = WRONG[c.kind](d);
   if (d.isNew) {
     d.name = d.name.trim();
@@ -576,6 +608,7 @@ const saveHook = (button, d) => run(button, async () => {
 }, formError(d));
 
 const remove = button => {
+  if (screenOf(S.view).list === 'policies') return removePolicy(button, form());
   const c = screenOf(S.view), d = form(), kind = kindOf(c, d);
   const it = c.kind === 'certificates' ? S.D.certificates.find(x => x.id === d.id) : c.kind === 'options' ? tlsRules().find(o => o.name === d.id) : d.it;
   run(button, async () => {
@@ -765,7 +798,7 @@ const SUBMIT = {
 
 let pi = 0, pl = [];
 const palList = q => {
-  const l = [...navList().map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ['Phones', 'Page', 'phones'], ['Passkeys', 'Page', 'passkeys'], ['Sessions', 'Page', 'sessions'], ...(isAdmin() ? [['People and sign-in', 'Page', 'access'], ['Failed sign-ins', 'Page', 'failed-sign-ins'], ['Alerts', 'Page', 'alerts'], ['Plugins', 'Page', 'plugins'], ...(S.D.canUpdate ? [['Updates', 'Page', 'updates']] : []), ['Restart Traefik', 'Page', 'restart']] : []),
+  const l = [...navList().map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ['Phones', 'Page', 'phones'], ['Passkeys', 'Page', 'passkeys'], ['Sessions', 'Page', 'sessions'], ...(isAdmin() ? [['People and sign-in', 'Page', 'access'], ['Failed sign-ins', 'Page', 'failed-sign-ins'], ['Route policies', 'Page', 'policies'], ['Alerts', 'Page', 'alerts'], ['Plugins', 'Page', 'plugins'], ...(S.D.canUpdate ? [['Updates', 'Page', 'updates']] : []), ['Restart Traefik', 'Page', 'restart']] : []),
     ...all('routers').map(r => [r.name + ' ' + ((r.addresses || r.matches)?.[0]?.host || ''), 'Route', id('route', r)]), ...all('services').map(r => [r.name, 'Service', id('service', r)]), ...all('middlewares').map(r => [r.name, 'Middleware', id('middleware', r)]), ...(isAdmin() ? [['Add route', 'Action', 'new-route']] : [])];
   pl = l.filter(x => x.join(' ').toLowerCase().includes(q.toLowerCase())).slice(0, 8); pi = 0; palDraw();
 };
@@ -824,6 +857,7 @@ document.addEventListener('input', ev => {
   if (t.closest('.code')) t.previousElementSibling.textContent = gutter(t.value);
   d.dirty = true;
   if (f === 'ep') { d.ep = [...document.querySelectorAll('[data-f=ep]:checked')].map(x => x.value); }
+  else if (f === 'routes' || f === 'mw') d[f === 'mw' ? 'mw' : d.all ? 'except' : 'chosen'] = [...document.querySelectorAll(`[data-f=${f}]:checked`)].map(x => x.value);
   else { const p = f.split('.'), last = p.pop(); p.reduce((o, k) => o[k], d)[last] = t.type === 'checkbox' ? t.checked : t.value; }
   if ('r' in t.dataset) { reshape(d, f, screenOf(S.view)); render('#' + t.id); } else refresh();
 });
@@ -844,6 +878,7 @@ document.addEventListener('change', ev => {
     await api('PUT', '/api/settings/sign-in', { [k]: v }); S.settings.signIn[k] = v; toast('Sign-in rules saved.');
     if (k === 'keepDays') await loadFailed('#' + t.id);
   }, x => { toast(x.message); render('#' + t.id); });
+  if (t.id === 'polon') run(t, async () => { await api('PUT', '/api/policies', { on: t.checked }); await load(); render('#polon'); toast(t.checked ? 'Policies are on.' : 'Policies are off.'); }, x => { toast(x.message); render('#polon'); });
   if (t.id === 'idle') run(t, async () => { await api('PUT', '/api/settings/idle', { minutes: +t.value }); S.settings.idleMinutes = +t.value; toast('Sign-in rules saved.'); });
 });
 const pickBar = i => {

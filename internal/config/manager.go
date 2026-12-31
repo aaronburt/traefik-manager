@@ -189,6 +189,9 @@ func (m *Manager) check(ctx context.Context, files Set, next map[string]store.Dr
 	if len(ps) > 0 {
 		return &Error{Message: ps[0].Message, Problems: ps}
 	}
+	if ps = m.newBreaches(live, before, after, func(k string) bool { return k == key }); len(ps) > 0 {
+		return &Error{Message: "This was not saved, because it would break a policy.", Problems: ps}
+	}
 	return nil
 }
 
@@ -296,6 +299,10 @@ func (m *Manager) Apply(ctx context.Context, by string, self *url.URL) (*Result,
 	}
 	if len(ps) > 0 {
 		return nil, &Error{Message: "Nothing was applied, because Traefik would reject it.", Problems: ps}
+	}
+	ps = m.newBreaches(live, files, after, func(k string) bool { _, mine := data.Drafts[k]; return mine })
+	if len(ps) > 0 {
+		return nil, &Error{Message: "Nothing was applied, because it would break a policy.", Problems: ps}
 	}
 
 	id := make([]byte, 8)

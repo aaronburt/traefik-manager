@@ -50,7 +50,7 @@ const input = (i, f, v, err, more = '') => `<input id="${i}" data-f="${f}" value
 const check = (i, f, v, label) => `<label class="chk"><input type="checkbox" id="${i}" data-f="${f}"${v ? ' checked' : ''}><b>${label}</b></label>`;
 const table = (caption, cols, rows, cls = [], to = [], kind = '') => `<table role="table"${kind ? ` class="${kind}"` : ''}><caption class="vh">${caption}</caption><thead role="rowgroup"><tr role="row">${cols.map(c => `<th role="columnheader" scope="col"${c.num ? ' class="n"' : ''}${c.sort ? ` aria-sort="${c.sort}"` : ''}>${c.h || c}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.map((r, n) => `<tr role="row"${cls[n] ? ` class="${cls[n]}"` : ''}${to[n] ? ` data-go="${e(to[n])}"` : ''}>${r.map((c, i) => i ? `<td role="cell"${cols[i].act ? ' class="act"' : `${cols[i].num ? ' class="n"' : ''} data-l="${e(cols[i].l || cols[i])}"`}>${c}</td>` : `<th role="rowheader" scope="row">${c}</th>`).join('')}</tr>`).join('')}</tbody></table>`;
 const act = { act: 1, h: '<span class="vh">Actions</span>' };
-const PAGE = { 'request-counts': 'Turn on request counts', overview: 'Overview', routes: 'Routes', services: 'Services', middlewares: 'Middlewares', certificates: 'Certificates', preferences: 'Settings', access: 'People and sign-in', alerts: 'Alerts', phones: 'Phones', passkeys: 'Passkeys', sessions: 'Sessions', 'failed-sign-ins': 'Failed sign-ins', plugins: 'Plugins', updates: 'Updates', restart: 'Restart Traefik' };
+const PAGE = { 'request-counts': 'Turn on request counts', overview: 'Overview', routes: 'Routes', services: 'Services', middlewares: 'Middlewares', certificates: 'Certificates', preferences: 'Settings', access: 'People and sign-in', alerts: 'Alerts', phones: 'Phones', passkeys: 'Passkeys', sessions: 'Sessions', 'failed-sign-ins': 'Failed sign-ins', policies: 'Route policies', plugins: 'Plugins', updates: 'Updates', restart: 'Restart Traefik' };
 const crumbs = (trail, here) => `<nav class="crumbs" aria-label="Breadcrumb"><ol>${trail.map(h => `<li><a href="#${h}">${PAGE[h]}</a>${ic('chev')}</li>`).join('')}<li aria-current="page">${e(here)}</li></ol></nav>`;
 const head = (t, p, b = '') => `<div class="head"><div><h1 tabindex="-1">${e(t)}</h1>${p ? `<p class="soft">${e(p)}</p>` : ''}</div>${b ? `<div class="row acts">${b}</div>` : ''}</div>`;
 const add = (h, t) => isAdmin() ? `<a class="btn go" href="#${h}">${ic('plus')}${t}</a>` : '';
@@ -392,6 +392,44 @@ const FORMATS = { discord: 'Discord', ntfy: 'ntfy', json: 'Other (JSON)' };
 const HOOK_URL = { discord: ['Webhook URL', 'https://discord.com/api/webhooks/…'], ntfy: ['Topic address', 'https://ntfy.sh/your-topic'], json: ['Webhook URL', 'https://example.com/hook'] };
 const hookBody = d => `<form id="form" class="form" novalidate>${fld('format', 'Type', `<select id="format" data-f="format" data-r>${opt(FORMATS, d.format)}</select>`)}${fld('url', HOOK_URL[d.format][0], input('url', 'url', d.url, 0, `type="url" placeholder="${HOOK_URL[d.format][1]}"`))}${d.format === 'discord' ? '' : fld('token', 'Access token (optional)', `<input id="token" data-f="token" type="password" autocomplete="off" value="${e(d.token)}">`)}${fld('name', 'Name (optional)', input('name', 'name', d.name))}${buttons('Add webhook')}</form>`;
 
+const allRoutes = () => all('routers').map(r => [routeKey(r), r.name, r]);
+const needs = p => [...p.middlewares, ...(p.local ? ['Local addresses only'] : [])];
+const breaksNote = it => it?.breaks?.length ? noteBox('warn', it.breaks.map(b => `<p>${e(b.message)}${isAdmin() ? ` <a href="#policy/${encodeURIComponent(b.policy)}">See policy<span class="vh"> for this route</span></a>` : ''}</p>`).join('')) : '';
+const picks = (f, list, chosen, prefix) => `<div class="picks">${list.map(([v, name, note], i) => `<label class="chk"><input type="checkbox" id="${prefix}${i}" data-f="${f}" value="${e(v)}"${chosen.includes(v) ? ' checked' : ''}><span class="any"><b>${e(name)}</b> <span class="hint">${e(note)}</span></span></label>`).join('')}</div>`;
+export const breachList = r => {
+  if (!r) return '<p class="soft">Choose what routes need to check them.</p>';
+  if (r.error) return `<p class="soft">${e(r.error)}</p>`;
+  if (!r.breaches.length) return st(['ok', 'Every route follows it']);
+  return `<p>${st(['warn', many(r.breaches.length, 'route breaks it', 'routes break it')])}</p><ul class="broken">${r.breaches.map(b => `<li><a class="any" href="#${linkTo(b.kind, b.route)}">${e(b.route)}</a></li>`).join('')}</ul>`;
+};
+const policyBody = d => {
+  const E = d.err, on = d.all ? d.except : d.chosen, routes = allRoutes().map(([k, n, r]) => [k, n, shown(r)]);
+  const lost = on.filter(k => !routes.some(r => r[0] === k)).map(k => [k, k.split('/').slice(1).join('/'), 'Missing']);
+  const known = new Map(all('middlewares').map(m => [m.name, mwLabel(m)]));
+  for (const m of all('routers').flatMap(mwOf)) if (m.includes('@') && !known.has(m)) known.set(m, elsewhere(m));
+  for (const m of d.mw) if (!known.has(m)) known.set(m, 'Missing');
+  return `<div class="edit"><form id="form" novalidate>
+ <section>${fld('name', 'Name', input('name', 'name', d.name, E.name), '', E.name)}</section>
+ <fieldset><legend><h2>Applies to</h2></legend><div>${[['1', 'Every route'], ['', 'Only chosen routes']].map(([v, t], i) => `<label class="chk"><input type="radio" name="all" id="all-${i}" data-f="all" data-r value="${v}"${d.all === v ? ' checked' : ''}><b>${t}</b></label>`).join('')}</div>
+ ${d.all ? `<details class="adv"${on.length ? ' open' : ''}><summary>Exceptions</summary>${picks('routes', [...routes, ...lost], on, 'rt-')}</details>` : picks('routes', [...routes, ...lost], on, 'rt-')}${E['rt-0'] ? `<span class="err">${ic('bad')}${e(E['rt-0'])}</span>` : ''}</fieldset>
+ <fieldset><legend><h2>Each route needs one of</h2></legend>${check('local', 'local', d.local, 'Local addresses only')}
+ ${picks('mw', [...known].sort(([a], [b]) => a < b ? -1 : 1).map(([n, t]) => [n, n, t]), d.mw, 'pm-')}${E.local ? `<span class="err">${ic('bad')}${e(E.local)}</span>` : ''}</fieldset>
+ ${buttons('Save policy', d.isNew ? '' : 'Delete policy')}</form><aside aria-label="Check"><section><h2 class="gap-b">Right now</h2><div id="breaks" role="status"></div></section></aside></div>`;
+};
+V.policies = () => {
+  if (!isAdmin()) return adminOnly('policies', 'see this');
+  const { on, rules } = S.D.policies, live = all('routers', S.D.live);
+  const top = `<div class="bar"><h2>Route policies</h2><a class="btn go end" href="#new-policy">${ic('plus')}Add policy</a></div>`;
+  if (!rules.length) return inSettings('policies', top + '<div class="empty"><h2>No policies yet</h2><p class="soft">A policy says what routes must have, such as a sign-in middleware.</p></div>');
+  const breaking = p => live.filter(r => r.breaks?.some(b => b.policy === p.id));
+  const names = p => p.routes.map(k => k.split('/').slice(1).join('/')).join(', ');
+  return inSettings('policies', top + `<label class="chk gap-b"><input type="checkbox" id="polon"${on ? ' checked' : ''}><b>Use policies</b></label>` +
+    table('Route policies', ['Policy', 'Applies to', 'Needs one of', 'Now', chev], rules.map(p => { const l = breaking(p); return [
+      `<a class="any" href="#policy/${encodeURIComponent(p.id)}">${e(p.name)}</a>`, `<span class="any">${p.all ? 'Every route' + (p.routes.length ? ` except ${e(names(p))}` : '') : e(names(p))}</span>`, `<span class="any">${e(needs(p).join(', '))}</span>`,
+      !on ? '<span class="soft">Off</span>' : !S.D.overview.connected ? '<span class="soft">Not checked</span>' : l.length ? st(['warn', many(l.length, 'route breaks it', 'routes break it')]) : st(['ok', 'Followed']), ic('chev')]; }), rules.map(p => on && breaking(p).length ? 'r-warn' : ''), rules.map(p => 'policy/' + encodeURIComponent(p.id))) +
+    '<p class="soft gap-s">Edits that break a policy are refused here. Changes made to the files by hand show a warning.</p>');
+};
+
 const readOnly = (it, extra = '') => {
   const why = it.readOnly || '';
   const body = `<div class="changes">${why ? noteBox('', `<p>${e(why)}</p>`) : ''}${factList(facts(it.kind, it.definition, addrOf(it), resolver, isAdmin(), S.D.overview.entryPoints))}${isAdmin() ? `<details><summary>Show as YAML</summary><pre class="rule">${e(it.yaml)}</pre></details>` : ''}</div>`;
@@ -415,25 +453,28 @@ export const SCREENS = [
   { re: /^replace-certificate\/(.+)$/, list: 'certificates', kind: 'certificates', admin: 1, make: n => { const c = S.D.certificates.find(c => c.id === n && !c.readOnly); return c && { id: n, domains: c.domains, err: {} }; }, title: () => 'Replace certificate', body: certBody },
   { re: /^new-tls-rules$/, list: 'certificates', kind: 'options', admin: 1, make: () => ({ isNew: true, name: '', min: 'VersionTLS12', sni: false, extra: '', err: {} }), title: () => 'Add TLS rules', body: tlsBody },
   { re: /^tls-rules\/(.+)$/, list: 'certificates', kind: 'options', admin: 1, make: n => { const o = tlsRules().find(o => o.name === n && !o.readOnly); return o && { ...tlsForm(n, o.definition), unset: o.unset }; }, title: d => `Edit ${d.id} TLS rules`, body: tlsBody },
+  { re: /^new-policy$/, list: 'policies', kind: 'policy', admin: 1, make: () => ({ isNew: true, name: '', all: '1', except: [], chosen: [], mw: [], local: false, err: {} }), title: () => 'Add policy', body: policyBody },
+  { re: /^policy\/(.+)$/, list: 'policies', kind: 'policy', admin: 1, make: i => { const p = S.D.policies.rules.find(p => p.id === i); return p && { id: i, name: p.name, all: p.all ? '1' : '', except: p.all ? p.routes : [], chosen: p.all ? [] : p.routes, mw: p.middlewares, local: p.local, err: {} }; }, title: () => 'Edit policy', body: policyBody },
   { re: /^new-webhook$/, list: 'alerts', admin: 1, make: () => ({ isNew: true, name: '', format: 'discord', url: '', token: '', err: {} }), title: () => 'Add webhook', body: hookBody },
   { re: /^new-person$/, list: 'access', admin: 1, make: () => ({ isNew: true, name: '', email: '', role: 'viewer', err: {} }), title: () => 'Add person', body: personBody },
 ];
 export const screenOf = v => { for (const c of SCREENS) { const m = (v || '').match(c.re); if (m) return { ...c, args: m.slice(1).map(x => { try { return decodeURIComponent(x); } catch { return x; } }) }; } return null; };
 export const form = () => S.forms[S.view];
 export const screen = c => {
-  const trail = ['access', 'alerts'].includes(c.list) ? ['preferences', c.list] : [c.list];
+  const trail = ['access', 'alerts', 'policies'].includes(c.list) ? ['preferences', c.list] : [c.list];
   const allowed = !(c.admin && !isAdmin()), d = allowed && (S.forms[S.view] ||= c.make(...c.args));
   if (!d) { delete S.forms[S.view]; return crumbs(trail, 'Not found') + head('Not found', allowed ? 'It may have been deleted or renamed.' : 'Your role does not allow this.'); }
   if (d.loading) { delete S.forms[S.view]; return crumbs(trail, bare(d.loading.name)) + head(bare(d.loading.name)) + '<p class="soft" role="status">Loading</p>'; }
-  if (d.readOnly) { delete S.forms[S.view]; const r = c.kind === 'routers' && protoOf(d.it) === 'http' ? side(asRoute(d.it)) : ''; return crumbs(trail, bare(d.it.name)) + head(bare(d.it.name)) + readOnly(d.it, r); }
+  const broken = c.kind === 'routers' && d.it ? breaksNote(find(protoOf(d.it), 'routers', d.it.name)) : '';
+  if (d.readOnly) { delete S.forms[S.view]; const r = c.kind === 'routers' && protoOf(d.it) === 'http' ? side(asRoute(d.it)) : ''; return crumbs(trail, bare(d.it.name)) + head(bare(d.it.name)) + broken + readOnly(d.it, r); }
   const t = c.title(d), own = d.id && c.kind === 'routers' && d.id === S.D.overview.self && d.proto === 'http';
   const seen = d.id && c.kind === 'routers' && d.proto === 'http' && isAdmin() ? `<a class="btn" href="#visitors/${encodeURIComponent(d.id)}">Who's requesting</a>` : '';
-  const h = crumbs(trail, t) + head(d.id && d.id === t ? 'Edit ' + bare(t) : t, '', seen) + (own ? noteBox('warn', '<p><b>This route serves this page.</b> If you lose access, the change is undone after 60 seconds.</p>') : '') + errors(d) + c.body(d);
+  const h = crumbs(trail, t) + head(d.id && d.id === t ? 'Edit ' + bare(t) : t, '', seen) + (own ? noteBox('warn', '<p><b>This route serves this page.</b> If you lose access, the change is undone after 60 seconds.</p>') : '') + broken + errors(d) + c.body(d);
   return h;
 };
 export const asRoute = it => { const d = routeForm(it); return { ...d, svc: svcOf(it), mw: mwOf(it), id: it.name }; };
 
-const inSettings = (cur, body) => `<div class="head"><div><h1 tabindex="-1">Settings</h1></div></div><nav class="sub" aria-label="Settings">${[['preferences', 'Display', 'eye'], ['sessions', 'Sessions', 'door'], ['phones', 'Phones', 'keyi'], ['passkeys', 'Passkeys', 'lock'], ...(isAdmin() ? [['access', 'People and sign-in', 'ppl'], ['failed-sign-ins', 'Failed sign-ins', 'bad'], ['alerts', 'Alerts', 'belli'], ['plugins', 'Plugins', 'plug'], ...(S.D.canUpdate ? [['updates', 'Updates', 'up']] : []), ['restart', 'Restart Traefik', 'wait']] : [])].map(([h, t, n]) => `<a href="#${h}"${h === cur ? ' aria-current="page"' : ''}>${ic(n)}<span>${t}</span></a>`).join('')}</nav>${body}`;
+const inSettings = (cur, body) => `<div class="head"><div><h1 tabindex="-1">Settings</h1></div></div><nav class="sub" aria-label="Settings">${[['preferences', 'Display', 'eye'], ['sessions', 'Sessions', 'door'], ['phones', 'Phones', 'keyi'], ['passkeys', 'Passkeys', 'lock'], ...(isAdmin() ? [['access', 'People and sign-in', 'ppl'], ['failed-sign-ins', 'Failed sign-ins', 'bad'], ['policies', 'Route policies', 'shield'], ['alerts', 'Alerts', 'belli'], ['plugins', 'Plugins', 'plug'], ...(S.D.canUpdate ? [['updates', 'Updates', 'up']] : []), ['restart', 'Restart Traefik', 'wait']] : [])].map(([h, t, n]) => `<a href="#${h}"${h === cur ? ' aria-current="page"' : ''}>${ic(n)}<span>${t}</span></a>`).join('')}</nav>${body}`;
 V.preferences = () => inSettings('preferences', `<div class="prefs"><fieldset><legend><h2>Zoom</h2></legend><div class="zoom">${['80', '90', '100', '115', '130'].map(v => `<label><input type="radio" name="zoom" id="zoom-${v}" value="${v}"${S.prefs.zoom === v ? ' checked' : ''}><span>${v}%${v === '90' ? ' <small>Default</small>' : ''}</span></label>`).join('')}</div></fieldset><fieldset><legend><h2>Comfort</h2></legend><label class="chk"><input type="checkbox" id="contrast"${S.prefs.contrast ? ' checked' : ''}><b>Stronger contrast</b></label><label class="chk"><input type="checkbox" id="motion"${S.prefs.motion ? ' checked' : ''}><b>Less motion</b></label></fieldset><p class="soft">${e(S.D.version)} · <a href="${e(S.D.source)}" target="_blank" rel="noopener">Source code</a> · AGPL-3.0</p></div>`);
 const ago = t => {
   if (!t) return 'Never';

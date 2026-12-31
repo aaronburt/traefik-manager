@@ -41,6 +41,10 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `GET`, `POST /api/visits/setup` | See the change that turns on visitor details, then apply it |
 | `GET /api/logs/traefik?level=&q=` | The newest 300 lines of Traefik's log. `level` is `debug`, `info`, `warn` or `error`. Admins only |
 | `GET /api/logs/requests?level=&q=` | The newest 300 requests. `level` is `error` (400 and up) or `server` (500 and up). Admins only |
+| `GET /api/policies` | `{on, rules}` |
+| `PUT /api/policies` | `{on}` |
+| `POST /api/policies`, `PUT`, `DELETE /api/policies/{id}` | `{name, all, routes, middlewares, local}`. `routes` are like `http/app`, and are the exceptions when `all` is true |
+| `POST /api/policies/check` | The same, answers the routes that break it now |
 | `GET /api/updates`, `POST /api/updates/check` | What can be updated, and look for newer images |
 | `POST /api/updates/{id}` | Update `traefik` or `manager`, after a check found something |
 | `GET`, `POST /api/people`, `PATCH`, `DELETE /api/people/{id}` | |
