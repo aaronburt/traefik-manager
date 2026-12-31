@@ -103,6 +103,14 @@ test('tabs, question and search', async p => {
 });
 test('zoom moves no button in the time range', async p => { const at = () => p.$$eval('#c4 label', l => l.map(x => x.offsetTop - l[0].offsetTop).join()); for (const z of ['80', '130']) { await p.selectOption('#zoom', z); assert.equal(await at(), '0,0,0,0,0'); } });
 for (const width of [1280, 390, 320]) test(`accessible and no sideways scroll at ${width}`, async p => { for (const z of ['90', '130']) { await p.selectOption('#zoom', z); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'scrolls sideways at zoom ' + z); } await violations(p); }, { axe: true, viewport: { width, height: 800 } });
+test('a busy button follows the page state', async p => {
+  const got = await p.evaluate(async () => {
+    const u = await import('/ui/ui.js'), box = document.body.appendChild(document.createElement('div'));
+    const seen = [false, true, false].map(busy => { u.patch(box, u.button({ label: 'Go', busy })); return box.firstChild.getAttribute('aria-busy'); });
+    box.remove(); return seen;
+  });
+  assert.deepEqual(got, [null, 'true', null]);
+});
 test('accessible with stronger contrast and open pickers', async p => { await p.locator('#contrast').check(); await p.locator('#c2').click(); await violations(p); }, { axe: true });
 
 const queue = tests.filter(t => t[0].includes(process.argv[2] || ''));
