@@ -30,7 +30,7 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `POST /api/certificates` | Form with `certificate`, `key` and optional `replace` (an id) |
 | `POST /api/hash` | `{password}`, answers the hash that the basicAuth middleware stores |
 | `POST /api/yaml` | `{yaml}`, answers `{definition}` |
-| `POST /api/test-address` | `{url}`, answers the routes that match, winner first |
+| `POST /api/test-address` | `{url, method, ip, headers}`, answers the routes that match, winner first. Only `url` is required |
 | `GET /api/changes` | Before and after each pending change |
 | `DELETE /api/changes/{section}/{name}` | Discard one. Certificates use `tls/certificates` |
 | `POST /api/apply` | |
@@ -71,8 +71,11 @@ removed, or it goes unused for 90 days.
 
 - `{"yaml": "..."}`, the whole entry.
 - `{"definition": {...}}` in Traefik's own shape. Routes can send
-  `"addresses": [{"host", "match": "all|prefix|exact|regex", "path"}]` instead
-  of a rule. `"extra"` holds more YAML to merge in.
+  `"addresses": [{"host", "match": "all|prefix|exact|regex", "path", "also"}]`
+  instead of a rule. `host` is `*` for any domain. `also` lists more conditions,
+  as `{"type", "not", "key", "values"}`: `type` is a Traefik matcher such as
+  `Method`, `ClientIP` or `Header`, `key` names a header or query parameter, and
+  `Method`, `ClientIP` and `ALPN` take several values, any of which may match. `"extra"` holds more YAML to merge in.
 
 Requests that a page makes on a timer should send `X-Background: 1`, so that
 they don't keep an idle session alive.
@@ -80,3 +83,7 @@ they don't keep an idle session alive.
 The page is filled from `/api/events` and stays connected while it is in view.
 A proxy in front of the manager has to pass the stream through as it arrives, so
 don't put a buffering middleware on the panel's route.
+
+Routes come back with `addresses` when they only use domains and paths. A route
+with more conditions has `matches` instead, in the same shape, for admins only.
+A rule that fits neither has only `definition.rule`.

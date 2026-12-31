@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -41,6 +42,7 @@ type item struct {
 	Def      map[string]any    `json:"definition"`
 	YAML     string            `json:"yaml"`
 	Rule     []traefik.Address `json:"addresses,omitempty"`
+	Matches  []traefik.Address `json:"matches,omitempty"`
 	UsedBy   []string          `json:"usedBy"`
 	Long     bool              `json:"long,omitempty"`
 	Status   status            `json:"status"`
@@ -86,7 +88,11 @@ func (v view) items(p store.Person, kind string) []item {
 			it.UsedBy = []string{}
 		}
 		if rule, ok := it.Def["rule"].(string); ok && what == "routers" {
-			it.Rule = traefik.ParseRule(proto, rule)
+			if as := traefik.ParseRule(proto, rule); traefik.Simple(as) {
+				it.Rule = as
+			} else if full(p) {
+				it.Matches = as
+			}
 		}
 		if v.brief && what == "middlewares" && full(p) {
 			it.Def, it.Long = brief(it.Def)
@@ -309,6 +315,11 @@ func (in input) value(kind string) (map[string]any, error) {
 			case a.Match == "regex" && a.Path == "":
 				return nil, errors.New("enter a pattern")
 			}
+			for _, c := range a.Also {
+				if err := c.Check(proto); err != nil {
+					return nil, err
+				}
+			}
 		}
 		v["rule"] = traefik.BuildRule(proto, in.Addresses)
 	}
@@ -438,7 +449,10 @@ func (s *Server) pending(p store.Person, cs []config.Change) pending {
 		if proto, what, _ := strings.Cut(c.Kind, "/"); what == "routers" && proto != "udp" {
 			parse := func(v map[string]any) []traefik.Address {
 				r, _ := v["rule"].(string)
-				return traefik.ParseRule(proto, r)
+				if as := traefik.ParseRule(proto, r); full(p) || traefik.Simple(as) {
+					return as
+				}
+				return nil
 			}
 			x.BeforeRule, x.AfterRule = parse(c.Before), parse(c.After)
 		}
@@ -499,9 +513,12 @@ func (s *Server) undo(w http.ResponseWriter, r *http.Request, _ store.Person) {
 
 func (s *Server) testAddress(w http.ResponseWriter, r *http.Request, p store.Person) {
 	var in struct {
-		URL   string
-		Name  string
-		Route *input
+		URL     string
+		Name    string
+		Route   *input
+		Method  string
+		IP      string
+		Headers map[string]string
 	}
 	if !read(w, r, &in) {
 		return
@@ -512,6 +529,10 @@ func (s *Server) testAddress(w http.ResponseWriter, r *http.Request, p store.Per
 	u, err := url.Parse(in.URL)
 	if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
 		problem(w, http.StatusUnprocessableEntity, "That is not a valid web address.")
+		return
+	}
+	if in.IP != "" && net.ParseIP(in.IP) == nil {
+		problem(w, http.StatusUnprocessableEntity, "That is not a valid IP address.")
 		return
 	}
 	_, draft, _, err := s.Config.Sets()
@@ -539,7 +560,7 @@ func (s *Server) testAddress(w http.ResponseWriter, r *http.Request, p store.Per
 		}
 		cs = append(cs, traefik.Schemes(c, v, eps)...)
 	}
-	hits := traefik.Match(u, cs)
+	hits := traefik.MatchRequest(traefik.Request{URL: u, Method: in.Method, IP: in.IP, Headers: in.Headers}, cs)
 	if hits == nil {
 		hits = []traefik.Candidate{}
 	}

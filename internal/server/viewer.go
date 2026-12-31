@@ -165,7 +165,7 @@ func outlineServers(proto string, lb map[string]any) map[string]any {
 }
 
 func outlineRule(proto, rule string) string {
-	if traefik.ParseRule(proto, rule) != nil {
+	if as := traefik.ParseRule(proto, rule); as != nil && traefik.Simple(as) {
 		return rule
 	}
 	if d := traefik.Domains(proto, rule); len(d) > 0 {
