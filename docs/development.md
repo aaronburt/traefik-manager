@@ -37,15 +37,16 @@ go run ./tools/since DIR_3.0 DIR_3.1 ... # one unpacked Traefik module per relea
 ## Components
 
 `web/ui` holds the page's shared components, so that a button or a table looks
-and works the same on every screen. The lists, the editors, Review changes and
-Settings use them. The other screens still use the older styles in `app.css`,
-which sit in a cascade layer so that a component's own styles win.
+and works the same on every screen. Every page uses them. Sign-in, the sidebar,
+notifications and search still use the older styles in `app.css`, which sit in a
+cascade layer so that a component's own styles win.
 
 - `parts.js` has a function for each component. It returns HTML, and escapes
   every value put into it.
 - `live.js` handles clicks and keys for all of them. Load it once.
 - `code.js` turns the code box into a Monaco editor. A page turns that on with
   `editors(address)`; without it, or on a touch screen, the box is a text area.
+- `draw.js` draws the lines of the flow diagram and reads out the bar chart.
 - `html.js` has the `html` template tag, and `patch`, which updates part of the
   page without losing focus, typing, open menus or open details.
 - `ui.css` has the colours, sizes and styles.

@@ -1,7 +1,7 @@
 import { TYPES, CONDITIONS, condition, conditionsFor, isKeyed, newAddress, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, codes, showAddr, PAGE_HTML } from './model.js';
 import { S, V, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, shortText, visitsOf, routeFlow, tryUrl, tryAs, tryResult, breachList, asRoute, asYaml, tlsRules, isAdmin, navList, logRows, AI_MODEL } from './views.js';
 
-import { patch, toast as show, dress, editors } from './ui/ui.js';
+import { patch, toast as show, editors } from './ui/ui.js';
 
 const $ = s => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -116,22 +116,14 @@ const poll = wait => {
     if (S.D) poll();
   }, wait ?? 3000);
 };
-const LISTS = ['routes', 'services', 'middlewares', 'certificates', 'policies', 'changes'];
-const redraw = () => { patch($('#main'), V[S.view]()); };
+const redraw = () => { patch($('#main'), visitsOf(S.view) != null ? V.visitors(visitsOf(S.view)) : V[S.view]()); };
 const relist = change => { const l = S.lists[S.view]; Object.assign(l, { page: 1 }, change); redraw(); say(many(l.found, S.view.slice(0, -1)) + ' shown'); };
 const update = () => {
   if (running && S.D.version !== running) return location.reload();
   running = S.D.version;
   frame();
   if (screenOf(S.view) || pluginId(S.view) || ['access', 'alerts', 'phones', 'passkeys', 'sessions', 'failed-sign-ins', 'plugins', 'assist', 'updates', 'restart', 'request-counts', 'preferences', 'logs'].includes(S.view) || visitsOf(S.view) != null) return;
-  const a = document.activeElement, inside = $('#main')?.contains(a) && a !== $('#main');
-  const same = !inside ? '' : a.id ? '#' + CSS.escape(a.id) : a.getAttribute('href') ? `#main a[href="${CSS.escape(a.getAttribute('href'))}"]` : a.dataset.a ? `#main [data-a="${a.dataset.a}"]${a.dataset.id ? `[data-id="${CSS.escape(a.dataset.id)}"]` : ''}` : '#main h1';
-  if (LISTS.includes(S.view)) return redraw();
-  const open = [...document.querySelectorAll('#main details')].map(d => d.open), y = scrollY;
-  render();
-  document.querySelectorAll('#main details').forEach((d, i) => { d.open = !!open[i]; });
-  if (same) ($(same) || $('#main h1'))?.focus({ preventScroll: true });
-  scrollTo(0, y);
+  redraw();
 };
 
 let running = '', gone = null;
@@ -192,36 +184,6 @@ const keepBar = () => {
   if (!offline && left > 0) { $('#secs').textContent = many(left, 'second'); setTimeout(keepBar, 1000); }
 };
 
-const elbow = (x1, y1, mid, y2, x2) => {
-  const d = Math.sign(y2 - y1), q = Math.min(8, Math.abs(y2 - y1) / 2);
-  return q < 1 ? `M${x1} ${y1}L${x2} ${y2}` : `M${x1} ${y1}H${mid - q}Q${mid} ${y1} ${mid} ${y1 + d * q}V${y2 - d * q}Q${mid} ${y2} ${mid + q} ${y2}H${x2}`;
-};
-const drawMap = () => {
-  const m = $('#fm'); if (!m || !m.offsetParent) return;
-  const b = m.getBoundingClientRect(), box = x => { const r = x.getBoundingClientRect(); return { l: r.left - b.left, r: r.right - b.left, y: r.top - b.top + r.height / 2 }; };
-  const named = (root, n) => root.querySelector(`[data-n="${CSS.escape(n)}"]`);
-  let base = '', hot = '';
-  for (const g of m.querySelectorAll('.grp')) {
-    const mw = g.querySelector('.chain'), mid = mw?.offsetParent && box(mw);
-    for (const el of g.querySelectorAll('.crt .node')) {
-      const r = box(el), c = el.dataset.c, to = el.dataset.s && named(g, el.dataset.s);
-      const path = (a, z, cls = '') => `<path data-r="${e(el.dataset.route)}" class="${cls}" d="${elbow(a.r, a.y, z.l - 18, z.y, z.l)}"/>`;
-      for (const name of JSON.parse(el.dataset.ep)) { const from = named(m, 'e-' + name); if (from) base += path(box(from), r); }
-      if (!to) continue;
-      const out = mid ? path(r, mid, c) + path(mid, box(to), c) : path(r, box(to), c);
-      if (c === 'bad' || c === 'warn') hot += out; else base += out;
-    }
-  }
-  m.querySelector('svg').innerHTML = base + hot;
-};
-const trace = t => {
-  const m = $('#fm'); if (!m) return;
-  const route = t?.closest?.('#fm [data-route]'), chain = t?.closest?.('#fm .chain');
-  const keys = new Set(route ? [route.dataset.route] : chain ? [...chain.closest('.grp').querySelectorAll('[data-route]')].map(x => x.dataset.route) : []);
-  m.classList.toggle('on', keys.size > 0);
-  m.querySelectorAll('path').forEach(p => { const hit = keys.has(p.dataset.r); p.classList.toggle('hot', hit); if (hit) p.parentNode.append(p); });
-};
-
 let noteHtml = '';
 const frame = () => {
   const [n, html] = notes(), list = $('#notes');
@@ -270,16 +232,14 @@ const render = focus => {
     patch($('#main'), screen(sc));
     document.querySelectorAll('#main details:has(.u-error)').forEach(d => { d.open = true; });
   } else $('#main').innerHTML = sc ? screen(sc) : plug ? pluginPage(plug) : seen != null ? V.visitors(seen) : V[S.view]();
-  drawn = S.view; dress();
+  if (!again) document.dispatchEvent(new Event('ui-patched'));
+  drawn = S.view;
   const list = sc ? sc.list : plug ? 'plugins' : seen != null ? 'overview' : S.view, sec = list === 'request-counts' ? 'routes' : ['access', 'alerts', 'phones', 'passkeys', 'sessions', 'failed-sign-ins', 'policies', 'plugins', 'assist', 'updates', 'restart'].includes(list) ? 'preferences' : list;
   document.querySelectorAll('[data-nav]').forEach(a => a.dataset.nav === sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  document.querySelectorAll('[data-w]').forEach(x => { x.style.width = x.dataset.w + '%'; });
-  document.querySelectorAll('[data-h]').forEach(x => { x.style.height = x.dataset.h + '%'; });
   frame();
   if (sc) { loadFull(sc); loadPage(); if (!again || !$('#shown iframe')) showPage(); }
   if ($('#try')) testAddress();
   if ($('#breaks')) checkPolicy();
-  if (S.view === 'overview') requestAnimationFrame(drawMap);
   if (focus) ($(focus) || $('#main h1'))?.focus();
   document.title = ($('#main h1')?.textContent || '') + ' | Traefik Manager';
 };
@@ -443,15 +403,7 @@ const loadSetup = async () => {
 };
 
 let visitTimer = 0, visitAsk = 0;
-const showVisits = focus => {
-  const open = new Set([...document.querySelectorAll('#main details[open]')].map(d => d.dataset.k)), a = document.activeElement, y = scrollY;
-  const same = a?.id ? '#' + CSS.escape(a.id) : a?.closest?.('#main details') ? `#main details[data-k="${CSS.escape(a.closest('details').dataset.k)}"] summary` : '';
-  render();
-  document.querySelectorAll('#main details').forEach(d => { d.open = open.has(d.dataset.k); });
-  if (focus) $('#main h1')?.focus();
-  else if (same) $(same)?.focus({ preventScroll: true });
-  if (!focus) scrollTo(0, y);
-};
+const showVisits = focus => { if (focus) render('#main h1'); else redraw(); };
 const loadVisits = async first => {
   clearTimeout(visitTimer);
   const view = S.view, route = visitsOf(view), n = ++visitAsk;
@@ -471,14 +423,7 @@ const loadVisits = async first => {
 };
 
 let logTimer = 0, logAsk = 0, logTyping = 0;
-const showLog = () => {
-  const box = $('#lines'); if (!box) return;
-  const html = logRows();
-  if (box.dataset.was === html) return;
-  const open = new Set([...box.querySelectorAll('details[open]')].map(d => d.dataset.k)), at = box.contains(document.activeElement) && document.activeElement.closest('details')?.dataset.k;
-  box.innerHTML = html; box.dataset.was = html;
-  box.querySelectorAll('details').forEach(d => { d.open = open.has(d.dataset.k); if (at && d.dataset.k === at) d.querySelector('summary').focus({ preventScroll: true }); });
-};
+const showLog = () => { if (S.view === 'logs') patch($('#lines'), logRows()); };
 const reading = () => S.log.paused || document.hidden || scrollY > 200 || !!$('#lines details[open]') || !!$('#lines')?.contains(getSelection().anchorNode) && !getSelection().isCollapsed;
 const loadLog = async tick => {
   clearTimeout(logTimer);
@@ -498,9 +443,9 @@ const loadAssist = async () => {
   catch (x) { if (S.D) toast(x.message); }
 };
 const askAssist = async t => {
-  const box = t.closest('.ask'), q = box.dataset.q, item = box.parentElement.dataset.k;
+  const box = t.closest('.ask'), q = box.dataset.q, item = box.closest('li').dataset.key;
   if (S.answers.get(q)?.busy) return;
-  const here = () => [...document.querySelectorAll('#lines details')].find(d => d.dataset.k === item)?.querySelector('.ask');
+  const here = () => document.querySelector(`#lines [data-key="${CSS.escape(item)}"] .ask`);
   const put = a => { S.answers.set(q, a); if (S.view === 'logs') showLog(); };
   put({ busy: true });
   here()?.closest('details').querySelector('summary').focus({ preventScroll: true });
@@ -715,7 +660,7 @@ const edit = (fn, focus) => { const d = form(); fn(d); d.dirty = true; render(fo
 const ACT = {
   leave: () => go(V[S.from] ? S.from : 'overview'), cancel: back, skip: () => $('#main').focus(),
   menu: () => { const o = !$('#nav').classList.contains('open'); menu(o); if (o) $('#nav a').focus(); },
-  quiet: () => { S.quiet = !S.quiet; render('#main [data-a=quiet]'); }, mwmore: t => { const k = t.dataset.id; S.mwOpen[k] = !S.mwOpen[k]; render(`#main [data-a=mwmore][data-id="${CSS.escape(k)}"]`); },
+  quiet: () => { S.quiet = !S.quiet; redraw(); }, mwmore: t => { const k = t.dataset.id; S.mwOpen[k] = !S.mwOpen[k]; redraw(); },
   clear: () => { Object.assign(S.lists[S.view], { q: '', page: 1 }, S.lists[S.view].levels ? { levels: [] } : {}); render('#q'); },
   remove: t => { const [p, w] = t.dataset.kind.split('/'), it = find(p, w, t.dataset.name); if (it) removeItem(null, it.kind, it, () => render('#main h1')); },
   custom: () => edit(d => { d.addr.forEach(a => cleanAddress(a, d.proto === 'http')); d.custom = d.addr.some(a => a.host) ? rule(d) : ''; d.err = {}; }, '#custom'),
@@ -908,11 +853,11 @@ document.addEventListener('input', ev => {
 });
 document.addEventListener('change', ev => {
   const t = ev.target;
-  if (t.name === 'vper' || t.name === 'vby') { S.vis[t.name === 'vper' ? 'period' : 'by'] = t.value; render('#' + t.id); loadVisits(); }
-  if (t.name === 'lview') { S.log.view = t.value; S.log.data = null; render('#' + t.id); loadLog(); }
+  if (t.name === 'vper' || t.name === 'vby') { S.vis[t.name === 'vper' ? 'period' : 'by'] = t.value; redraw(); loadVisits(); }
+  if (t.name === 'lview') { S.log.view = t.value; S.log.data = null; redraw(); loadLog(); }
   if (t.id === 'llev') { S.log.level[S.log.view] = t.value; loadLog('filter'); }
   if (t.id === 'vdom') { S.vis.domain = t.value; loadVisits(); }
-  if (t.name === 'mper') { S.f.per = t.value; S.bar = -1; render('#' + t.id); }
+  if (t.name === 'mper') { S.f.per = t.value; redraw(); }
   if (t.id === 'fper') { S.f.per = t.value; redraw(); say(shortText() || 'Counts updated'); }
   if (t.name === 'zoom') { S.prefs.zoom = t.value; applyPrefs(); }
   if (t.id === 'contrast' || t.id === 'motion') { S.prefs[t.id] = t.checked ? (t.id === 'contrast' ? 'more' : 'less') : ''; applyPrefs(); }
@@ -938,32 +883,9 @@ for (const [type, what] of [['ui-add', 'add'], ['ui-remove', 'remove'], ['ui-ord
 });
 document.addEventListener('ui-sort', ev => { if (S.lists[ev.target.id]) { S.lists[ev.target.id].sort = ev.detail; relist(); } });
 document.addEventListener('ui-page', ev => { if (S.lists[ev.target.id]) { S.lists[ev.target.id].page = ev.detail.page; redraw(); scrollTo(0, 0); } });
-const pickBar = i => {
-  const bars = [...document.querySelectorAll('#chart i')];
-  const k = Math.max(0, Math.min(bars.length - 1, i));
-  if (!bars[k] || bars[k].hasAttribute('data-off')) return;
-  S.bar = k;
-  bars.forEach((b, k) => b.classList.toggle('on', k === S.bar));
-  $('#read').textContent = bars[S.bar].dataset.t;
-};
-for (const type of ['pointerdown', 'pointermove']) document.addEventListener(type, ev => {
-  const box = ev.target.closest?.('#chart .bars'); if (!box) return;
-  const r = box.getBoundingClientRect();
-  pickBar(Math.floor((ev.clientX - r.left) / r.width * box.children.length));
-});
-document.addEventListener('keydown', ev => {
-  if (ev.target.id !== 'chart' || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) return;
-  ev.preventDefault();
-  const n = document.querySelectorAll('#chart i').length, at = S.bar < 0 ? n : S.bar;
-  pickBar(ev.key === 'Home' ? [...document.querySelectorAll('#chart i')].findIndex(b => !b.hasAttribute('data-off')) : ev.key === 'End' ? n - 1 : at + (ev.key === 'ArrowLeft' ? -1 : 1));
-});
-document.addEventListener('mouseover', ev => trace(ev.target));
-document.addEventListener('focusin', ev => trace(ev.target));
 document.addEventListener('visibilitychange', () => { if (document.hidden) stream?.end(); else if (S.D) poll(0); });
 addEventListener('hashchange', () => nav());
 addEventListener('beforeunload', ev => { if (Object.values(S.forms).some(d => d.dirty)) ev.preventDefault(); });
-new ResizeObserver(() => S.D && drawMap()).observe($('#root'));
-document.fonts?.ready.then(() => S.D && drawMap());
 
 const applyPrefs = () => {
   const d = document.documentElement;

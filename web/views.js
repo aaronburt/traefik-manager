@@ -43,22 +43,14 @@ export const blankRoute = () => {
   return { isNew: true, name: '', proto: 'http', addr: [newAddress()], custom: null, ep: ep ? [ep.name] : [], svc: '', mw: [], tls: ep?.tls ? 'off' : r ? 'r:' + r.name : ep?.port === 443 ? 'file' : 'off', tlsRest: {}, opt: 'default', prio: '', extra: '', err: {} };
 };
 
-const st = ([c, t]) => `<span class="st ${c}">${ic(c)}${e(t)}</span>`;
 const stOf = it => [it.status.level, it.status.text];
 export const fld = (i, label, html, hint, err) => `<div class="f"><label for="${i}">${label}</label>${hint ? `<span class="hint" id="${i}-h">${hint}</span>` : ''}${html}${err ? `<span class="err" id="${i}-e">${ic('bad')}${e(err)}</span>` : ''}</div>`;
-const opt = (o, v) => Object.entries(o).map(([k, t]) => `<option value="${e(k)}"${k === String(v) ? ' selected' : ''}>${e(t)}</option>`).join('');
 const plain = 'autocomplete="off" autocapitalize="none" spellcheck="false"';
-const table = (caption, cols, rows, cls = [], to = [], kind = '') => `<table role="table"${kind ? ` class="${kind}"` : ''}><caption class="vh">${caption}</caption><thead role="rowgroup"><tr role="row">${cols.map(c => `<th role="columnheader" scope="col"${c.num ? ' class="n"' : ''}${c.sort ? ` aria-sort="${c.sort}"` : ''}>${c.h || c}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.map((r, n) => `<tr role="row"${cls[n] ? ` class="${cls[n]}"` : ''}${to[n] ? ` data-go="${e(to[n])}"` : ''}>${r.map((c, i) => i ? `<td role="cell"${cols[i].act ? ' class="act"' : `${cols[i].num ? ' class="n"' : ''} data-l="${e(cols[i].l || cols[i])}"`}>${c}</td>` : `<th role="rowheader" scope="row">${c}</th>`).join('')}</tr>`).join('')}</tbody></table>`;
-const act = { act: 1, h: '<span class="vh">Actions</span>' };
 const PAGE = { 'request-counts': 'Turn on request counts', overview: 'Overview', routes: 'Routes', services: 'Services', middlewares: 'Middlewares', certificates: 'Certificates', preferences: 'Settings', access: 'People and sign-in', alerts: 'Alerts', phones: 'Phones', passkeys: 'Passkeys', sessions: 'Sessions', 'failed-sign-ins': 'Failed sign-ins', policies: 'Route policies', plugins: 'Plugins', assist: 'Assist', updates: 'Updates', restart: 'Restart Traefik' };
-const crumbs = (trail, here) => `<nav class="crumbs" aria-label="Breadcrumb"><ol>${trail.map(h => `<li><a href="#${h}">${PAGE[h]}</a>${ic('chev')}</li>`).join('')}<li aria-current="page">${e(here)}</li></ol></nav>`;
-const head = (t, p, b = '') => `<div class="head"><div><h1 tabindex="-1">${e(t)}</h1>${p ? `<p class="soft">${e(p)}</p>` : ''}</div>${b ? `<div class="row acts">${b}</div>` : ''}</div>`;
-const add = (h, t) => isAdmin() ? `<a class="btn go" href="#${h}">${ic('plus')}${t}</a>` : '';
 const changed = c => c ? u.tag(c === 'added' ? 'New, not applied' : 'Edited, not applied', { tone: 'new' }) : '';
 const marks = it => [it.readOnly ? u.tag('Read-only', { icon: 'lock' }) : '', protoOf(it) === 'http' ? '' : u.tag(protoOf(it).toUpperCase()), changed(it.change)];
 const usedBy = it => it.usedBy.length ? it.usedBy.slice(0, it.usedBy.length > 6 ? 5 : 6).map(bare).join(', ') + (it.usedBy.length > 6 ? ` and ${it.usedBy.length - 5} more` : '') : html`<span class="u-soft">No routes</span>`;
 const addButton = (to, label) => isAdmin() ? u.button({ label, icon: 'plus', kind: 'main', to }) : '';
-const noteBox = (c, html) => `<div class="note ${c}">${ic(c || 'lock')}<div>${html}</div></div>`;
 const problems = (title, list) => String(failed(title, list));
 const errors = d => {
   const l = Object.entries(d.err || {}).filter(([k]) => k !== 'all').map(([field, text]) => ({ field, text })).sort((a, b) => (b.field === 'name') - (a.field === 'name'));
@@ -68,7 +60,6 @@ const extraBox = (d, label) => u.more({ label: 'Advanced YAML', open: !!(d.extra
 const day = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const daysTo = t => Math.floor((new Date(t) - Date.now()) / 864e5);
 
-const diffHtml = (a, b) => `<div class="diff">${diff(a, b).map(([s, l]) => `<div class="${{ '+': 'a', '-': 'd', ' ': '' }[s]}">${s === '+' ? '<span class="vh">Added: </span>' : s === '-' ? '<span class="vh">Removed: </span>' : ''}<span aria-hidden="true">${s} </span>${e(l)}</div>`).join('')}</div>`;
 const factsOf = (c, side) => {
   const v = c[side];
   if (v && c.certificate) return { Covers: c.certificate.domains, Issuer: c.certificate.issuer, Expires: day(c.certificate.notAfter) };
@@ -94,54 +85,49 @@ const epsOf = it => { const l = get(it.definition, 'entryPoints'); return l?.len
 const redirects = () => S.D.overview.entryPoints.flatMap(p => { const to = S.D.overview.entryPoints.find(q => q.name === p.redirectsTo || p.redirectsTo === ':' + q.port); return to ? [[p.name, to.name]] : []; });
 
 const RANK = { bad: 0, warn: 1, wait: 2, ok: 3 };
-const picked = r => counting() ? hitsOf(r, +S.f.per) : null;
-const trafficOrder = () => all('routers', S.D.live).sort((a, b) => RANK[a.status.level] - RANK[b.status.level] || (protoOf(a) !== 'http') - (protoOf(b) !== 'http') || (picked(b) || 0) - (picked(a) || 0));
-const through = r => `<span class="vh">Middlewares: </span>${mwOf(r).map(e).join(', ')}`;
+const hits = r => counting() && hitsOf(r, +S.f.per) || 0;
+const trafficOrder = () => all('routers', S.D.live).sort((a, b) => RANK[a.status.level] - RANK[b.status.level] || (protoOf(a) !== 'http') - (protoOf(b) !== 'http') || hits(b) - hits(a));
 
 const BARS = [['5 minutes', 1 / 12], ['hour', 1], ['3 hours', 3], ['6 hours', 6], ['day', 24]];
+const RANGE = ['1h', '24h', '72h', '7d', '30d'];
 const agoText = h => h === 0 ? 'now' : h < 1 ? `${Math.round(h * 60)} minutes ago` : h < 48 ? `${many(Math.round(h), 'hour')} ago` : `${Math.round(h / 24)} days ago`;
-const nice = v => { const b = 10 ** Math.floor(Math.log10(v)); return [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map(k => k * b).find(x => x >= v); };
 const barText = (n, ago, each) => n < 0 ? `${cap(agoText(ago))}: not counted yet` : `${ago === 0 ? 'Latest ' + each : cap(agoText(ago))}: ${num(n)} ${n === 1 ? 'request' : 'requests'}`;
 const share = x => x ? x < .001 ? '<0.1%' : (x * 100).toFixed(1) + '%' : '0%';
 const chart = i => {
-  const list = S.D.counts.series[i], [each, hours] = BARS[i], top = nice(Math.max(4, ...list)), at = S.bar;
-  const texts = list.map((n, k) => barText(n, (list.length - 1 - k) * hours, each));
-  return `<p id="read" class="soft" aria-live="polite">${e(texts[at] ?? 'Requests per ' + each)}</p>
- <div id="chart" tabindex="0" role="application" aria-label="Requests per ${each}. Use left and right arrows to read each bar."><span class="ymax" aria-hidden="true">${num(top)}</span><div class="bars">${list.map((n, k) => `<i${k === at ? ' class="on"' : ''}${n < 0 ? ' data-off' : ''} data-t="${e(texts[k])}"><b data-h="${n > 0 ? Math.max(2, n / top * 100) : 0}"></b></i>`).join('')}</div></div>
- <div class="axis" aria-hidden="true"><span>${agoText(list.length * hours)}</span><span>now</span></div>`;
+  const list = S.D.counts.series[i], [each, hours] = BARS[i];
+  return u.bars({ id: 'chart-' + i, label: 'Requests per ' + each, ends: [agoText(list.length * hours), 'now'], items: list.map((n, k) => ({ value: n, text: barText(n, (list.length - 1 - k) * hours, each) })) });
 };
 const failures = (rows, i) => {
-  const list = rows.map(([r, n]) => [r, S.D.counts.failed[r.name]?.[i] ?? 0, n]).filter(x => x[1]).sort((a, b) => b[1] - a[1]), most = list[0]?.[1];
-  if (!list.length) return S.D.counts.errors[i] ? '<h2>Server errors by route</h2><p class="soft">Not recorded by route for these errors.</p>' : '';
-  return `<h2>Server errors by route</h2><ol class="top failed">${list.map(([r, bad, n]) => `<li><a href="#${id('route', r)}"><span>${e(bare(r.name))}</span><span>${num(bad)}<span class="vh"> server errors,</span> <span class="soft">(${share(bad / n)})</span></span><i aria-hidden="true"><b data-w="${Math.max(1, bad / most * 100)}"></b></i></a></li>`).join('')}</ol>`;
+  const list = rows.map(([r, n]) => [r, S.D.counts.failed[r.name]?.[i] ?? 0, n]).filter(x => x[1]).sort((a, b) => b[1] - a[1]), title = 'Server errors by route';
+  if (!list.length) return S.D.counts.errors[i] ? u.section({ tight: true, title, body: html`<p class="u-soft">Not recorded by route for these errors.</p>` }) : '';
+  return u.section({ tight: true, title, body: u.ranking({ label: title, tone: 'bad', items: list.map(([r, bad, n]) => ({ id: r.name, label: bare(r.name), value: bad, text: html`${num(bad)}${u.hidden(' server errors,')} <span class="u-soft u-light">(${share(bad / n)})</span>`, to: id('route', r) })) }) });
 };
 const epText = p => `${p.port}${p.protocol === 'udp' ? ' UDP' : ''}`;
 const metrics = () => {
-  if (!counting()) return `<div class="off">${countsNote()}</div>`;
+  if (!counting()) return countsNote();
   const i = +S.f.per, c = S.D.counts, total = c.series[i].reduce((a, n) => a + Math.max(0, n), 0);
   const errs = failures(all('routers', S.D.live).map(r => [r, hitsOf(r, i)]).filter(x => x[1] != null), i);
-  return `<div class="dash">
- <div><fieldset class="seg"><legend class="vh">Time shown</legend>${PERIODS.map(([l], k) => `<label><input type="radio" id="mper${k}" name="mper" value="${k}"${i === k ? ' checked' : ''}><span aria-hidden="true">${['1h', '24h', '72h', '7d', '30d'][k]}</span><span class="vh">Last ${l}</span></label>`).join('')}</fieldset>
- <dl class="figs"><div class="big"><dt>Requests</dt><dd>${num(total)}</dd></div><div><dt>Server errors</dt><dd>${share(c.errors[i])}</dd></div><div><dt>Average response</dt><dd>${c.ms[i] < 0 ? 'No data' : num(c.ms[i]) + ' ms'}</dd></div></dl>
- ${short(i) ? `<p class="hint">Counting began ${began()} ago.</p>` : ''}</div>
- <div>${chart(i)}</div>
- ${errs ? `<div class="errs">${errs}</div>` : ''}</div>`;
+  return html`<div class="dash"><div class="u-stack">${u.segments({ id: 'mper', label: 'Time shown', value: i, options: PERIODS.map(([l], k) => ({ value: k, label: RANGE[k], long: 'Last ' + l })) })}
+${u.stats([{ label: 'Requests', value: num(total) }, { label: 'Server errors', value: share(c.errors[i]) }, { label: 'Average response', value: c.ms[i] < 0 ? 'No data' : num(c.ms[i]) + ' ms' }], { flat: true })}
+${short(i) ? html`<p class="u-hint">Counting began ${began()} ago.</p>` : ''}</div>${chart(i)}${errs ? html`<div class="errs">${errs}</div>` : ''}</div>`;
 };
 const attention = routes => {
   const bad = routes.filter(r => r.status.level === 'bad' || r.status.level === 'warn');
-  return bad.length ? `<div class="attention"><h2>Needs attention</h2><ul class="plist">${bad.map(r => `<li><a class="node s-${r.status.level}" href="#${id('route', r)}"><span class="what"><b>${e(bare(r.name))}</b>${st(stOf(r))}</span></a></li>`).join('')}</ul></div>` : '';
+  return bad.length ? html`<div class="phone">${u.section({ tight: true, title: 'Needs attention', body: html`<ul class="u-nodes">${bad.map(r => html`<li>${u.node({ label: bare(r.name), under: u.status(...stOf(r)), tone: r.status.level, to: id('route', r) })}</li>`)}</ul>` })}</div>` : '';
 };
+const quietButton = l => l.length ? u.buttons(u.button({ label: `${S.quiet ? 'Hide' : 'Show'} ${many(l.length, 'quiet route')}`, act: 'quiet', attrs: { 'aria-expanded': !!S.quiet } })) : '';
 const phone = (routes, eps) => {
-  const i = +S.f.per, rows = counting() ? routes.map(r => [r, hitsOf(r, i)]).filter(x => x[1] != null).sort((a, b) => b[1] - a[1]) : [], most = Math.max(1, rows[0]?.[1] || 0);
-  return `<div class="pm">${rows.length ? `<h2>Busiest routes</h2><ol class="top">${rows.map(([r, n]) => `<li><a href="#${isAdmin() ? 'visitors/' + encodeURIComponent(r.name) : id('route', r)}"><span>${e(bare(r.name))}</span><span>${num(n)}<span class="vh"> requests</span></span><i aria-hidden="true"><b data-w="${n ? Math.max(1, n / most * 100) : 0}"></b></i></a></li>`).join('')}</ol>` : ''}
- <h2>Entry points</h2><ul class="chips">${eps.map(p => `<li class="node"><b>${e(p.name)}</b> <small>${epText(p)}${p.redirectsTo ? ` ${ic('chev')}<span class="vh">redirects to </span>${e(p.redirectsTo.replace(/^:/, ''))}` : ''}</small></li>`).join('')}</ul></div>`;
+  const i = +S.f.per, rows = counting() ? routes.map(r => [r, hitsOf(r, i)]).filter(x => x[1] != null).sort((a, b) => b[1] - a[1]) : [];
+  const quiet = age() >= 24 && rows[0]?.[1] ? rows.filter(x => !x[1]) : [], shown = S.quiet ? rows : rows.filter(x => !quiet.includes(x));
+  return html`<div class="phone">${rows.length ? u.section({ tight: true, title: 'Busiest routes', body: html`${u.ranking({ label: 'Busiest routes', unit: 'requests', items: shown.map(([r, n]) => ({ id: r.name, label: bare(r.name), value: n, to: isAdmin() ? 'visitors/' + encodeURIComponent(r.name) : id('route', r) })) })}${quietButton(quiet)}` }) : ''}
+${u.section({ tight: true, title: 'Entry points', body: u.facts(eps.map(p => [p.name, epText(p) + (p.redirectsTo ? `, redirects to ${p.redirectsTo.replace(/^:/, '')}` : '')])) })}</div>`;
 };
 
 const mwList = (key, routes) => {
   const r = routes[0], p = protoOf(r), mw = mwOf(r), open = S.mwOpen[key], cut = mw.length > 3 && !open, who = routes.map(x => bare(x.name)).join(', ');
-  return `<ol aria-label="Middlewares for ${e(who)}, in order">${(cut ? mw.slice(0, 2) : mw).map((m, i) => `<li>${i ? ic('chev') : ''}${find(p, 'middlewares', m) ? `<a href="#${linkTo(`${p}/middlewares`, m)}">${e(m)}</a>` : e(m)}</li>`).join('')}${mw.length > 3 ? `<li><button class="more" data-a="mwmore" data-id="${e(key)}" aria-expanded="${!!open}">${open ? 'Less' : `+${mw.length - 2}`}<span class="vh"> middlewares for ${e(who)}</span></button></li>` : ''}</ol>`;
+  return html`<ol class="u-steps" aria-label="Middlewares for ${who}, in order">${(cut ? mw.slice(0, 2) : mw).map((m, i) => html`<li data-key="mw-${m}">${i ? u.icon('chev', 's') : ''}${find(p, 'middlewares', m) ? html`<a href="#${linkTo(`${p}/middlewares`, m)}">${m}</a>` : m}</li>`)}${mw.length > 3 ? html`<li data-key="more">${u.button({ label: html`${open ? 'Less' : `+${mw.length - 2}`}${u.hidden(` middlewares for ${who}`)}`, kind: 'quiet', act: 'mwmore', data: { id: key }, attrs: { 'aria-expanded': !!open } })}</li>` : ''}</ol>`;
 };
-const flow = (routes, eps) => {
+const traffic = (routes, eps) => {
   const i = +S.f.per, n = r => counting() ? hitsOf(r, i) : null;
   const still = age() >= 24 ? routes.filter(r => r.status.level === 'ok' && n(r) === 0) : [];
   const quiet = still.length < routes.length ? still : [], visible = S.quiet ? routes : routes.filter(r => !quiet.includes(r));
@@ -159,31 +145,39 @@ const flow = (routes, eps) => {
     if (drawn.has(name)) return '';
     drawn.add(name);
     const p = eps[names.get(name)];
-    return `<div class="node${p ? '' : ' bad'}" data-n="e-${e(name)}"><div><b>${e(name)}</b><small>${p ? `Port ${epText(p)}` : 'Missing'}</small></div></div>${redirected.filter(([from, to]) => to === name && from !== name).map(([from]) => `<p class="also">${folded.has(from) ? `${e(from)} ${eps[names.get(from)]?.port ?? ''} redirects here` : `Also receives redirects from ${e(from)}`}</p>`).join('')}`;
+    return html`${u.node({ label: name, note: p ? `Port ${epText(p)}` : 'Missing', missing: !p, name: 'e-' + name })}${redirected.filter(([from, to]) => to === name && from !== name).map(([from]) => html`<p class="u-hint">${folded.has(from) ? `${from} ${eps[names.get(from)]?.port ?? ''} redirects here` : `Also receives redirects from ${from}`}</p>`)}`;
   };
-  const node = r => {
-    const k = e(routeKey(r)), [c, t] = stOf(r), v = n(r), s = svcOf(r);
-    return `<li><a class="node s-${c}" data-route="${k}" data-c="${c}" data-ep="${e(JSON.stringify(on(r)))}"${s ? ` data-s="s-${e(s)}"` : ''} href="#${id('route', r)}"><span class="what"><b>${e(bare(r.name))}</b><small${addrOf(r) || !get(r.definition, 'rule') ? '' : ' class="mono"'}>${e(shown(r))}</small>${mwOf(r).length ? `<small class="inmw">${through(r)}</small>` : ''}${c === 'ok' ? `<span class="vh">${e(t)}.</span>` : st(stOf(r))}<span class="vh">${s ? ` Goes to ${e(s)}.` : ''}</span></span>${v == null ? '' : `<span class="rate">${num(v)}<span class="vh"> requests in the last ${PERIODS[i][0]}</span></span>`}</a></li>`;
+  const route = (r, lane) => {
+    const [c, t] = stOf(r), v = n(r), s = svcOf(r), mw = mwOf(r);
+    return html`<li>${u.node({
+      label: bare(r.name), note: shown(r), mono: !addrOf(r) && !!get(r.definition, 'rule'), tone: c === 'ok' || c === 'wait' ? '' : c, to: id('route', r),
+      under: html`${mw.length ? html`<small class="u-only-fold">${u.hidden('Middlewares: ')}${mw.join(', ')}</small>` : ''}${c === 'ok' ? u.hidden(t + '.') : u.status(c, t)}${s ? u.hidden(` Goes to ${s}.`) : ''}`,
+      end: v == null ? null : html`${num(v)}${u.hidden(` requests in the last ${PERIODS[i][0]}`)}`,
+      line: routeKey(r), from: on(r).map(x => 'e-' + x), via: mw.length ? 'm-' + lane : null, into: s ? 's-' + s : null,
+    })}</li>`;
   };
   const svc = (p, name) => {
     const s = find(p, 'services', name, S.D.live), l = s ? serversOf(s).length : 0, level = s?.status.level, sick = level === 'warn' || level === 'bad';
     const note = !s ? builtIn(name) ? elsewhere(name) : 'Missing' : sick ? s.status.text : get(s.definition, 'loadBalancer') ? many(l, 'server') : cap(Object.keys(s.definition)[0] || '');
-    return `<li><div class="node${s ? sick ? ' s-' + level : '' : builtIn(name) ? '' : ' bad'}" data-n="s-${e(name)}"><div><b>${e(name)}</b><small>${e(note)}</small></div></div></li>`;
+    return html`<li>${u.node({ label: name, note, tone: sick ? level : '', missing: !s && !builtIn(name), name: 's-' + name })}</li>`;
   };
-  const rows = list.map(([key, g]) => `<div class="grp"><div class="cep">${on(g[0]).map(entry).join('')}</div><ul class="crt">${g.map(node).join('')}</ul><div class="cmw">${mwOf(g[0]).length ? `<div class="node chain">${mwList(key, g)}</div>` : ''}</div><ul class="csv">${[...new Set(g.map(svcOf))].filter(Boolean).map(s => svc(protoOf(g[0]), s)).join('')}</ul></div>`).join('');
-  const rest = eps.filter(p => !drawn.has(p.name) && !folded.has(p.name)).map(p => entry(p.name)).join('');
-  return `<section class="wide" aria-labelledby="mh"><h2 id="mh" class="vh">Where traffic goes</h2>
- <div id="fm"><svg aria-hidden="true"></svg>
- <div class="fhead" aria-hidden="true"><span>Entry point</span><span class="rh">Route${counting() ? `<span>Requests, ${['1h', '24h', '72h', '7d', '30d'][i]}</span>` : ''}</span><span class="cmw">Middlewares</span><span>Service</span></div>
- ${rows}${rest ? `<div class="grp"><div class="cep">${rest}</div></div>` : ''}</div>
- ${quiet.length ? `<button class="quietb" data-a="quiet" aria-expanded="${!!S.quiet}">${S.quiet ? 'Hide' : 'Show'} ${many(quiet.length, 'quiet route')}</button>` : ''}</section>`;
+  const lanes = list.map(([key, g], k) => ({ id: key, cells: [
+    on(g[0]).map(entry), html`<ul class="u-nodes">${g.map(r => route(r, k))}</ul>`,
+    mwOf(g[0]).length ? u.node({ body: mwList(key, g), name: 'm-' + k }) : '',
+    html`<ul class="u-nodes">${[...new Set(g.map(svcOf))].filter(Boolean).map(s => svc(protoOf(g[0]), s))}</ul>`,
+  ] }));
+  const rest = eps.filter(p => !drawn.has(p.name) && !folded.has(p.name)).map(p => entry(p.name));
+  if (rest.length) lanes.push({ id: 'rest', cells: [rest, '', '', ''] });
+  return html`<section class="wide" aria-labelledby="mh"><h2 id="mh" class="u-hide">Where traffic goes</h2>
+${u.flow({ id: 'traffic', columns: [{ label: 'Entry point' }, { label: 'Route', end: counting() ? `Requests, ${RANGE[i]}` : '' }, { label: 'Middlewares', fold: true }, { label: 'Service' }], lanes })}
+${quietButton(quiet)}</section>`;
 };
 
 V.overview = () => {
   const routes = trafficOrder(), eps = S.D.overview.entryPoints.filter(p => p.name !== 'traefik' || routes.some(r => (get(r.definition, 'entryPoints') || []).includes(p.name)));
-  const h = '<h1 class="vh" tabindex="-1">Overview</h1>';
-  if (!routes.length) return h + `<div class="empty"><h2>No routes yet</h2>${add('new-route', 'Add route')}</div>`;
-  return h + `<div class="ov">${attention(routes)}${metrics()}${flow(routes, eps)}${phone(routes, eps)}</div>`;
+  const h = html`<h1 class="u-hide" tabindex="-1">Overview</h1>`;
+  if (!routes.length) return String(html`${h}${u.empty({ title: 'No routes yet', act: addButton('new-route', 'Add route') })}`);
+  return String(html`${h}<div class="ov">${attention(routes)}${metrics()}${traffic(routes, eps)}${phone(routes, eps)}</div>`);
 };
 
 export const PERIODS = [['1 hour', 1], ['24 hours', 24], ['72 hours', 72], ['7 days', 168], ['30 days', 720]];
@@ -196,9 +190,9 @@ const began = () => { const h = age(); return h < 1 ? 'less than an hour' : h < 
 export const shortText = () => short(+S.f.per) ? `Counting began ${began()} ago, so this is less than ${PERIODS[+S.f.per][0]}.` : '';
 const countsNote = () => {
   const c = S.D.counts;
-  if (c.state === 'on') return `<p class="soft gap-b" id="short">${shortText()}</p>`;
-  if (c.state === 'broken') return noteBox('warn', `<p><b>Request counts can't be read.</b> ${e(c.error)}</p>`);
-  return isAdmin() ? noteBox('', '<p>Request counts are off.</p><a class="btn" href="#request-counts">Turn on</a>') : '';
+  if (c.state === 'on') return shortText() ? html`<p class="u-soft">${shortText()}</p>` : '';
+  if (c.state === 'broken') return u.note({ tone: 'warn', title: "Request counts can't be read.", body: c.error });
+  return isAdmin() ? u.note({ title: 'Request counts are off.', act: u.button({ label: 'Turn on', to: 'request-counts' }) }) : '';
 };
 const hitSide = it => {
   if (!counting() || !it) return '';
@@ -231,7 +225,7 @@ V.routes = () => listing({
   key: 'routes', title: 'Routes', one: 'route', screen: 'route', items: all('routers'), plus: addButton('new-route', 'Add route'), level: r => r.status.level,
   columns: [{ id: 'name', label: 'Route', sort: true }, { id: 'addr', label: 'Address', sort: true, phone: 'bare' }, { id: 'svc', label: 'Service', lead: 'to', sort: true, phone: 'lead' }, ...(counting() ? [{ id: 'hits', label: 'Requests', sort: true, num: true, phone: 'side' }] : [])],
   text: r => `${r.name} ${shown(r)} ${get(r.definition, 'rule') ?? ''} ${svcOf(r)}`, value: (r, k) => ({ addr: shown, svc: svcOf, hits: r => hitsOf(r, +S.f.per) ?? -1 })[k](r),
-  tools: counting() ? u.select({ id: 'fper', label: 'Count requests over', bare: true, options: PERIODS.map(([l], i) => ({ value: i, label: 'Last ' + l })), value: S.f.per }) : '', under: raw(countsNote()),
+  tools: counting() ? u.select({ id: 'fper', label: 'Count requests over', bare: true, options: PERIODS.map(([l], i) => ({ value: i, label: 'Last ' + l })), value: S.f.per }) : '', under: countsNote(),
   more: r => protoOf(r) === 'http' && r.change !== 'added' ? [{ label: "Who's requesting", icon: 'ppl', to: 'visitors/' + encodeURIComponent(r.name) }] : [],
   row: r => {
     const n = counting() ? hitsOf(r, +S.f.per) : 0;
@@ -615,16 +609,12 @@ V.assist = () => {
  <p class="u-hint">An entry is only sent when you press Ask Assist on it. Domains, IP addresses, emails and anything that looks like a secret are masked first.</p>
  ${u.buttons(u.button({ label: 'Save', kind: 'main', type: 'submit' }), was.model ? html`<span class="u-end">${u.button({ label: 'Remove key and settings', sure: 'Confirm', kind: 'danger', act: 'delassist' })}</span>` : '')}` }));
 };
-V['request-counts'] = () => {
-  const trail = crumbs(['routes'], PAGE['request-counts']) + head(PAGE['request-counts']);
-  if (!isAdmin()) return trail + '<p class="soft">Only admins can do this.</p>';
-  const p = S.setup, r = S.restart || {};
-  const state = r.state === 'restarting' ? st(['wait', 'Restarting Traefik']) : r.state === 'running' ? st(['ok', 'Traefik is running again. Counting has started.']) : '';
-  const body = r.state === 'restarting' || r.state === 'running' ? '<div class="row"><a class="btn" href="#routes">Back to routes</a></div>'
-    : !p ? '<p class="soft" role="status">Loading</p>' : p.error ? problems(p.error)
-      : `<h2>Changes to Traefik's main config file</h2>${diffHtml(p.before, p.after)}<p>Traefik restarts, so your sites stop answering for a few seconds.</p><div class="save"><button class="go" data-a="countson">Apply and restart Traefik</button><a class="btn" href="#routes">Cancel</a></div>`;
-  return trail + `<div class="form"><div id="rstate" role="status">${state}</div>${r.state === 'failed' ? problems(r.error) : ''}${body}</div>`;
+const turnOn = (back, title, act, { note, done } = {}) => {
+  const p = S.setup, r = S.restart || {}, now = r.state === 'restarting' ? ['wait', 'Restarting Traefik'] : r.state === 'running' && done ? ['ok', done] : null;
+  return String(u.page(html`${trailOf([back], title)}${u.heading({ title })}<div class="u-stack reviewed"><div id="rstate" role="status" data-now="${r.state}">${now ? u.status(...now) : ''}</div>${r.state === 'failed' ? failed(r.error, r.problems) : ''}${now ? u.buttons(u.button({ label: `Back to ${PAGE[back].toLowerCase()}`, to: back }))
+    : !p ? waiting() : p.error ? failed(p.error, p.problems) : html`${note ? html`<p>${note}</p>` : ''}${u.section({ title: "Changes to Traefik's main config file", body: u.diff(diff(p.before, p.after)) })}<p>Traefik restarts, so your sites stop answering for a few seconds.</p>${u.buttons(u.button({ label: 'Apply and restart Traefik', kind: 'main', act }), u.button({ label: 'Cancel', to: back }))}`}</div>`));
 };
+V['request-counts'] = () => isAdmin() ? turnOn('routes', PAGE['request-counts'], 'countson', { done: 'Traefik is running again. Counting has started.' }) : String(u.page(html`${trailOf(['routes'], PAGE['request-counts'])}${u.heading({ title: PAGE['request-counts'] })}<p class="u-soft">Only admins can do this.</p>`));
 
 export const visitsOf = v => { const m = (v || '').match(/^visitors(?:\/(.*))?$/); if (!m) return null; try { return decodeURIComponent(m[1] || ''); } catch { return m[1]; } };
 const APPS = [[/forgejo-runner|act_runner/i, 'Forgejo or Gitea runner'], [/^git\//i, 'git'], [/netbird/i, 'NetBird'], [/immich.*android/i, 'Immich on Android'], [/immich.*ios/i, 'Immich on iOS'], [/^curl\//i, 'curl'], [/^wget/i, 'Wget'], [/^grpc-go/i, 'gRPC client'], [/^go-http-client/i, 'Go program'], [/^python/i, 'Python script'], [/bot|crawler|spider/i, 'Bot']];
@@ -635,7 +625,6 @@ const appOf = ua => {
   if (/^Mozilla\//.test(ua) && !/bot|crawler|spider/i.test(ua)) { const b = BROWSERS.find(x => x[0].test(ua)), o = SYSTEMS.find(x => x[0].test(ua)); if (b) return b[1] + (o ? ' on ' + o[1] : ''); }
   return APPS.find(x => x[0].test(ua))?.[1] || ua.split(/[\/ ]/)[0];
 };
-const seg = (name, legend, list, cur) => `<fieldset class="seg"><legend class="vh">${legend}</legend>${list.map(([v, l]) => `<label><input type="radio" id="${name}-${v}" name="${name}" value="${v}"${v === cur ? ' checked' : ''}><span>${l}</span></label>`).join('')}</fieldset>`;
 const visitRows = v => {
   const byApp = S.vis.by === 'app', groups = new Map();
   for (const r of v.rows) {
@@ -645,84 +634,78 @@ const visitRows = v => {
     for (const p of r.paths) { const k = p.status + ' ' + p.path; g.paths.set(k, { ...p, n: (g.paths.get(k)?.n || 0) + p.n }); }
     groups.set(key, g);
   }
-  const list = [...groups.values()].sort((a, b) => b.n - a.n), most = Math.max(1, list[0]?.n || 0);
-  const line = (a, b, n) => `<div class="hit"><span class="mono any">${e(a)}</span><span>${b}</span><span>${num(n)}</span></div>`;
-  return `<ol class="vl">${list.map(g => `<li><details data-k="${e(g.key)}"><summary><b class="any">${e(g.title)}</b><span class="n">${num(g.n)}<span class="vh"> requests</span></span><small>${e(byApp ? many(g.from.size, 'address', 'addresses') : g.sub)}</small><small>${g.errors ? many(g.errors, 'error') : ''}</small><i aria-hidden="true"><b data-w="${Math.max(1, g.n / most * 100)}"></b></i></summary><div class="more">${byApp ? `<h3>Addresses</h3>${[...g.from].sort((a, b) => b[1] - a[1]).map(([a, n]) => line(a, '', n)).join('')}` : `<h3>Sent as</h3><p class="mono any">${e(g.agent || 'Nothing')}</p>`}<h3>Most requested</h3>${[...g.paths.values()].sort((a, b) => b.n - a.n).slice(0, 5).map(p => line(p.path, p.status, p.n)).join('')}</div></details></li>`).join('')}</ol>${v.more ? `<p class="hint">${many(v.more, 'quieter visitor')} not listed.</p>` : ''}`;
+  const list = [...groups.values()].sort((a, b) => b.n - a.n);
+  const lines = l => html`<ul class="u-lines">${l.map(([a, b, n]) => html`<li><span class="u-mono">${a}</span><span>${b}</span><span>${num(n)}</span></li>`)}</ul>`;
+  return html`${u.ranking({ label: byApp ? 'Apps' : 'Visitors', unit: 'requests', items: list.map(g => ({
+    id: g.key, label: g.title, value: g.n, note: byApp ? many(g.from.size, 'address', 'addresses') : g.sub, aside: g.errors ? many(g.errors, 'error') : '',
+    body: html`${byApp ? html`<h2>Addresses</h2>${lines([...g.from].sort((a, b) => b[1] - a[1]).map(([a, n]) => [a, '', n]))}` : html`<h2>Sent as</h2><p class="u-mono u-any">${g.agent || 'Nothing'}</p>`}<h2>Most requested</h2>${lines([...g.paths.values()].sort((a, b) => b.n - a.n).slice(0, 5).map(p => [p.path, p.status, p.n]))}`,
+  })) })}${v.more ? html`<p class="u-hint">${many(v.more, 'quieter visitor')} not listed.</p>` : ''}`;
 };
 V.visitors = route => {
   const v = S.visits, shownRoute = v?.route || route, it = shownRoute && find('http', 'routers', shownRoute);
-  const trail = crumbs(['overview'], shownRoute || 'Visitors');
-  if (!isAdmin()) return trail + head('Visitors') + '<p class="soft">Only admins can see this.</p>';
-  const r = S.restart || {};
-  if (r.state === 'restarting') return trail + head('Turn on visitor details') + `<div id="rstate" role="status">${st(['wait', 'Restarting Traefik'])}</div>`;
-  if (!v) return trail + head('Visitors') + '<p class="soft" role="status">Loading</p>';
-  if (v.state === 'broken') return trail + head('Visitors') + problems(v.error);
-  if (v.state === 'off') {
-    const p = S.setup || {};
-    return trail + head('Turn on visitor details') + `<div class="form"><div id="rstate" role="status"></div>${r.state === 'failed' ? problems(r.error) : ''}<p>Keeps each visitor's address, app and paths for 7 days. Only admins see it.</p>${p.error ? problems(p.error) : `<h2>Changes to Traefik's main config file</h2>${diffHtml(p.before, p.after)}<p>Traefik restarts, so your sites stop answering for a few seconds.</p><div class="save"><button class="go" data-a="visitson">Apply and restart Traefik</button><a class="btn" href="#overview">Cancel</a></div>`}</div>`;
-  }
+  const show = (title, body, end) => String(u.page(html`${trailOf(['overview'], shownRoute || 'Visitors')}${u.heading({ title, end })}${body}`));
+  if (!isAdmin()) return show('Visitors', html`<p class="u-soft">Only admins can see this.</p>`);
+  if (v?.state === 'off' || S.restart?.state === 'restarting') return turnOn('overview', 'Turn on visitor details', 'visitson', { note: "Keeps each visitor's address, app and paths for 7 days. Only admins see it." });
+  if (!v) return show('Visitors', waiting());
+  if (v.state === 'broken') return show('Visitors', failed(v.error));
   const pick = v.domains.some(d => d.name === v.domain) || !v.domain ? v.domains : [...v.domains, { name: v.domain }];
-  return trail + `<div class="head"><div><h1 tabindex="-1">Who's requesting</h1></div>${it ? `<div class="row acts"><a class="btn" href="#${id('route', it)}">Edit route</a></div>` : ''}</div><div class="visits">
- ${v.broken ? noteBox('warn', `<p><b>Visitor details can't be read.</b> ${e(v.broken[0].toUpperCase() + v.broken.slice(1))}.</p>`) : ''}${v.unable ? noteBox('warn', `<p><b>The access log isn't being emptied, so it keeps growing.</b> ${e(v.unable)}</p>`) : ''}
- ${pick.length ? `<div class="f"><label for="vdom">Domain</label><select id="vdom">${v.domain ? '' : '<option value="">Choose a domain</option>'}${pick.map(d => `<option${d.name === v.domain ? ' selected' : ''}>${e(d.name)}</option>`).join('')}</select></div>` : ''}
- ${seg('vper', 'Time shown', [['1h', '1 hour'], ['24h', '24 hours'], ['7d', '7 days']], S.vis.period)}
- ${v.n ? `${seg('vby', 'Group by', [['address', 'Address'], ['app', 'App']], S.vis.by)}<dl class="figs"><div><dt>Requests</dt><dd>${num(v.n)}</dd></div><div><dt>Errors</dt><dd>${share(v.errors / v.n)}</dd></div></dl>${visitRows(v)}` : '<p class="soft" role="status">No requests in this time.</p>'}</div>`;
+  return show("Who's requesting", html`<div class="visits">
+${v.broken ? u.note({ tone: 'warn', title: "Visitor details can't be read.", body: cap(v.broken) + '.' }) : ''}${v.unable ? u.note({ tone: 'warn', title: "The access log isn't being emptied, so it keeps growing.", body: v.unable }) : ''}
+${pick.length ? u.select({ id: 'vdom', label: 'Domain', placeholder: v.domain ? '' : 'Choose a domain', options: pick.map(d => d.name), value: v.domain }) : ''}
+${u.segments({ id: 'vper', label: 'Time shown', value: S.vis.period, options: [['1h', '1 hour'], ['24h', '24 hours'], ['7d', '7 days']].map(([value, label]) => ({ value, label })) })}
+${v.n ? html`${u.segments({ id: 'vby', label: 'Group by', value: S.vis.by, options: [{ value: 'address', label: 'Address' }, { value: 'app', label: 'App' }] })}${u.stats([{ label: 'Requests', value: num(v.n) }, { label: 'Errors', value: share(v.errors / v.n) }])}${visitRows(v)}` : html`<p class="u-soft" role="status">No requests in this time.</p>`}</div>`, it ? u.button({ label: 'Edit route', to: id('route', it) }) : '');
 };
 
-const logTime = t => { if (!t) return ''; const d = new Date(t), at = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }); return `<time datetime="${e(t)}">${d.toDateString() === new Date().toDateString() ? '' : `<span>${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span> `}${at}</time>`; };
-const logFacts = l => `<dl class="more lf">${l.filter(([, v]) => v !== '' && v != null).map(([k, v, raw]) => `<div><dt>${e(k)}</dt><dd class="any">${raw ? v : e(v)}</dd></div>`).join('')}</dl>`;
+const logTime = t => { if (!t) return ''; const d = new Date(t), at = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }); return html`<time datetime="${t}">${d.toDateString() === new Date().toDateString() ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ' '}${at}</time>`; };
+const logFacts = l => u.facts(l.filter(([, v]) => v !== '' && v != null).map(([k, v]) => [k, html`<span class="u-pre">${v}</span>`]));
 const took = ms => ms < 1 ? '<1 ms' : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
 const LOG_LEVEL = { error: ['bad', 'Error'], warn: ['warn', 'Warning'], info: ['', 'Info'], debug: ['', 'Debug'] };
 const traefikLine = l => {
-  const [c, t] = LOG_LEVEL[l.level] || LOG_LEVEL.info, [first, ...rest] = l.text.split('\n');
-  return [c, `${logTime(l.time)}<span class="lm">${c ? st([c, t]) : `<span class="vh">${t}</span>`} <span class="any">${e(first)}</span>${l.error ? `<small class="any">${e(l.error)}</small>` : ''}</span>`,
-    [['Level', t], ...(rest.length ? [['Details', rest.join('\n')]] : []), ...(l.fields || []).map(f => [f.name, f.value])]];
+  const [tone, t] = LOG_LEVEL[l.level] || LOG_LEVEL.info, [first, ...rest] = l.text.split('\n');
+  return { tone, body: html`${tone ? u.status(tone, t) : u.hidden(t)} ${first}`, under: l.error, facts: [['Level', t], ...(rest.length ? [['Details', rest.join('\n')]] : []), ...(l.fields || []).map(f => [f.name, f.value])] };
 };
 const requestLine = q => {
-  const c = q.status >= 500 ? 'bad' : q.status >= 400 ? 'warn' : '', it = q.route && find('http', 'routers', q.route);
-  return [c, `${logTime(q.time)}<span class="lm"><b class="lc">${q.status || '–'}</b> <span class="any">${e(q.method)} <b>${e(q.domain)}</b>${e(q.path)}</span><small class="any">${e(q.address)} · ${e(appOf(q.agent))} · ${took(q.ms)}</small></span>`,
-    [['Route', it ? `<a href="#${id('route', it)}">${e(q.route)}</a>` : e(q.route || 'No route matched'), 1], ['Sent as', q.agent]]];
+  const it = q.route && find('http', 'routers', q.route);
+  return { tone: q.status >= 500 ? 'bad' : q.status >= 400 ? 'warn' : '', body: html`<b class="u-code-n">${q.status || '–'}</b> ${q.method} <b>${q.domain}</b>${q.path}`, under: `${q.address} · ${appOf(q.agent)} · ${took(q.ms)}`,
+    facts: [['Route', it ? html`<a href="#${id('route', it)}">${q.route}</a>` : q.route || 'No route matched'], ['Sent as', q.agent]] };
 };
 export const question = l => `Traefik: ${S.D.overview.version}\n${l.ask}`;
-const answerHtml = t => {
-  const mark = s => e(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>'), out = [];
+const answer = t => {
+  const mark = s => s.split(/(\*\*.+?\*\*|`[^`]+`)/).map(x => /^\*\*.+\*\*$/.test(x) ? html`<b>${x.slice(2, -2)}</b>` : /^`.+`$/.test(x) ? html`<code>${x.slice(1, -1)}</code>` : x), out = [];
   for (const l of t.split('\n').map(l => l.trim()).filter(Boolean)) {
     const item = l.match(/^(?:[-*•]|\d+[.)])\s+(.+)/);
-    if (!item) out.push(`<p>${mark(l)}</p>`);
+    if (!item) out.push(html`<p>${mark(l)}</p>`);
     else if (Array.isArray(out.at(-1))) out.at(-1).push(item[1]);
     else out.push([item[1]]);
   }
-  return out.map(x => Array.isArray(x) ? `<ul>${x.map(i => `<li>${mark(i)}</li>`).join('')}</ul>` : x).join('');
+  return out.map(x => Array.isArray(x) ? html`<ul>${x.map(i => html`<li>${mark(i)}</li>`)}</ul>` : x);
 };
-const assistBox = (l, who, key) => {
+const assistBox = (l, who) => {
   if (!who || !l.ask) return '';
   const q = question(l), a = S.answers.get(q) || {};
-  return `<div class="more ask" data-q="${e(q)}">${a.text ? `<div class="stackv" tabindex="-1">${answerHtml(a.text)}</div><p class="hint">Written by ${e(a.model)}. It can be wrong, so check before you change anything.</p>`
-    : a.busy ? `<p role="status">${st(['wait', 'Asking ' + e(who)])}</p>` : `${a.error ? `<p class="err" role="alert">${ic('bad')}${e(a.error)}</p>` : ''}<div class="row"><button data-a="ask">${ic('spark')}${a.error ? 'Try again' : 'Ask Assist'}</button></div>`}<details data-k="${e(key)} sent"><summary>${a.text || a.busy ? 'What was sent' : 'What gets sent'} to ${e(who)}</summary><pre class="mono">${e(q)}</pre></details></div>`;
+  return html`<div class="ask" data-q="${q}">${a.text ? html`<div class="answer" tabindex="-1">${answer(a.text)}</div><p class="u-hint">Written by ${a.model}. It can be wrong, so check before you change anything.</p>`
+    : html`${a.error ? html`<p class="u-error" role="alert">${u.icon('bad')}<span>${a.error}</span></p>` : ''}<div class="u-row">${a.busy ? '' : u.button({ label: a.error ? 'Try again' : 'Ask Assist', icon: 'spark', act: 'ask' })}<span role="status">${a.busy ? u.status('wait', 'Asking ' + who) : ''}</span></div>`}${u.more({ label: `${a.text || a.busy ? 'What was sent' : 'What gets sent'} to ${who}`, body: html`<pre>${q}</pre>` })}</div>`;
 };
 export const logRows = () => {
   const d = S.log.data, isReq = S.log.view === 'requests';
-  if (!d) return '<p class="soft" role="status">Loading</p>';
-  if (d.state === 'broken' || d.state === 'off' && d.error) return problems(d.error);
-  if (d.state === 'off') return '<div class="empty"><h2>Requests are not being logged</h2><p class="soft">This uses the same access log as visitor details.</p><a class="btn go" href="#visitors">Turn on</a></div>';
+  if (!d) return waiting();
+  if (d.state === 'broken' || d.state === 'off' && d.error) return failed(d.error);
+  if (d.state === 'off') return u.empty({ title: 'Requests are not being logged', body: 'This uses the same access log as visitor details.', act: u.button({ label: 'Turn on', kind: 'main', to: 'visitors' }) });
   const list = (isReq ? d.requests : d.lines) || [], seen = new Map();
-  const quiet = d.quiet && !isReq ? noteBox('', "<p>Traefik only logs errors now. To see more, set the log level to INFO in Traefik's main config file and restart it.</p>") : '';
-  if (!list.length) return quiet + `<div class="empty"><h2>${S.log.q || S.log.level[S.log.view] !== (isReq ? '' : 'debug') ? 'Nothing matches' : 'Nothing logged yet'}</h2></div>`;
-  return quiet + `<ol class="ll">${list.map(x => {
-    const [c, head, facts] = isReq ? requestLine(x) : traefikLine(x), base = isReq ? `${x.time} ${x.address} ${x.path}` : `${x.time} ${x.text} ${x.error || ''}`, n = (seen.get(base) || 0) + 1;
+  const quiet = d.quiet && !isReq ? u.note({ body: "Traefik only logs errors now. To see more, set the log level to INFO in Traefik's main config file and restart it." }) : '';
+  if (!list.length) return html`${quiet}${u.empty({ title: S.log.q || S.log.level[S.log.view] !== (isReq ? '' : 'debug') ? 'Nothing matches' : 'Nothing logged yet' })}`;
+  return html`${quiet}${u.entries({ label: isReq ? 'Requests' : "Traefik's log", items: list.map(x => {
+    const { tone, body, under, facts: about } = isReq ? requestLine(x) : traefikLine(x), base = isReq ? `${x.time} ${x.address} ${x.path}` : `${x.time} ${x.text} ${x.error || ''}`, n = (seen.get(base) || 0) + 1;
     seen.set(base, n);
-    return `<li${c ? ` class="r-${c}"` : ''}><details data-k="${e(base + ' ' + n)}"><summary>${head}</summary>${logFacts(facts)}${isReq ? '' : assistBox(x, d.assist, base + ' ' + n)}</details></li>`;
-  }).join('')}</ol>${d.more ? `<p class="hint gap-s">Only the newest ${list.length} are shown. Search to find older ones.</p>` : ''}`;
+    return { id: base + ' ' + n, tone, time: logTime(x.time), body, under, more: html`${logFacts(about)}${isReq ? '' : assistBox(x, d.assist)}` };
+  }) })}${d.more ? html`<p class="u-hint">Only the newest ${list.length} are shown. Search to find older ones.</p>` : ''}`;
 };
 const LOG_PICK = { traefik: { debug: 'Every level', info: 'Info and above', warn: 'Warnings and errors', error: 'Errors only' }, requests: { '': 'Any status', error: 'Errors (4xx, 5xx)', server: 'Server errors (5xx)' } };
 V.logs = () => {
-  if (!isAdmin()) return head('Logs') + '<p class="soft">Only admins can see this.</p>';
+  if (!isAdmin()) return String(u.page(html`${u.heading({ title: 'Logs' })}<p class="u-soft">Only admins can see this.</p>`));
   const l = S.log;
-  return `<div class="bar logbar"><h1 tabindex="-1">Logs</h1>${seg('lview', 'Log', [['traefik', 'Traefik'], ['requests', 'Requests']], l.view)}<div class="tools" role="search"><div class="f"><label class="vh" for="lq">Search the log</label><input id="lq" type="search" placeholder="Search the log" value="${e(l.q)}" autocomplete="off"></div><div class="f"><label class="vh" for="llev">${l.view === 'requests' ? 'Status' : 'Level'}</label><select id="llev">${opt(LOG_PICK[l.view], l.level[l.view])}</select></div><button id="lpause" class="toggle" data-a="logpause" aria-pressed="${l.paused}">Pause</button></div></div><div id="lines">${logRows()}</div>`;
+  return String(html`<div class="listing"><div class="listbar logbar"><h1 tabindex="-1">Logs</h1>${u.segments({ id: 'lview', label: 'Log', value: l.view, options: [{ value: 'traefik', label: 'Traefik' }, { value: 'requests', label: 'Requests' }] })}<div class="finds" role="search">${u.search({ id: 'lq', label: 'Search the log', value: l.q })}${u.select({ id: 'llev', label: l.view === 'requests' ? 'Status' : 'Level', bare: true, options: Object.entries(LOG_PICK[l.view]).map(([value, label]) => ({ value, label })), value: l.level[l.view] })}${u.button({ id: 'lpause', label: 'Pause', act: 'logpause', pressed: !!l.paused })}</div></div><div id="lines">${logRows()}</div></div>`);
 };
-
-const UPDATE_OF = { traefik: 'Traefik', manager: 'Traefik Manager', restarter: 'Restarter' };
-const updateState = (it, x) => x.busy === 'updating' && x.which === it.id ? ['wait', 'Updating'] : { available: ['warn', it.latest && it.latest !== it.version ? `${it.latest} is available` : 'A newer image is available'], current: ['ok', 'Up to date'], updated: ['ok', 'Updated'], failed: ['bad', 'Failed'], pinned: ['ok', 'Pinned to one image'] }[it.state];
 const failed = (title, list = []) => u.problems({ title, items: list.map(p => ({ text: (p.file ? p.file + ': ' : '') + p.message })) });
 V.updates = () => {
   if (!isAdmin()) return adminOnly('updates', 'do this');

@@ -132,6 +132,26 @@ test('a code editor survives updates and follows the page', async p => {
   });
   assert.deepEqual(got, [true, true, 'a: 2']);
 });
+test('bar chart by keyboard and pointer, kept through updates', async p => {
+  const box = p.locator('#hourly'), field = box.getByRole('slider'), read = box.locator('[data-read]');
+  assert.equal(await field.getAttribute('aria-valuetext'), 'Latest hour: 640 requests');
+  await p.locator('#data .u-ranking summary').last().focus(); await p.keyboard.press('Tab'); assert.equal(await read.innerText(), 'Latest hour: 640 requests');
+  await p.keyboard.press('ArrowLeft'); assert.equal(await read.innerText(), '1 hours ago: 680 requests');
+  await p.keyboard.press('Home'); assert.equal(await field.getAttribute('aria-valuenow'), '0');
+  const kept = await p.evaluate(async () => { const u = await import('/ui/ui.js'), x = document.getElementById('hourly'); u.patch(x.parentNode, u.bars({ id: 'hourly', label: 'Requests per hour', items: [5, 6, -1].map((value, i) => ({ value, text: 'bar ' + i })) })); return [x.isConnected, x.querySelector('[data-read]').textContent, x.querySelectorAll('.u-on').length]; });
+  assert.deepEqual(kept, [true, 'bar 0', 1]);
+  await p.keyboard.press('End'); assert.equal(await read.innerText(), 'bar 0');
+  const r = await box.locator('[data-row]').boundingBox(); await p.mouse.move(r.x + r.width / 2, r.y + 20); assert.equal(await read.innerText(), 'bar 1');
+});
+test('flow draws its lines, lights a path and follows the page', async p => {
+  const lines = p.locator('#flow>svg path'), hot = p.locator('#flow path.u-hot');
+  await p.locator('#flow').scrollIntoViewIfNeeded(); assert.equal(await lines.count(), 8);
+  await p.locator('#flow [data-line=photos]').hover(); assert.equal(await hot.count(), 3);
+  await p.locator('#flow [data-n=m-a]').hover(); assert.equal(await hot.count(), 6);
+  await p.locator('#flow [data-n=e-websecure]').hover(); assert.equal(await hot.count(), 8);
+  const first = () => lines.first().getAttribute('d'), was = await first(); await p.setViewportSize({ width: 700, height: 900 });
+  await p.waitForFunction(d => document.querySelector('#flow>svg path').getAttribute('d') !== d, was); assert.equal(await lines.count(), 6);
+});
 test('accessible with stronger contrast and open pickers', async p => { await p.locator('#contrast').check(); await p.locator('#c2').click(); await violations(p); }, { axe: true });
 
 const queue = tests.filter(t => t[0].includes(process.argv[2] || ''));

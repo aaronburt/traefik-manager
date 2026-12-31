@@ -71,7 +71,7 @@ export const list = ({ id, label, items, add, quiet, tall, move = true, least = 
 export const form = ({ id, body, wide }) => html`<form id="${id}" class="u-form${wide ? ' u-wide' : ''}" novalidate>${body}</form>`;
 export const split = ({ main, side, label }) => html`<div class="u-split"><div>${main}</div><aside aria-label="${label}">${side}</aside></div>`;
 export const page = body => html`<div class="u-page">${body}</div>`;
-export const section = ({ title, end, body }) => html`<section class="u-section"><div class="u-bar"><h2>${title}</h2>${end || ''}</div>${body}</section>`;
+export const section = ({ title, end, body, tight }) => html`<section class="u-section${tight ? ' u-tight' : ''}"><div class="u-bar"><h2>${title}</h2>${end || ''}</div>${body}</section>`;
 export const saveBar = ({ save = 'Save', cancel = 'Cancel', to, remove, sure = 'Press to confirm', note, busy }) => html`<div class="u-save">${button({ label: save, kind: 'main', type: 'submit', busy })}${button({ label: cancel, to, act: to ? null : 'cancel' })}${note ? html`<span class="u-soft">${note}</span>` : ''}${remove ? html`<span class="u-end">${button({ label: remove, sure, kind: 'danger', act: 'del' })}</span>` : ''}</div>`;
 export const problems = ({ title, items = [] }) => html`<div class="u-note u-t-bad" id="errs" tabindex="-1" role="alert">${icon('bad')}<div><b>${title}</b>${items.length ? html`<ul>${items.map(x => html`<li>${x.field ? html`<a href="#${x.field}" data-jump="${x.field}">${x.text}</a>` : x.text}</li>`)}</ul>` : ''}</div></div>`;
 
@@ -108,14 +108,28 @@ export const slice = (rows, { q = '', text: t, sort, value, page = 1, size = 25 
 };
 
 export const facts = items => html`<dl class="u-facts">${items.map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>`;
-export const stats = items => html`<div class="u-stats">${items.map(x => {
+export const stats = (items, { flat } = {}) => html`<div class="u-stats${flat ? ' u-flat' : ''}">${items.map(x => {
   const body = html`<span>${x.label}</span><b>${x.value}${x.unit ? html` <small>${x.unit}</small>` : ''}</b>${x.note ? html`<small${attrs({ class: x.tone ? 'u-t-' + x.tone : null })}>${x.note}</small>` : ''}`;
   return x.act ? html`<button type="button" class="u-stat"${attrs({ 'data-a': x.act, ...data(x.data), 'aria-pressed': !!x.on })}>${body}</button>` : html`<div class="u-stat">${body}</div>`;
 })}</div>`;
-export const ranking = ({ label, items, tone }) => {
+export const ranking = ({ label, items, tone, unit = '' }) => {
   const top = Math.max(1, ...items.map(x => x.value));
-  return html`<ol class="u-ranking${tone ? ' u-t-' + tone : ''}" aria-label="${label}">${items.map(x => { const body = html`<span>${x.label}</span><span class="u-num">${x.text ?? x.value.toLocaleString()}</span><i aria-hidden="true"><b style="width:${x.value ? Math.max(1, x.value / top * 100) : 0}%"></b></i>`; return html`<li>${x.to ? html`<a href="#${x.to}">${body}</a>` : html`<div>${body}</div>`}</li>`; })}</ol>`;
+  return html`<ol class="u-ranking${tone ? ' u-t-' + tone : ''}" aria-label="${label}">${items.map(x => {
+    const face = html`<span>${x.body ? icon('chev', 's') : ''}${x.label}</span><span class="u-num">${x.text ?? x.value.toLocaleString()}${unit ? hidden(' ' + unit) : ''}</span>${x.note || x.aside ? html`<small>${x.note}</small><small>${x.aside}</small>` : ''}<i aria-hidden="true"><b style="width:${x.value ? Math.max(1, x.value / top * 100) : 0}%"></b></i>`;
+    return html`<li${attrs({ 'data-key': x.id == null ? null : 'r-' + x.id })}>${x.body ? html`<details data-live="open"><summary>${face}</summary><div class="u-inset">${x.body}</div></details>` : x.to ? html`<a href="#${x.to}">${face}</a>` : html`<div>${face}</div>`}</li>`;
+  })}</ol>`;
 };
+export const bars = ({ id, label, idle, items, ends, scale = v => v.toLocaleString() }) => {
+  const most = Math.max(4, ...items.map(x => x.value)), unit = 10 ** Math.floor(Math.log10(most)), top = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map(k => k * unit).find(x => x >= most);
+  return html`<div class="u-bars" id="${id}"><p class="u-hint" data-read>${idle ?? label}</p><div role="slider" tabindex="0" aria-label="${label}" aria-valuemin="0" aria-valuemax="${items.length - 1}" aria-valuenow="${items.length - 1}" data-live="data-at aria-valuenow aria-valuetext"><span aria-hidden="true">${scale(top)}</span><div data-row>${items.map(x => html`<i${attrs({ 'data-t': x.text, 'data-off': x.value < 0 })}><b style="height:${x.value > 0 ? Math.max(2, x.value / top * 100) : 0}%"></b></i>`)}</div></div>${ends ? html`<div class="u-between u-hint" aria-hidden="true"><span>${ends[0]}</span><span>${ends[1]}</span></div>` : ''}</div>`;
+};
+export const entries = ({ label, items }) => html`<ol class="u-entries" aria-label="${label}">${items.map(x => html`<li${attrs({ 'data-key': 'n-' + x.id, class: x.tone ? 'u-t-' + x.tone : null })}><details data-live="open"><summary><span class="u-soft u-num">${x.time}</span><span>${x.body}${x.under ? html`<small>${x.under}</small>` : ''}</span></summary><div class="u-inset">${x.more}</div></details></li>`)}</ol>`;
+export const node = ({ label, note, mono, under, end, to, tone, missing, name, line, from, via, into, body }) => {
+  const all = { class: cls('u-node', tone && 'u-t-' + tone, missing && 'u-missing'), 'data-n': name, 'data-line': line, 'data-from': from && JSON.stringify(from), 'data-via': via, 'data-to': into, 'data-tone': line ? tone : null };
+  const face = body || html`<span class="u-grow"><b>${label}</b>${note ? html`<small class="${mono ? 'u-mono' : ''}">${note}</small>` : ''}${under || ''}</span>${end == null ? '' : html`<span class="u-num">${end}</span>`}`;
+  return to ? html`<a${attrs({ ...all, href: '#' + to })}>${face}</a>` : html`<div${attrs(all)}>${face}</div>`;
+};
+export const flow = ({ id, columns, lanes }) => html`<div class="u-flow" id="${id}"><svg aria-hidden="true" data-keep></svg><div class="u-lane u-lanes" aria-hidden="true">${columns.map(c => html`<div class="${c.fold ? 'u-fold' : ''}"><b>${c.label}</b>${c.end ? html`<span>${c.end}</span>` : ''}</div>`)}</div>${lanes.map(l => html`<div class="u-lane" data-key="lane-${l.id}">${l.cells.map((x, i) => html`<div class="${columns[i].fold ? 'u-fold' : ''}">${x}</div>`)}</div>`)}</div>`;
 export const path = ({ label, steps }) => html`<ol class="u-path" aria-label="${label}">${steps.map(x => html`<li class="${x.bad ? 'u-bad' : ''}"><span>${x.note}</span><b class="${x.mono ? 'u-mono' : ''}">${x.bad ? hidden('Problem: ') : ''}${x.label}</b></li>`)}</ol>`;
 const filled = v => [].concat(v ?? []).filter(x => x !== '');
 const values = (v, other, mark) => {
