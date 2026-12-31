@@ -1,4 +1,4 @@
-import { TYPES, CONDITIONS, condition, conditionsFor, isKeyed, newAddress, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, showAddr } from './model.js';
+import { TYPES, CONDITIONS, condition, conditionsFor, isKeyed, newAddress, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, codes, showAddr, PAGE_HTML } from './model.js';
 import { S, V, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, routeRows, shortText, visitsOf, routeFlow, tryUrl, tryAs, tryResult, breachList, asRoute, asYaml, tlsRules, gutter, isAdmin, navList, logRows, AI_MODEL } from './views.js';
 
 const $ = s => document.querySelector(s);
@@ -224,7 +224,56 @@ const frame = () => {
   if (html !== noteHtml || !list.innerHTML) { const had = list.contains(document.activeElement); noteHtml = html; list.innerHTML = html; if (had) $('#notesx').focus(); }
   keepBar();
 };
+let editors = [], dressing = 0;
+const undress = () => { dressing++; editors.splice(0).forEach(x => x.close()); };
+const dress = async () => {
+  const mine = dressing, plain = () => [...document.querySelectorAll('.code:not(.live) > textarea')].filter(t => !t.closest('details:not([open])'));
+  if (!matchMedia('(pointer: fine)').matches || !plain().length) return;
+  let editor;
+  try { editor = await import('./editor/editor.js'); } catch { return; }
+  if (mine !== dressing) return;
+  if (!$('#editorcss')) document.head.insertAdjacentHTML('beforeend', '<link id="editorcss" rel="stylesheet" href="editor/editor.css">');
+  for (const t of plain()) {
+    const box = t.closest('.code'), had = document.activeElement === t, host = document.createElement('div'), look = getComputedStyle(t);
+    box.append(host); box.classList.add('live');
+    const ed = editor.open(host, {
+      value: t.value, language: box.dataset.lang, label: t.labels[0].textContent, invalid: $(`#${t.id}-e`)?.textContent, size: parseFloat(look.fontSize), family: look.fontFamily,
+      onChange: v => { t.value = v; t.dispatchEvent(new Event('input', { bubbles: true })); },
+    });
+    t.tabIndex = -1; t.setAttribute('aria-hidden', 'true'); t.addEventListener('focus', ed.focus);
+    editors.push(ed);
+    if (had) ed.focus();
+  }
+};
+document.addEventListener('toggle', ev => { if (ev.target.open && ev.target.querySelector?.('.code')) dress(); }, true);
+let showing = 0;
+const showPage = (wait = 0) => {
+  clearTimeout(showing);
+  showing = setTimeout(() => {
+    const d = form(), box = $('#shown'); if (!box || d?.html == null) return;
+    const frame = document.createElement('iframe'), f = document.createElement('form');
+    Object.assign(frame, { name: 'shown' + Date.now(), title: 'Preview of the page' }); frame.setAttribute('sandbox', 'allow-scripts');
+    box.replaceChildren(frame);
+    Object.assign(f, { method: 'post', action: '/api/error-pages/preview', target: frame.name, hidden: true });
+    for (const [name, value] of [['html', d.html], ['status', String(d.v.status ?? '').match(/[1-5]\d\d/)?.[0] || '503']]) { const t = document.createElement('textarea'); t.name = name; t.value = value; f.append(t); }
+    document.body.append(f); f.submit(); f.remove();
+  }, wait);
+};
+const loadPage = async () => {
+  const d = form();
+  if (d?.type !== 'errors' || d.html != null) return;
+  if (!d.page) { d.html = PAGE_HTML; d.v.status ||= '500-599'; return render('#type'); }
+  try { d.html = d.kept = (await api('GET', '/api/error-pages/' + enc(d.page))).html; }
+  catch (x) { if (!S.D) return; d.html = PAGE_HTML; d.err = { html: x.message }; }
+  if (form() === d) render(d.err.html ? '#errs' : '');
+};
+const storePage = async d => {
+  if (d.type !== 'errors' || d.html == null || d.html === d.kept) return;
+  const r = await api('POST', '/api/error-pages', { name: d.id || d.name, html: d.html, service: d.service || '' });
+  Object.assign(d, r, { page: r.query.split('/')[2], kept: d.html });
+};
 const render = focus => {
+  undress();
   if (S.gate) { $('#root').innerHTML = gate(); document.title = (S.gate.step === 'offline' ? 'Not loaded' : 'Sign in') + ' | Traefik Manager'; $(focus || 'h1')?.focus(); return; }
   if (!$('#app')) { $('#root').innerHTML = shell(); noteHtml = ''; }
   const sc = screenOf(S.view);
@@ -236,7 +285,7 @@ const render = focus => {
   document.querySelectorAll('[data-w]').forEach(x => { x.style.width = x.dataset.w + '%'; });
   document.querySelectorAll('[data-h]').forEach(x => { x.style.height = x.dataset.h + '%'; });
   frame();
-  if (sc) loadFull(sc);
+  if (sc) { loadFull(sc); loadPage(); dress(); showPage(); }
   if ($('#try')) testAddress();
   if ($('#breaks')) checkPolicy();
   if (S.view === 'overview') requestAnimationFrame(drawMap);
@@ -566,12 +615,14 @@ const WRONG = {
     for (const [k, , t] of TYPES[d.type][1]) {
       const y = t === 'bool' ? '' : String(d.v[k] ?? '').trim(), f = 'v-' + k, l = lines(y);
       if (t === 'num') d.v[k] = y;
+      if (t === 'codes' && (!y || codes(y).some(c => !/^[1-5]\d\d(-[1-5]\d\d)?$/.test(c)))) E[f] = 'Enter codes or ranges, such as 404, 500-599.';
       if (t === 'num' && y && !/^\d+$/.test(y)) E[f] = 'Enter a whole number.';
       else if (t === 'list' && !y || k === 'average' && !y) E[f] = 'Fill this in.';
       else if (k === 'sourceRange' && l.some(x => !/^[0-9a-f.:]+(\/\d+)?$/i.test(x))) E[f] = 'Use IP addresses or ranges, such as 10.0.0.0/8.';
       else if (k === 'prefixes' && l.some(x => !x.startsWith('/'))) E[f] = 'Start each prefix with a slash.';
       else if (k === 'users' && l.some(x => !/^[^:]+:.+/.test(x))) E[f] = 'Write each user as name:password.';
     }
+    if (d.type === 'errors' && !d.html?.trim()) E.html = 'Write the page.';
     return E;
   },
   options: () => ({}),
@@ -601,7 +652,7 @@ const saveForm = button => {
   if (Object.keys(E).length) return render('#errs');
   run(button, async () => {
     const name = d.id || d.name, view = S.view;
-    await hashUsers(d);
+    await hashUsers(d); await storePage(d);
     await api(d.isNew || d.unset ? 'POST' : 'PUT', at(kindOf(c, d), name), payload(c.kind, d));
     d.dirty = false; await load(); delete S.forms[view]; go(c.list); saved(name);
   }, formError(d));
@@ -697,14 +748,15 @@ const ACT = {
   delurl: t => edit(d => { d.servers.splice(+t.dataset.i, 1); d.err = {}; }, '#u0'),
   codemode: t => {
     const d = form();
+    if (d.type === 'errors' && d.isNew && !d.name?.trim()) { d.err = { name: 'Enter a name.' }; return render('#name'); }
     run(t, async () => {
-      if (d.type !== 'yaml') { await hashUsers(d); Object.assign(d, { was: d.type, yaml: middlewareCode(d), type: 'yaml' }); }
+      if (d.type !== 'yaml') { await hashUsers(d); await storePage(d); Object.assign(d, { was: d.type, yaml: middlewareCode(d), type: 'yaml' }); }
       else if (!d.yaml?.trim()) Object.assign(d, { type: d.was || 'headers', v: {}, extra: '', yaml: undefined });
       else {
         const { definition } = await api('POST', '/api/yaml', { yaml: d.yaml });
         const f = middlewareForm({ kind: d.proto + '/middlewares', name: d.id, definition });
         if (f.type === 'yaml') { d.err = { yaml: "The form can't show this, so it stays in code." }; return render('#yaml'); }
-        Object.assign(d, { type: f.type, v: f.v, scheme: f.scheme, extra: f.extra, yaml: undefined });
+        Object.assign(d, { type: f.type, v: f.v, scheme: f.scheme, extra: f.extra, yaml: undefined, page: f.page, service: f.service, query: f.query, html: undefined });
       }
       d.err = {}; d.dirty = true; render('[data-a=codemode]');
     }, x => { d.err = { yaml: x.message }; render('#yaml'); });
@@ -850,10 +902,10 @@ document.addEventListener('click', ev => {
   if (ev.target.id === 'pal') { const r = ev.target.getBoundingClientRect(); if (ev.clientY < r.top || ev.clientY > r.bottom || ev.clientX < r.left || ev.clientX > r.right) ev.target.close(); }
 });
 document.addEventListener('submit', ev => { ev.preventDefault(); SUBMIT[ev.target.id]?.(ev.submitter || ev.target.querySelector('button:not([type=button])')); });
-document.addEventListener('scroll', ev => { if (ev.target.closest?.('.code')) ev.target.previousElementSibling && (ev.target.previousElementSibling.scrollTop = ev.target.scrollTop); }, true);
+document.addEventListener('scroll', ev => { if (ev.target.matches?.('.code > textarea')) ev.target.previousElementSibling && (ev.target.previousElementSibling.scrollTop = ev.target.scrollTop); }, true);
 document.addEventListener('keydown', ev => {
   const t = ev.target;
-  if (t.matches?.('.code textarea') && ev.key === 'Enter' && !ev.ctrlKey && !ev.metaKey && !ev.isComposing) {
+  if (t.matches?.('.code > textarea') && ev.key === 'Enter' && !ev.ctrlKey && !ev.metaKey && !ev.isComposing) {
     ev.preventDefault(); const line = t.value.slice(0, t.selectionStart).split('\n').pop();
     t.setRangeText('\n' + line.match(/^ */)[0] + (line.endsWith(':') ? '  ' : ''), t.selectionStart, t.selectionEnd, 'end'); t.dispatchEvent(new Event('input', { bubbles: true })); return;
   }
@@ -868,7 +920,7 @@ document.addEventListener('keydown', ev => {
 const reshape = (d, f, c) => {
   if (f === 'proto' && c.kind === 'routers') { const eps = S.D.overview.entryPoints.filter(p => p.name !== 'traefik' && (p.protocol === 'udp') === (d.proto === 'udp')); Object.assign(d, { ep: d.proto === 'http' ? d.ep.filter(n => eps.some(p => p.name === n)) : eps.length === 1 ? [eps[0].name] : [], svc: '', mw: [], custom: null, addr: d.addr.map(a => ({ ...a, also: a.also.filter(c => conditionsFor(d.proto).includes(c.type)) })), tls: 'off', err: {} }); }
   if (f === 'proto' && c.kind === 'middlewares') Object.assign(d, d.proto === 'http' ? { type: 'headers', v: {}, extra: '', yaml: undefined } : { type: 'yaml', yaml: '' }, { err: {} });
-  if (f === 'type') Object.assign(d, { v: {}, extra: '', yaml: '', err: {} });
+  if (f === 'type') Object.assign(d, { v: {}, extra: '', yaml: undefined, html: undefined, err: {} });
 };
 document.addEventListener('beforeinput', ev => { if ('fixed' in ev.target.dataset) ev.preventDefault(); });
 document.addEventListener('input', ev => {
@@ -886,11 +938,12 @@ document.addEventListener('input', ev => {
   }
   const d = form();
   if (!f || !d || !t.closest('#form')) return;
-  if (t.closest('.code')) t.previousElementSibling.textContent = gutter(t.value);
+  if (t.closest('.code')) t.closest('.code').firstElementChild.textContent = gutter(t.value);
   d.dirty = true;
   if (f === 'ep') { d.ep = [...document.querySelectorAll('[data-f=ep]:checked')].map(x => x.value); }
   else if (f === 'routes' || f === 'mw') d[f === 'mw' ? 'mw' : d.all ? 'except' : 'chosen'] = [...document.querySelectorAll(`[data-f=${f}]:checked`)].map(x => x.value);
   else { const p = f.split('.'), last = p.pop(); p.reduce((o, k) => o[k], d)[last] = t.type === 'checkbox' ? t.checked : t.value; }
+  if (d.type === 'errors') showPage(500);
   if ('r' in t.dataset) { reshape(d, f, screenOf(S.view)); render('#' + t.id); } else refresh();
 });
 document.addEventListener('change', ev => {

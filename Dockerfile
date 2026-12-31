@@ -1,9 +1,17 @@
+FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS editor
+WORKDIR /editor
+COPY web/editor/package.json web/editor/package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY web/editor/ ./
+RUN npm run build
+
 FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS source
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY third_party third_party
 RUN go mod download
 COPY . .
+COPY --from=editor /editor/dist web/editor/dist
 
 FROM source AS test
 RUN go vet ./... && go test ./...
@@ -32,6 +40,7 @@ ENTRYPOINT ["/oauth-plugin"]
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 COPY --from=build /out/traefik-manager /traefik-manager
 COPY --from=build /licenses /licenses
+COPY --from=editor /editor/dist/LICENSES.txt /licenses/monaco-editor/LICENSES.txt
 COPY --from=build --chown=1000:1000 /empty /data
 USER 1000:1000
 EXPOSE 9000

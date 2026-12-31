@@ -1,3 +1,6 @@
 *.test
 /traefik-manager
 example/.env
+web/editor/node_modules
+web/editor/dist/*
+!web/editor/dist/.keep

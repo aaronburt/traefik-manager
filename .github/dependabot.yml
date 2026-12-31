@@ -9,6 +9,12 @@ updates:
     ignore:
       - dependency-name: github.com/traefik/traefik/v3
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
+  - package-ecosystem: npm
+    directory: /web/editor
+    schedule: {interval: weekly}
+    cooldown: {default-days: 7}
+    groups:
+      editor: {patterns: ["*"]}
   - package-ecosystem: docker
     directory: /
     schedule: {interval: weekly}

@@ -3,6 +3,11 @@
 One program serves the web page (`web/`, plain HTML, CSS and JavaScript with no
 build step) and the JSON [API](api.md) behind it.
 
+The exception is the code editor, Monaco, in `web/editor`. The Docker build
+bundles it. Without Docker, run `npm ci --ignore-scripts && npm run build` there
+before `go build`; if you don't, the page falls back to plain text boxes. Phones
+and tablets always get those, because Monaco doesn't support touch.
+
 ```sh
 docker build --target test .
 ```
