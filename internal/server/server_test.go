@@ -27,6 +27,7 @@ import (
 	"github.com/aaronburt/traefik-manager/internal/plugin"
 	"github.com/aaronburt/traefik-manager/internal/store"
 	"github.com/aaronburt/traefik-manager/internal/traefik"
+	"github.com/aaronburt/traefik-manager/web"
 )
 
 func setup(t *testing.T) (*Server, *httptest.Server, *http.Client) {
@@ -263,6 +264,13 @@ func TestPageAndState(t *testing.T) {
 		r, b := get(path)
 		if r.StatusCode != 200 || b == "" || !strings.Contains(r.Header.Get("Content-Type"), want) || !strings.Contains(r.Header.Get("Content-Security-Policy"), "script-src 'self'") {
 			t.Error(path, r.StatusCode, r.Header)
+		}
+	}
+	if len(web.Editor) > 0 {
+		for name, want := range map[string]string{"editor.js": "javascript", "editor.css": "text/css", "editor.worker.js": "javascript", "html.worker.js": "javascript", "codicon.ttf": "font/ttf"} {
+			if r, b := get("/editor/" + name); r.StatusCode != 200 || len(b) < 1000 || !r.Uncompressed || !strings.Contains(r.Header.Get("Content-Type"), want) {
+				t.Error(name, r.StatusCode, r.Header)
+			}
 		}
 	}
 	if r, _ := get("/api/state"); r.StatusCode != 401 {

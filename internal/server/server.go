@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -157,6 +158,7 @@ func (s *Server) Handler() http.Handler {
 	open("POST /api/setup/finish", s.setupFinish)
 	open("POST /api/devices/claim", s.claimDevice)
 	open("GET /auth/start/{id}", s.ssoStart)
+	open("GET /error-pages/{page}/{status}", s.errorPage)
 	open("GET /auth/callback/{id}", s.ssoCallback)
 
 	as(store.Viewer, "GET /api/me", s.me)
@@ -195,6 +197,9 @@ func (s *Server) Handler() http.Handler {
 	as(store.Admin, "DELETE /api/changes/{proto}/{kind}/{name}", s.discard)
 	as(store.Admin, "POST /api/hash", s.hash)
 	as(store.Admin, "POST /api/yaml", s.readYAML)
+	as(store.Admin, "POST /api/error-pages", s.addErrorPage)
+	as(store.Admin, "GET /api/error-pages/{page}", s.getErrorPage)
+	as(store.Admin, "POST /api/error-pages/preview", s.previewErrorPage)
 	as(store.Admin, "POST /api/apply", s.apply)
 	as(store.Admin, "POST /api/applied/{id}/confirm", s.confirm)
 	as(store.Admin, "POST /api/applied/{id}/undo", s.undo)
@@ -238,9 +243,22 @@ func (s *Server) Handler() http.Handler {
 	pages := http.FileServerFS(web.Files)
 	for _, f := range web.Names {
 		mux.HandleFunc("GET /"+f, func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 			w.Header().Set("Cache-Control", "no-cache")
 			pages.ServeHTTP(w, r)
+		})
+	}
+
+	for name, f := range web.Editor {
+		mux.HandleFunc("GET /editor/"+name, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Security-Policy", "default-src 'none'")
+			w.Header().Set("Cache-Control", "no-cache")
+			if strings.HasSuffix(name, ".ttf") {
+				w.Header().Set("Content-Type", "font/ttf")
+			}
+			w.Header().Set("Content-Encoding", "gzip")
+			w.Header().Set("ETag", f.Tag)
+			http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(f.Body))
 		})
 	}
 

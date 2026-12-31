@@ -4,3 +4,5 @@ example
 *.md
 try
 android
+web/editor/node_modules
+web/editor/dist

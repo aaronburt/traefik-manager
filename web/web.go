@@ -1,8 +1,35 @@
 package web
 
-import "embed"
+import (
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+	"io/fs"
+	"strings"
+)
 
 //go:embed index.html app.css app.js model.js views.js overpass.woff2 overpass-mono.woff2
 var Files embed.FS
 
 var Names = []string{"{$}", "app.css", "app.js", "model.js", "views.js", "overpass.woff2", "overpass-mono.woff2"}
+
+//go:embed all:editor/dist
+var dist embed.FS
+
+type Packed struct {
+	Body []byte
+	Tag  string
+}
+
+var Editor = func() map[string]Packed {
+	out := map[string]Packed{}
+	list, _ := fs.ReadDir(dist, "editor/dist")
+	for _, f := range list {
+		if name, ok := strings.CutSuffix(f.Name(), ".gz"); ok {
+			b, _ := dist.ReadFile("editor/dist/" + f.Name())
+			sum := sha256.Sum256(b)
+			out[name] = Packed{b, `"` + hex.EncodeToString(sum[:8]) + `"`}
+		}
+	}
+	return out
+}()

@@ -6,6 +6,7 @@ export const TYPES = {
   ipAllowList: ['Allowed IP addresses', [['sourceRange', 'Addresses or CIDR ranges, one on each line', 'list']]],
   redirectScheme: ['Redirect to HTTPS', [['permanent', 'Tell browsers to remember the redirect', 'bool']]],
   basicAuth: ['Password prompt', [['users', 'Users, one on each line as name:password', 'list'], ['removeHeader', 'Hide the password from the service', 'bool']]],
+  errors: ['Error page', [['status', 'Status codes', 'codes']]],
 };
 export const MATCH = { all: 'Any path', prefix: 'Starts with', exact: 'Exactly', regex: 'Regex' };
 export const CONDITIONS = {
@@ -136,20 +137,43 @@ export const serversOf = it => {
   return l.map(s => String(get(s, 'url') ?? get(s, 'address') ?? ''));
 };
 
-export const typeOf = v => { const k = Object.keys(v || {}); return k.length === 1 ? Object.keys(TYPES).find(t => t.toLowerCase() === k[0].toLowerCase()) : undefined; };
-const fieldsOf = t => [...TYPES[t][1].map(f => f[0]), ...(t === 'redirectScheme' ? ['scheme'] : [])];
+export const pageOf = c => String(get(c, 'query') ?? '').match(/^\/error-pages\/([A-Za-z0-9][\w.-]*)\/\{status\}$/)?.[1];
+export const typeOf = v => {
+  const k = Object.keys(v || {}), t = k.length === 1 ? Object.keys(TYPES).find(t => t.toLowerCase() === k[0].toLowerCase()) : undefined;
+  return t === 'errors' && !pageOf(v[k[0]]) ? undefined : t;
+};
+const fieldsOf = t => [...TYPES[t][1].map(f => f[0]), ...(t === 'redirectScheme' ? ['scheme'] : t === 'errors' ? ['service', 'query'] : [])];
+export const codes = t => String(t ?? '').split(/[\s,]+/).filter(Boolean);
+export const PAGE_HTML = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{message}}</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-content: center; text-align: center; font-family: system-ui, sans-serif; color: #1a1d21; background: #f4f5f7; }
+  h1 { margin: 0; font-size: 5rem; }
+</style>
+</head>
+<body>
+  <h1>{{status}}</h1>
+  <p>{{message}}</p>
+</body>
+</html>
+`;
 export const middlewareForm = it => {
   const v = it.definition, proto = it.kind.split('/')[0], type = proto === 'http' ? typeOf(v) : undefined;
   if (!type) return { id: it.name, proto, type: 'yaml', err: {}, yaml: yaml(v).trimEnd() };
   const c = get(v, type) || {}, f = {};
-  for (const [k, , t] of TYPES[type][1]) { const x = get(c, k); f[k] = t === 'bool' ? on(x) : t === 'list' ? [].concat(x || []).join('\n') : x === undefined ? '' : String(x); }
-  return { id: it.name, proto, type, v: f, scheme: get(c, 'scheme') || 'https', err: {}, extra: yaml(without(c, fieldsOf(type))).trimEnd() };
+  for (const [k, , t] of TYPES[type][1]) { const x = get(c, k); f[k] = t === 'bool' ? on(x) : t === 'list' ? [].concat(x || []).join('\n') : t === 'codes' ? [].concat(x || []).join(', ') : x === undefined ? '' : String(x); }
+  return { id: it.name, proto, type, v: f, scheme: get(c, 'scheme') || 'https', ...(type === 'errors' ? { page: pageOf(c), service: get(c, 'service'), query: get(c, 'query') } : {}), err: {}, extra: yaml(without(c, fieldsOf(type))).trimEnd() };
 };
 export const lines = t => (t || '').split('\n').map(s => s.trim()).filter(Boolean);
 export const middlewareDef = d => {
   const v = {};
   if (d.type === 'redirectScheme') v.scheme = d.scheme || 'https';
-  for (const [k, , t] of TYPES[d.type][1]) { const y = d.v[k]; if (t === 'list') { if (lines(y).length) v[k] = lines(y); } else if (t === 'num') { if (y) v[k] = /^\d+$/.test(y) ? +y : y; } else if (y) v[k] = true; }
+  for (const [k, , t] of TYPES[d.type][1]) { const y = d.v[k]; if (t === 'list') { if (lines(y).length) v[k] = lines(y); } else if (t === 'codes') { if (codes(y).length) v[k] = codes(y); } else if (t === 'num') { if (y) v[k] = /^\d+$/.test(y) ? +y : y; } else if (y) v[k] = true; }
+  if (d.type === 'errors') Object.assign(v, d.service && { service: d.service }, d.query && { query: d.query });
   return { [d.type]: v };
 };
 
@@ -176,7 +200,7 @@ export const facts = (kind, v, addresses, resolver, full = true, eps = []) => {
   if (what === 'middlewares') {
     if (!full) return { 'What it does': TYPES[typeOf(v)]?.[0] || Object.keys(v)[0] || '' };
     const d = middlewareForm(it);
-    if (d.type !== 'yaml') return { 'What it does': TYPES[d.type][0], ...Object.fromEntries(TYPES[d.type][1].map(([f, l, t]) => [l.split(', one on')[0], t === 'bool' ? yes(d.v[f]) : t === 'list' ? lines(d.v[f]) : d.v[f]])), ...rest(d.extra) };
+    if (d.type !== 'yaml') return { 'What it does': TYPES[d.type][0], ...Object.fromEntries(TYPES[d.type][1].map(([f, l, t]) => [l.split(', one on')[0], t === 'bool' ? yes(d.v[f]) : t === 'list' ? lines(d.v[f]) : d.v[f]])), ...(d.page ? { 'Page file': d.page + '.html' } : {}), ...rest(d.extra) };
   }
   if (kind === 'tls/options') return { 'Oldest version allowed': tlsName(get(v, 'minVersion')), 'Unknown domains': on(get(v, 'sniStrict')) ? 'Refused' : 'Get the default certificate', ...rest(yaml(without(v, ['minVersion', 'sniStrict']))) };
   return !full && !Object.keys(v).length ? {} : { Settings: yaml(v).trim().split('\n') };
