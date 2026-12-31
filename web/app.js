@@ -1,5 +1,7 @@
 import { TYPES, CONDITIONS, condition, conditionsFor, isKeyed, newAddress, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, codes, showAddr, PAGE_HTML } from './model.js';
-import { S, V, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, routeRows, shortText, visitsOf, routeFlow, tryUrl, tryAs, tryResult, breachList, asRoute, asYaml, tlsRules, gutter, isAdmin, navList, logRows, AI_MODEL } from './views.js';
+import { S, V, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, shortText, visitsOf, routeFlow, tryUrl, tryAs, tryResult, breachList, asRoute, asYaml, tlsRules, gutter, isAdmin, navList, logRows, AI_MODEL } from './views.js';
+
+import { patch } from './ui/ui.js';
 
 const $ = s => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -114,6 +116,9 @@ const poll = wait => {
     if (S.D) poll();
   }, wait ?? 3000);
 };
+const LISTS = ['routes', 'services', 'middlewares', 'certificates'];
+const redraw = () => { patch($('#main'), V[S.view]()); };
+const relist = change => { const l = S.lists[S.view]; Object.assign(l, { page: 1 }, change); redraw(); say(many(l.found, S.view.slice(0, -1)) + ' shown'); };
 const update = () => {
   if (running && S.D.version !== running) return location.reload();
   running = S.D.version;
@@ -121,7 +126,7 @@ const update = () => {
   if (screenOf(S.view) || pluginId(S.view) || ['access', 'alerts', 'phones', 'passkeys', 'sessions', 'failed-sign-ins', 'plugins', 'assist', 'updates', 'restart', 'request-counts', 'preferences', 'logs'].includes(S.view) || visitsOf(S.view) != null) return;
   const a = document.activeElement, inside = $('#main')?.contains(a) && a !== $('#main');
   const same = !inside ? '' : a.id ? '#' + CSS.escape(a.id) : a.getAttribute('href') ? `#main a[href="${CSS.escape(a.getAttribute('href'))}"]` : a.dataset.a ? `#main [data-a="${a.dataset.a}"]${a.dataset.id ? `[data-id="${CSS.escape(a.dataset.id)}"]` : ''}` : '#main h1';
-  if (S.view === 'routes' && !!$('#fper') === (S.D.counts.state === 'on')) { if ($('#short')) $('#short').textContent = shortText(); $('#rows').innerHTML = routeRows(); if (inside && !document.contains(a)) $(same)?.focus({ preventScroll: true }); return; }
+  if (LISTS.includes(S.view)) return redraw();
   const open = [...document.querySelectorAll('#main details')].map(d => d.open), y = scrollY;
   render();
   document.querySelectorAll('#main details').forEach((d, i) => { d.open = !!open[i]; });
@@ -674,23 +679,25 @@ const saveHook = (button, d) => run(button, async () => {
   delete S.forms[S.view]; S.hooks = null; go('alerts'); toast('Webhook added. Send a test to check it.');
 }, formError(d));
 
+const removeItem = (button, kind, it, done, failed) => run(button, async () => {
+  const name = it.name ?? it.id;
+  await api('DELETE', at(kind, name));
+  await load(); done();
+  if (it.change === 'added') {
+    const again = it.yaml && (() => run(null, async () => { await api('POST', at(kind, name), { yaml: it.yaml }); await load(); render('#main h1'); }));
+    return toast(`${name} deleted.`, again ? 'Undo' : '', again);
+  }
+  toast(`${name} will be deleted when you apply.`, 'Undo', () => run(null, async () => {
+    await api('DELETE', '/api/changes/' + kind + '/' + enc(name));
+    if (it.change && it.yaml) await api('PUT', at(kind, name), { yaml: it.yaml });
+    await load(); render('#main h1');
+  }));
+}, failed);
 const remove = button => {
   if (screenOf(S.view).list === 'policies') return removePolicy(button, form());
   const c = screenOf(S.view), d = form(), kind = kindOf(c, d);
   const it = c.kind === 'certificates' ? S.D.certificates.find(x => x.id === d.id) : c.kind === 'options' ? tlsRules().find(o => o.name === d.id) : d.it;
-  run(button, async () => {
-    await api('DELETE', at(kind, d.id));
-    await load(); d.dirty = false; back();
-    if (it.change === 'added') {
-      const again = it.yaml && (() => run(null, async () => { await api('POST', at(kind, d.id), { yaml: it.yaml }); await load(); render('#main h1'); }));
-      return toast(`${d.id} deleted.`, again ? 'Undo' : '', again);
-    }
-    toast(`${d.id} will be deleted when you apply.`, 'Undo', () => run(null, async () => {
-      await api('DELETE', '/api/changes/' + kind + '/' + enc(d.id));
-      if (it.change && it.yaml) await api('PUT', at(kind, d.id), { yaml: it.yaml });
-      await load(); render('#main h1');
-    }));
-  }, formError(d));
+  removeItem(button, kind, { ...it, name: d.id }, () => { d.dirty = false; back(); }, formError(d));
 };
 const undo = button => run(button, async () => { await api('POST', `/api/applied/${button.dataset.id}/undo`); await load(); render('#main h1'); toast('Undone. Your files are back to how they were.'); });
 
@@ -731,8 +738,8 @@ const ACT = {
   menu: () => { const o = !$('#nav').classList.contains('open'); menu(o); if (o) $('#nav a').focus(); },
   quiet: () => { S.quiet = !S.quiet; render('#main [data-a=quiet]'); }, mwmore: t => { const k = t.dataset.id; S.mwOpen[k] = !S.mwOpen[k]; render(`#main [data-a=mwmore][data-id="${CSS.escape(k)}"]`); },
   toastgo: () => { const f = undoFn; $('#toasts').innerHTML = ''; f?.(); }, toastx: () => { $('#toasts').innerHTML = ''; $('#main')?.focus(); },
-  sort: t => { const f = S.f, k = t.dataset.k; f.dir = f.sort === k ? -f.dir : 1; f.sort = k; $('#rows').innerHTML = routeRows(); $('#sort-' + k).focus(); },
-  clear: () => { Object.assign(S.f, { q: '', st: '' }); render('#q'); },
+  clear: () => { Object.assign(S.lists[S.view], { q: '', page: 1 }, S.lists[S.view].levels ? { levels: [] } : {}); render('#q'); },
+  remove: t => { const [p, w] = t.dataset.kind.split('/'), it = find(p, w, t.dataset.name); if (it) removeItem(null, it.kind, it, () => render('#main h1')); },
   jump: t => { const x = $('#' + t.dataset.id); const box = x?.closest('details'); if (box) box.open = true; x?.focus(); x?.scrollIntoView({ block: 'center' }); },
   addaddr: () => edit(d => d.addr.push(newAddress()), '#h' + form().addr.length),
   deladdr: t => { edit(d => { d.addr.splice(+t.dataset.i, 1); d.err = {}; }, '#h0'); say('Address removed'); },
@@ -895,7 +902,7 @@ const pick = h => { $('#pal').close(); go(h); };
 $('#pal').addEventListener('close', () => setTimeout(() => { if (document.activeElement === document.body) $('#main h1')?.focus(); }));
 document.addEventListener('click', ev => {
   const t = ev.target.closest('[data-a]');
-  const line = !ev.target.closest('a,button,input,select,summary') && !String(getSelection()) && ev.target.closest('tr[data-go]');
+  const line = !ev.target.closest('a,button,input,select,summary') && !String(getSelection()) && ev.target.closest('tr[data-go]:not(.u-table *)');
   if (t) { if (t.tagName === 'A') ev.preventDefault(); ACT[t.dataset.a]?.(t); }
   else if (line) go(line.dataset.go);
   else if ($('#nav')?.classList.contains('open') && !ev.target.closest('#nav')) menu(false);
@@ -926,7 +933,8 @@ document.addEventListener('beforeinput', ev => { if ('fixed' in ev.target.datase
 document.addEventListener('input', ev => {
   const t = ev.target, f = t.dataset.f;
   if (t.id === 'pq') return palList(t.value);
-  if (t.id === 'q') { S.f.q = t.value; $('#rows').innerHTML = routeRows(); return; }
+  if (t.dataset.list) return relist({ q: t.value });
+  if (t.closest('#levels')) return relist({ levels: [...document.querySelectorAll('#levels :checked')].map(x => x.value) });
   if (t.id === 'lq') { S.log.q = t.value; clearTimeout(logTyping); logTyping = setTimeout(loadLog, 250, 'filter'); return; }
   if (/^try(m|ip|h)?$/.test(t.id)) { const d = form(); if (d) d[t.id === 'try' ? 'tryv' : t.id] = t.value; return testAddress(); }
   if (t.closest('#plugf')) { if (t.id === 'pon') S.pform.on = t.checked; else S.pform.settings[t.dataset.pf] = t.value; return; }
@@ -953,8 +961,7 @@ document.addEventListener('change', ev => {
   if (t.id === 'llev') { S.log.level[S.log.view] = t.value; loadLog('filter'); }
   if (t.id === 'vdom') { S.vis.domain = t.value; loadVisits(); }
   if (t.name === 'mper') { S.f.per = t.value; S.bar = -1; render('#' + t.id); }
-  if (t.id === 'fper') { S.f.per = t.value; $('#rows').innerHTML = routeRows(); $('#short').textContent = shortText(); say($('#short').textContent || 'Counts updated'); }
-  if (t.id === 'fst') { S.f.st = t.value; $('#rows').innerHTML = routeRows(); say(many(document.querySelectorAll('#rows tbody tr').length, 'route') + ' shown'); }
+  if (t.id === 'fper') { S.f.per = t.value; redraw(); say(shortText() || 'Counts updated'); }
   if (t.name === 'zoom') { S.prefs.zoom = t.value; applyPrefs(); }
   if (t.id === 'contrast' || t.id === 'motion') { S.prefs[t.id] = t.checked ? (t.id === 'contrast' ? 'more' : 'less') : ''; applyPrefs(); }
   if (t.dataset.role) run(t, async () => { await api('PATCH', '/api/people/' + enc(t.dataset.role), { role: t.value }); S.people.find(p => p.id === t.dataset.role).role = t.value; toast('Role changed.'); }, x => { toast(x.message); render('#' + CSS.escape(t.id)); });
@@ -966,6 +973,8 @@ document.addEventListener('change', ev => {
   if (t.id === 'polon') run(t, async () => { await api('PUT', '/api/policies', { on: t.checked }); await load(); render('#polon'); toast(t.checked ? 'Policies are on.' : 'Policies are off.'); }, x => { toast(x.message); render('#polon'); });
   if (t.id === 'idle') run(t, async () => { await api('PUT', '/api/settings/idle', { minutes: +t.value }); S.settings.idleMinutes = +t.value; toast('Sign-in rules saved.'); });
 });
+document.addEventListener('ui-sort', ev => { if (S.lists[ev.target.id]) { S.lists[ev.target.id].sort = ev.detail; relist(); } });
+document.addEventListener('ui-page', ev => { if (S.lists[ev.target.id]) { S.lists[ev.target.id].page = ev.detail.page; redraw(); scrollTo(0, 0); } });
 const pickBar = i => {
   const bars = [...document.querySelectorAll('#chart i')];
   const k = Math.max(0, Math.min(bars.length - 1, i));

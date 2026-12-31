@@ -46,7 +46,7 @@ test('patch keeps focus, typing, order and open details', async p => {
 test('delete asks twice, in place, and forgets', async p => {
   const b = p.locator('#actions button', { hasText: 'Delete route' }), was = await b.boundingBox();
   await b.click(); assert.deepEqual(await b.boundingBox(), was); assert.equal(await p.locator('.u-toast').count(), 0);
-  await p.keyboard.press('Tab'); assert.equal(await b.getAttribute('data-sure'), null);
+  await p.keyboard.press('Tab'); assert.equal(await b.getAttribute('data-asked'), null);
   await b.click(); await b.click(); assert.match(await p.locator('.u-toast').innerText(), /Route deleted/);
 });
 test('busy and unavailable buttons', async p => {
