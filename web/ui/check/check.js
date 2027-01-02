@@ -20,7 +20,7 @@ const run = async ([name, fn, options = {}]) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce', bypassCSP: !!options.axe, ...options }), page = await context.newPage(), errors = [];
   page.setDefaultTimeout(10000);
   page.on('pageerror', x => errors.push(x.message)); page.on('console', m => m.type() === 'error' && errors.push(m.text()));
-  try { await page.goto(address); await page.waitForSelector('#plan'); await fn(page); assert.deepEqual(errors, []); console.log('ok   ' + name); }
+  try { await page.goto(address); await page.waitForSelector('#navigation'); await fn(page); assert.deepEqual(errors, []); console.log('ok   ' + name); }
   catch (x) { failed++; console.log('FAIL ' + name + '\n     ' + String(x.message).split('\n').slice(0, 12).join('\n     ')); }
   await context.close();
 };
@@ -152,6 +152,24 @@ test('flow draws its lines, lights a path and follows the page', async p => {
   const first = () => lines.first().getAttribute('d'), was = await first(); await p.setViewportSize({ width: 700, height: 900 });
   await p.waitForFunction(d => document.querySelector('#flow>svg path').getAttribute('d') !== d, was); assert.equal(await lines.count(), 6);
 });
+test('panel: opens beside its button, closes from a link', async p => {
+  await p.locator('[popovertarget=p-demo]').first().click(); assert.equal(await p.locator('#p-demo').getAttribute('aria-label'), 'Notifications'); assert.equal(await p.locator('#p-demo').isVisible(), true);
+  await p.locator('#p-demo').getByText('Open cloud').click(); assert.equal(await p.locator('#p-demo').isVisible(), false); assert.match(p.url(), /#data$/);
+  await p.locator('#acc-b').focus(); await p.keyboard.press('ArrowDown'); await p.waitForTimeout(80); assert.equal(await focused(p), 'People and sign-in'); await p.keyboard.press('Escape'); assert.equal(await p.evaluate(() => document.activeElement.id), 'acc-b');
+});
+test('sidebar: a drawer on a phone that an update leaves open', async p => {
+  await p.evaluate(async () => {
+    const u = await import('/ui/ui.js'), box = document.getElementById('page');
+    window.frame = count => u.patch(box, u.frame({ id: 'app', main: 'body', side: u.sidebar({ id: 'side-nav', label: 'Main', top: '', on: 'a', items: [{ to: 'a', label: 'First' }, { to: 'b', label: 'Second' }], end: u.button({ label: 'News', count }) }), top: u.button({ id: 'open', label: 'Menu', icon: 'bars', only: true, drawer: 'side-nav' }) })); window.hits = 0;
+    window.frame(1); document.getElementById('body').innerHTML = '<button id="under">Under</button>'; document.getElementById('under').onclick = () => window.hits++;
+  });
+  const nav = p.locator('#side-nav'), open = p.locator('#open'), on = () => p.evaluate(() => document.activeElement.id);
+  assert.equal(await nav.isVisible(), false); await open.click(); assert.equal(await nav.isVisible(), true); assert.equal(await focused(p), 'First');
+  await p.evaluate(() => window.frame(2)); assert.equal(await nav.isVisible(), true); assert.match(await nav.innerText(), /2/); assert.equal(await p.locator('#under').count(), 1);
+  await p.keyboard.press('Escape'); assert.equal(await nav.isVisible(), false); assert.equal(await on(), 'open');
+  await open.click(); await p.mouse.click(380, 400); assert.equal(await nav.isVisible(), false); await p.evaluate(() => { document.getElementById('open').click(); document.getElementById('under').click(); }); assert.equal(await p.evaluate(() => window.hits), 0); await p.locator('#under').click(); assert.equal(await p.evaluate(() => window.hits), 1);
+  await open.click(); await p.locator('#side-nav a').last().click(); assert.equal(await nav.isVisible(), false); assert.match(p.url(), /#b$/);
+}, { viewport: { width: 390, height: 800 } });
 test('accessible with stronger contrast and open pickers', async p => { await p.locator('#contrast').check(); await p.locator('#c2').click(); await violations(p); }, { axe: true });
 
 const layouts = ['overview', 'list', 'log', 'edit', 'index', 'setting', 'menu', 'gate', 'loading', 'empty'];
@@ -166,8 +184,8 @@ for (const width of [1280, 390, 320]) test(`layouts are accessible and never scr
 }, { axe: true, viewport: { width, height: 800 } });
 test('layouts are accessible with stronger contrast', async p => { for (const name of layouts) { await open(p, name, '?contrast=more'); await violations(p); } }, { axe: true });
 test('the frame swaps its sidebar for a bottom bar', async p => {
-  await open(p, 'edit'); assert.deepEqual([await p.locator('.l-side').isVisible(), await p.locator('.l-tabs').isVisible()], [true, false]);
-  await p.setViewportSize({ width: 390, height: 800 }); assert.deepEqual([await p.locator('.l-side').isVisible(), await p.locator('.l-tabs').isVisible()], [false, true]);
+  await open(p, 'edit'); assert.deepEqual([await p.locator('.u-side').isVisible(), await p.locator('.l-tabs').isVisible()], [true, false]);
+  await p.setViewportSize({ width: 390, height: 800 }); assert.deepEqual([await p.locator('.u-side').isVisible(), await p.locator('.l-tabs').isVisible()], [false, true]);
   const save = await p.locator('.u-save').boundingBox(), bar = await p.locator('.l-tabs').boundingBox(); assert.ok(save.y + save.height <= bar.y + 1, 'the save bar sits under the bottom bar');
   await p.locator('.l-tabs a', { hasText: 'Menu' }).click(); await p.waitForSelector('[data-layout=menu]'); assert.equal(await p.locator('.l-tabs [aria-current]').innerText(), 'Menu\n, 2 notifications');
 });

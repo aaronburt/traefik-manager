@@ -104,18 +104,13 @@ const SECTIONS = [
     demo('Page heading', html`<div>${u.crumbs([{ to: 'navigation', label: 'Routes' }], 'photos')}<div class="u-head"><b class="big">Edit photos</b>${button({ label: "Who's requesting" })}</div></div>`),
     demo('Search everything', u.buttons(button({ label: 'Search', icon: 'look', act: 'find' }), u.key('Ctrl', 'K'))),
     demo('Tabs', u.tabs({ id: 'tabs', label: 'Log', items: [{ id: 'traefik', label: 'Traefik', body: 'Traefik log' }, { id: 'requests', label: 'Requests', body: 'Request log' }, { id: 'failed', label: 'Failed', count: 2, body: 'Failed requests' }] })),
-    demo('Panel from a button', html`<div>${button({ label: 'Notifications', icon: 'belli', menu: 'p-demo', attrs: { 'aria-haspopup': 'dialog' } })}${u.panel({ id: 'p-demo', label: 'Notifications', body: html`<b>cloud: 1 of 2 servers down</b><p class="u-soft">Since 14:20</p>` })}</div>`),
+    demo('Panel from a button', html`<div>${button({ label: 'Notifications', icon: 'belli', panel: 'p-demo', count: 3 })}${u.panel({ id: 'p-demo', title: 'Notifications', wide: true, body: u.notices({ items: [{ tone: 'new', icon: 'wait', title: '2 pending changes', to: 'feedback', label: 'Review', main: true }, { tone: 'bad', title: 'broken is not working properly', body: 'The service nowhere does not exist.' }, { tone: 'warn', title: 'cloud: 1 of 2 servers down', body: 'Since 14:20', to: 'data', label: 'Open cloud' }] }) })}</div>`),
+    demo('Account menu', html`<div>${u.account({ id: 'acc', name: 'Sam Reed', note: 'Admin', side: 'below', items: [{ label: 'People and sign-in', icon: 'ppl', to: 'fields' }, { label: 'Sign out', icon: 'door', act: 'said', data: { say: 'Signed out.' } }] })}</div>`),
+    demo('Name and logo', u.brand({ label: 'Traefik Manager', mark: u.icon('route'), to: 'navigation' })),
+    demo('Bar above the page', html`<div>${u.banner({ body: html`<b>Can you still use this page?</b> The change is undone in 48 seconds unless you keep it.`, acts: u.buttons(button({ label: 'Keep changes', kind: 'main' }), button({ label: 'Undo now' })) })}</div>`, true),
+    demo('Divider', u.divider('or use a password')),
     demo('Folded details', u.more({ label: 'Advanced YAML', body: u.block({ id: 'yml', label: 'YAML', body: 'photos:\n  rule: Host(`photos.example.com`)\n  service: immich' }) })),
     demo('Save bar', html`<div>${u.saveBar({ save: 'Save route', remove: 'Delete route' })}</div>`),
-  ]],
-  ['plan', 'Moving the panel over', () => [
-    html`<div class="whole">${u.table({ id: 'plan-t', label: 'Order of work', columns: [{ id: 'n', label: 'Pull request' }, { id: 's', label: 'Screens' }, { id: 'g', label: 'What gets better' }], rows: [
-      ['1. Lists', 'Routes, Services, Middlewares, Certificates', 'Filter chips, pages for long lists, sorting on phones, row menus'],
-      ['2. Settings', 'All 11 settings pages', 'One delete button in place of the copies on each page, switches'],
-      ['3. Editors', 'Routes, services, middlewares, policies', 'Search inside long pickers, drag to reorder middlewares'],
-      ['4. Overview and logs', 'Overview, visitors, logs', 'The base that the history graphs are built on'],
-      ['5. Sign-in and frame', 'Sign-in, sidebar, notifications', 'The old styles are deleted'],
-    ].map((c, i) => ({ id: String(i), cells: c })) })}</div>`,
   ]],
 ];
 

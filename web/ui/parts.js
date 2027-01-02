@@ -10,21 +10,27 @@ const plural = (n, one, more) => `${n.toLocaleString()} ${n === 1 ? one : more |
 
 export const icon = (name, size) => raw(`<svg class="u-i${size ? ' u-i-' + size : ''}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`);
 export const hidden = text => html`<span class="u-hide">${text}</span>`;
+export const count = (n, of) => html`<span class="u-count${n ? '' : ' u-zero'}">${n}${of ? hidden(' ' + of) : ''}</span>`;
+export const key = (...keys) => html`<span class="u-keys">${keys.map(k => html`<kbd>${k}</kbd>`)}</span>`;
 
-export const button = ({ label, icon: i, end, kind = 'plain', only, to, act, data: d, off, busy, sure, pressed, type = 'button', small, id, tip, menu, attrs: more }) => {
+export const button = ({ label, icon: i, end, kind = 'plain', only, to, href = to && '#' + to, act, data: d, off, busy, sure, pressed, type = 'button', small, id, tip, menu, panel: opens, drawer, count: n, keys, dot, attrs: more }) => {
   const why = typeof off === 'string' ? off : '', shown = sure && !only;
-  const face = html`${i ? icon(i) : ''}${only ? '' : shown ? html`<span class="u-swap"><span>${label}</span><span aria-hidden="true">${sure}</span></span>` : html`<span>${label}</span>`}${end ? icon(end) : ''}<i class="u-spin" aria-hidden="true"></i>`;
+  const face = html`${i ? icon(i) : ''}${only ? '' : shown ? html`<span class="u-swap"><span>${label}</span><span aria-hidden="true">${sure}</span></span>` : html`<span>${label}</span>`}${n == null ? '' : count(n)}${keys ? key(...keys) : ''}${end ? icon(end) : ''}<i class="u-spin" aria-hidden="true"></i>`;
+  const pops = menu || opens, moves = pops || drawer;
   const all = {
-    id, class: cls('u-btn', 'u-' + kind, only && 'u-only', small && 'u-small'), 'aria-label': only ? label : null, 'data-tip': why || tip || (only ? label : null), 'data-live': cls('aria-describedby', busy == null && 'aria-busy', sure && 'data-asked', menu && 'aria-expanded'),
-    'data-a': off ? null : act, ...data(d), 'data-ask': sure, 'aria-disabled': off ? true : null, 'aria-busy': busy ? true : null, 'aria-pressed': pressed, popovertarget: menu, 'aria-haspopup': menu ? 'menu' : null, 'aria-expanded': menu ? false : null, ...more,
+    id, class: cls('u-btn', 'u-' + kind, only && 'u-only', small && 'u-small', dot && 'u-dot'), 'aria-label': only ? label : null, 'data-tip': why || tip || (only ? label : null), 'data-live': cls('aria-describedby', busy == null && 'aria-busy', sure && 'data-asked', moves && 'aria-expanded'),
+    'data-a': off ? null : act, ...data(d), 'data-ask': sure, 'aria-disabled': off ? true : null, 'aria-busy': busy ? true : null, 'aria-pressed': pressed, popovertarget: pops, 'aria-haspopup': menu ? 'menu' : opens ? 'dialog' : null, 'aria-expanded': moves ? false : null, 'aria-controls': drawer, 'data-drawer': drawer, ...more,
   };
-  return to && !off ? html`<a${attrs({ ...all, href: '#' + to })}>${face}</a>` : html`<button${attrs({ type, ...all })}>${face}</button>`;
+  return href && !off ? html`<a${attrs({ ...all, href })}>${face}</a>` : html`<button${attrs({ type, ...all })}>${face}</button>`;
 };
 export const buttons = (...list) => html`<div class="u-row">${list}</div>`;
 
-export const menu = ({ id, label = 'More', items, icon: i = 'dots', kind = 'quiet', small, showLabel }) => html`${button({ id: id + '-b', label, icon: i, end: showLabel ? 'drop' : null, only: !showLabel, kind, small, menu: id })}<div id="${id}" class="u-pop u-menu" popover role="menu" aria-label="${label}" data-live="style">${items.map(x => x === '-' ? html`<hr role="separator">` : html`<${raw(x.to && !x.off ? 'a' : 'button')}${attrs({ role: 'menuitem', tabindex: -1, class: cls('u-item', x.tone === 'bad' && 'u-bad'), href: x.to && !x.off ? '#' + x.to : null, type: x.to && !x.off ? null : 'button', 'data-a': x.off ? null : x.act, ...data(x.data), 'aria-disabled': x.off ? true : null })}>${x.icon ? icon(x.icon) : ''}<span>${x.label}${typeof x.off === 'string' ? html`<small>${x.off}</small>` : ''}</span></${raw(x.to && !x.off ? 'a' : 'button')}>`)}</div>`;
+const choicesIn = ({ id, label, items: list, side }) => html`<div id="${id}" class="u-pop u-menu" popover role="menu" aria-label="${label}" data-live="style"${attrs({ 'data-side': side })}>${list.map(x => x === '-' ? html`<hr role="separator">` : html`<${raw(x.to && !x.off ? 'a' : 'button')}${attrs({ role: 'menuitem', tabindex: -1, class: cls('u-item', x.tone === 'bad' && 'u-bad'), href: x.to && !x.off ? '#' + x.to : null, type: x.to && !x.off ? null : 'button', 'data-a': x.off ? null : x.act, ...data(x.data), 'aria-disabled': x.off ? true : null })}>${x.icon ? icon(x.icon) : ''}<span>${x.label}${typeof x.off === 'string' ? html`<small>${x.off}</small>` : ''}</span></${raw(x.to && !x.off ? 'a' : 'button')}>`)}</div>`;
+export const menu = ({ id, label = 'More', items: list, side, icon: i = 'dots', kind = 'quiet', small, showLabel }) => html`${button({ id: id + '-b', label, icon: i, end: showLabel ? 'drop' : null, only: !showLabel, kind, small, menu: id })}${choicesIn({ id, label, items: list, side })}`;
+export const account = ({ id, name, note, items: list, side = 'beside' }) => html`<button type="button" id="${id}-b" class="u-btn u-quiet u-account" popovertarget="${id}" aria-haspopup="menu" aria-expanded="false" data-live="aria-expanded"><span class="u-face" aria-hidden="true">${name.split(/\s+/).map(w => [...w][0] || '').slice(0, 2).join('').toUpperCase()}</span><span>${hidden('Account: ')}<b>${name}</b><small>${note}</small></span>${icon('more')}</button>${choicesIn({ id, label: 'Account', items: list, side })}`;
 
-export const panel = ({ id, label, body }) => html`<div id="${id}" class="u-pop u-panel" popover role="dialog" aria-label="${label}" data-live="style">${body}</div>`;
+export const panel = ({ id, label, title, body, side, wide }) => html`<div id="${id}" class="u-pop u-panel${wide ? ' u-wide' : ''}" popover role="dialog" aria-label="${title || label}" data-live="style"${attrs({ 'data-side': side })}>${title ? html`<div class="u-between"><h2>${title}</h2>${button({ label: 'Close', icon: 'x', only: true, kind: 'quiet', small: true, attrs: { popovertarget: id, popovertargetaction: 'hide', 'data-tip': null } })}</div>` : ''}${body}</div>`;
+export const notices = ({ items: list, none = 'Nothing new' }) => list.length ? html`<ul class="u-notices">${list.map(x => html`<li${attrs({ 'data-key': x.id, class: 'u-t-' + x.tone })}>${icon(x.icon || x.tone)}<div><h3>${x.title}</h3>${x.body ? html`<p class="u-soft">${x.body}</p>` : ''}${x.to ? button({ label: x.label, to: x.to, kind: x.main ? 'main' : 'plain' }) : ''}</div></li>`)}</ul>` : html`<p class="u-soft">${none}</p>`;
 
 const described = ({ id, hint, error }) => ({ 'aria-describedby': [hint && id + '-h', error && id + '-e'].filter(Boolean).join(' ') || null, 'aria-invalid': error ? true : null });
 const TEXT = { autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' };
@@ -77,13 +83,11 @@ export const problems = ({ title, items = [] }) => html`<div class="u-note u-t-b
 
 export const status = (tone, label) => html`<span class="u-status u-t-${TONES[tone] || 'off'}">${icon(TONES[tone] || 'off')}<span>${label}</span></span>`;
 export const tag = (label, { icon: i, tone } = {}) => html`<span class="u-tag${tone ? ' u-t-' + tone : ''}">${i ? icon(i, 's') : ''}${label}</span>`;
-export const count = (n, of) => html`<span class="u-count${n ? '' : ' u-zero'}">${n}${of ? hidden(' ' + of) : ''}</span>`;
 export const note = ({ tone = '', title, body, act }) => html`<div class="u-note${tone ? ' u-t-' + tone : ''}"${attrs({ role: tone === 'bad' ? 'alert' : null })}>${icon({ key: 'keyi' }[tone] || tone || 'lock')}<div>${title ? html`<b>${title}</b>` : ''}${body ? html`<div>${body}</div>` : ''}${act || ''}</div></div>`;
 export const empty = ({ title, body, act }) => html`<div class="u-empty"><h3>${title}</h3>${body ? html`<p class="u-soft">${body}</p>` : ''}${act || ''}</div>`;
 export const loading = ({ label = 'Loading', rows = 3 } = {}) => html`<div class="u-loading" role="status">${hidden(label)}${Array.from({ length: rows }, () => html`<i aria-hidden="true"></i>`)}</div>`;
 export const progress = ({ label, value, max = 100, text: t }) => html`<div class="u-progress"><div class="u-between"><span id="p-${label}">${label}</span><span class="u-num">${t ?? (value == null ? '' : Math.round(value / max * 100) + '%')}</span></div><progress aria-label="${label}"${attrs({ value, max })}></progress></div>`;
 export const meter = ({ label, value, max = 100, tone }) => html`<span class="u-meter${tone ? ' u-t-' + tone : ''}" role="img" aria-label="${label}"><i style="width:${Math.max(2, Math.min(100, value / max * 100))}%"></i></span>`;
-export const key = (...keys) => html`<span class="u-keys">${keys.map(k => html`<kbd>${k}</kbd>`)}</span>`;
 
 const sorter = (id, c, sort) => {
   const on = sort?.by === c.id;
@@ -138,10 +142,19 @@ const values = (v, other, mark) => {
 };
 export const change = ({ label, before, after, mono }) => html`<div class="u-change${mono ? ' u-coded' : ''}"><h4>${label}</h4><div><div><small>Before</small>${values(before, after, x => html`<del>${x}</del>`)}</div>${icon('right')}<div class="u-now"><small>After</small>${values(after, before, x => html`<ins>${x}</ins>`)}</div></div></div>`;
 export const diff = lines => html`<div class="u-diff" tabindex="0" role="region" aria-label="Changes to the file">${lines.map(([s, l]) => html`<div class="${s === '+' ? 'u-new' : s === '-' ? 'u-old' : ''}">${s === '+' ? hidden('Added: ') : s === '-' ? hidden('Removed: ') : ''}<span aria-hidden="true">${s} </span>${l}</div>`)}</div>`;
-export const block = ({ id, body, label }) => html`<div class="u-block"><pre id="${id}" tabindex="0" aria-label="${label}">${body}</pre>${button({ label: 'Copy', icon: 'copy', only: true, kind: 'quiet', data: { copy: id } })}</div>`;
+export const block = ({ id, body, label, copies }) => html`<div class="u-block"><pre id="${id}" tabindex="0" aria-label="${label}"${attrs({ 'data-text': copies })}>${body}</pre>${button({ label: 'Copy', icon: 'copy', only: true, kind: 'quiet', data: { copy: id } })}</div>`;
 
 export const crumbs = (trail, here) => html`<nav class="u-crumbs" aria-label="Breadcrumb"><ol>${trail.map(x => html`<li><a href="#${x.to}">${x.label}</a>${icon('chev', 's')}</li>`)}<li aria-current="page">${here}</li></ol></nav>`;
 export const heading = ({ title, end, under }) => html`<div class="u-head"><div><h1 tabindex="-1">${title}</h1>${under ? html`<p class="u-soft">${under}</p>` : ''}</div>${end ? html`<div class="u-row">${end}</div>` : ''}</div>`;
-export const nav = ({ label, items, on, across }) => html`<nav class="u-nav${across ? ' u-across' : ''}" aria-label="${label}"><ul>${items.map(x => html`<li><a href="#${x.to}"${attrs({ 'aria-current': x.to === on ? 'page' : null })}>${x.icon ? icon(x.icon) : ''}<span>${x.label}</span>${x.count == null ? '' : count(x.count, x.of)}</a></li>`)}</ul></nav>`;
+export const links = (list, on) => html`<ul class="u-links">${list.map(x => html`<li><a href="#${x.to}"${attrs({ 'aria-current': x.to === on ? 'page' : null })}>${x.icon ? icon(x.icon) : ''}<span>${x.label}</span>${x.count == null ? '' : count(x.count, x.of)}</a></li>`)}</ul>`;
+export const nav = ({ label, items: list, on, across }) => html`<nav class="u-nav${across ? ' u-across' : ''}" aria-label="${label}">${links(list, on)}</nav>`;
 export const tabs = ({ id, label, items, on = items[0].id }) => html`<div class="u-tabs" id="${id}"><div role="tablist" aria-label="${label}">${items.map(x => html`<button type="button" role="tab" id="${id}-${x.id}" data-tab="${x.id}" aria-controls="${id}-${x.id}-p" aria-selected="${String(x.id === on)}" tabindex="${x.id === on ? 0 : -1}">${x.label}${x.count == null ? '' : count(x.count)}</button>`)}</div>${items.map(x => html`<div role="tabpanel" id="${id}-${x.id}-p" aria-labelledby="${id}-${x.id}" tabindex="0"${attrs({ hidden: x.id !== on })}>${x.body}</div>`)}</div>`;
 export const more = ({ id, label, body, open, end }) => html`<details class="u-more" data-live="open"${attrs({ id, open: !!open })}><summary>${icon('chev', 's')}<span>${label}</span>${end ? html`<span class="u-end">${end}</span>` : ''}</summary><div>${body}</div></details>`;
+
+export const brand = ({ label, mark, to }) => html`<${raw(to ? 'a' : 'div')} class="u-brand"${attrs({ href: to && '#' + to })}>${mark}<span>${label}</span></${raw(to ? 'a' : 'div')}>`;
+export const sidebar = ({ id, label, top, items: list, on, end }) => html`<nav id="${id}" class="u-side" aria-label="${label}" data-live="class">${top}${links(list, on)}<div class="u-side-end">${end}</div></nav>`;
+export const frame = ({ id, side, top, bar, main, body, foot }) => html`<a class="u-skip" href="#${main}" data-skip="${main}">Skip to main content</a><div id="${id}" class="u-app">${side}<div>${top ? html`<header class="u-top">${top}</header>` : ''}${bar || ''}<main id="${main}" class="u-body" tabindex="-1"${attrs({ 'data-keep': body == null ? '' : null })}>${body || ''}</main></div>${foot || ''}</div>`;
+export const banner = ({ tone = 'warn', body, acts, role = 'status' }) => html`<div class="u-banner u-t-${tone}" role="${role}"><p>${body}</p>${acts || ''}</div>`;
+export const divider = label => html`<p class="u-or">${label}</p>`;
+export const qr = ({ src, label }) => html`<img class="u-qr" src="${src}" alt="${label}">`;
+export const gate = ({ id, art, brand: name, body }) => html`<div id="${id}" class="u-gate"><div class="u-art">${art}</div><main id="main">${name}${body}</main></div>`;

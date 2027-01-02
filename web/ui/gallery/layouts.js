@@ -34,7 +34,7 @@ const logs = () => l.listPage({
   body: u.entries({ label: 'Traefik log', items: [{ id: 1, time: '10:42:07', tone: 'bad', body: html`${status('bad', 'Error')} Unable to obtain a certificate for wiki.example.com`, more: u.facts([['Provider', 'letsencrypt']]) }, { id: 2, time: '10:41:30', tone: 'warn', body: html`${status('warn', 'Warning')} Server api is down`, more: u.facts([['Service', 'api']]) }, ...['Configuration loaded from manager.yml', 'Starting provider file', 'Server configuration reloaded on :443', 'Traefik version 3.8 started'].map((body, i) => ({ id: i + 3, time: '10:40:0' + (6 - i), body, more: u.facts([['Level', 'Info']]) }))] }),
 });
 const edit = () => l.editPage({
-  id: 'g-form', trail: [{ to: 'list', label: 'Routes' }], here: 'api', title: 'Edit api', end: html`${button({ label: "Who's requesting", small: true })}${button({ label: 'YAML', icon: 'code', small: true, pressed: false })}`, sideLabel: 'Test and requests',
+  id: 'g-form', trail: [{ to: 'list', label: 'Routes' }], here: 'api', title: 'Edit api', tabs: { label: 'Route api', on: 'edit', items: [{ to: 'edit', label: 'Settings' }, { to: 'log', label: "Who's requesting" }] }, end: button({ label: 'YAML', icon: 'code', small: true, pressed: false }), sideLabel: 'Test and requests',
   body: l.stages({ label: 'Path of a request', items: [
     { id: 'in', icon: 'door', title: 'Arrives on', passed: true, body: u.chips({ id: 'g-ep', label: 'Entry points', value: ['websecure'], options: [{ value: 'websecure', label: 'websecure, port 443' }, { value: 'web', label: 'web, port 80' }] }) },
     { id: 'match', icon: 'route', title: 'Matches', passed: true, body: html`${l.columns(html`${u.text({ id: 'g-host', label: 'Domain', value: 'api.example.com' })}${u.select({ id: 'g-paths', label: 'Paths', value: 'prefix', options: [{ value: 'any', label: 'Any path' }, { value: 'prefix', label: 'Starts with' }, { value: 'exact', label: 'Exactly' }] })}${u.text({ id: 'g-path', label: 'Path', value: '/v1', mono: true })}`, { min: 's', gap: 3 })}${u.buttons(button({ label: 'Address', icon: 'plus', kind: 'quiet', small: true }), button({ label: 'Condition', icon: 'plus', kind: 'quiet', small: true }))}` },
@@ -57,9 +57,9 @@ const gate = () => l.gatePage({ title: 'Sign in', body: html`<form class="u-form
 const waiting = () => l.listPage({ title: 'Services', end: button({ label: 'Add service', icon: 'plus', kind: 'main' }), body: u.loading({ rows: 6, label: 'Loading services' }) });
 const nothing = () => l.listPage({ title: 'Services', body: u.empty({ title: 'No services yet', act: button({ label: 'Add service', icon: 'plus', kind: 'main' }) }) });
 
-const ME = { name: 'Sam', role: 'Admin', items: [{ label: 'Sign out', icon: 'door', act: 'none' }] };
+const ME = { name: 'Sam', note: 'Admin', items: [{ label: 'Sign out', icon: 'door', act: 'none' }] };
 const NAV = [['overview', 'Overview', 'home'], ['list', 'Routes', 'route'], ['services', 'Services', 'serv'], ['middlewares', 'Middlewares', 'mw'], ['certificates', 'Certificates', 'cert'], ['log', 'Logs', 'logs']].map(([to, label, icon]) => ({ to, label, icon }));
-const inside = (on, body) => l.frame({
+const inside = (on, body) => l.panelFrame({
   on, body, items: NAV, find: 'none', me: ME,
   end: [{ to: 'menu', label: 'Notifications', icon: 'belli', count: 2, of: 'notifications' }, { to: 'index', label: 'Settings', icon: 'gear' }],
   tabs: [...[0, 1, 2, 5].map(i => NAV[i]), { to: 'menu', label: 'Menu', icon: 'bars', alert: '2 notifications', covers: ['menu', 'index', 'middlewares', 'certificates'] }],

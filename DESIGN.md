@@ -114,7 +114,7 @@ layout has to hold at every zoom, and at 320 pixels wide.
 
 ### The frame
 
-`frame` holds every screen except sign-in. From 56rem up it is a 14rem sidebar:
+`panelFrame` holds every screen except sign-in. From 56rem up it is a 14rem sidebar:
 name, search, the main pages, then Notifications, Settings and the account at
 the bottom. Below that, a bottom bar has the four main pages and Menu, and Menu
 lists the rest. There is no top bar.
@@ -132,6 +132,8 @@ lists the rest. There is no top bar.
 
 - **Heading:** one line, with the title, then search and filters, then the main
   button. On a phone the filters drop below it.
+- **Views of one thing:** a route's settings and its visitors are tabs beside
+  the title, not items in the sidebar.
 - **Editing:** always a page with breadcrumbs, never a dialog, since a dialog
   can be clicked away. Save stays in view at the bottom.
 - **The path is the form:** the route editor is a `stages` list, in the order a
@@ -170,7 +172,7 @@ works from the keyboard. The full set is in the gallery.
 - **Fields:** label above, hint under the label, mistake under the field.
 - **Tables:** the row is the link. On a phone each row becomes a small block,
   and sorting becomes a menu.
-- **Links list (`links`):** a row per page with its current value, so Settings
+- **Links list (`linkRows`):** a row per page with its current value, so Settings
   can be read without opening anything.
 - **Waiting and empty:** `loading` keeps the page's shape, and `empty` offers
   the next step.

@@ -11,9 +11,12 @@ let voice;
 export const say = text => { voice ||= add('<div class="u-hide" aria-live="polite"></div>'); voice.textContent = ''; setTimeout(() => { voice.textContent = text; }, 40); };
 
 export const place = (box, by, { side = 'below', align = 'start', wide, gap = 6 } = {}) => {
-  const a = by.getBoundingClientRect(), edge = 8;
+  const a = by.getBoundingClientRect(), edge = 8, off = 16;
   if (wide) box.style.minWidth = a.width + 'px';
-  const w = box.offsetWidth, h = box.offsetHeight, under = innerHeight - a.bottom - gap - edge, over = a.top - gap - edge;
+  if (side === 'beside') box.style.maxHeight = innerHeight - 2 * off + 'px';
+  const w = box.offsetWidth, h = box.offsetHeight;
+  if (side === 'beside' && a.right + 2 * off + w <= innerWidth) { box.style.left = a.right + off + 'px'; box.style.top = Math.max(off, Math.min(a.top, innerHeight - off - h)) + 'px'; return; }
+  const under = innerHeight - a.bottom - gap - edge, over = a.top - gap - edge;
   const below = side === 'below' ? h <= under || under >= over : !(h <= over || over >= under);
   const x = align === 'middle' ? a.left + a.width / 2 - w / 2 : align === 'end' ? a.right - w : a.left;
   box.style.maxHeight = Math.max(120, below ? under : over) + 'px';
@@ -107,9 +110,25 @@ document.addEventListener('beforetoggle', ev => {
   if (ev.newState === 'closed') { shown.delete(box); by?.setAttribute('aria-expanded', 'false'); return; }
   if (!by) return;
   hideTip(); by.setAttribute('aria-expanded', 'true');
-  const at = { by, align: by.getBoundingClientRect().left > innerWidth / 2 ? 'end' : 'start' };
+  const at = { by, side: box.dataset.side, align: by.getBoundingClientRect().left > innerWidth / 2 ? 'end' : 'start' };
   shown.set(box, at); requestAnimationFrame(() => { if (!shown.has(box)) return; place(box, by, at); if (box.matches('.u-menu')) box.querySelector('.u-item')?.focus(); });
 }, true);
+const drawn = () => { const by = document.querySelector('[data-drawer][aria-expanded=true]'); return by && by.getClientRects().length ? by : null; };
+export const drawer = open => {
+  const by = open ? open : document.querySelector('[data-drawer][aria-expanded=true]'), box = by && document.getElementById(by.dataset.drawer); if (!box) return;
+  box.classList.toggle('u-open', !!open); by.setAttribute('aria-expanded', !!open);
+  if (open) box.querySelector('a,button')?.focus();
+};
+document.addEventListener('click', ev => {
+  const by = drawn(), box = by && document.getElementById(by.dataset.drawer), to = reach(ev.target, '[data-drawer]');
+  if (by && !box.contains(ev.target) && !reach(ev.target, 'dialog,.u-toasts')) { ev.preventDefault(); ev.stopImmediatePropagation(); drawer(); by.focus(); }
+  else if (to) drawer(to);
+  else if (by && reach(ev.target, 'a[href]')) drawer();
+}, true);
+document.addEventListener('keydown', ev => { const by = drawn(); if (by && ev.key === 'Escape' && !reach(ev.target, 'dialog') && !document.querySelector('.u-pop:popover-open')) { drawer(); by.focus(); } });
+document.addEventListener('focusin', ev => { const by = drawn(); if (by && ev.target !== by && !document.getElementById(by.dataset.drawer).contains(ev.target) && !reach(ev.target, 'dialog,.u-toasts')) drawer(); });
+document.addEventListener('click', ev => { const t = reach(ev.target, '[data-skip]'); if (t) { ev.preventDefault(); document.getElementById(t.dataset.skip).focus(); } });
+
 let letters = '', letterTimer = 0;
 document.addEventListener('keydown', ev => {
   const box = reach(ev.target, '.u-menu'); if (!box) return;
@@ -127,7 +146,7 @@ document.addEventListener('keydown', ev => {
   const by = reach(ev.target, '[aria-haspopup=menu]');
   if (by && only(ev, 'ArrowDown', 'ArrowUp') && by.getAttribute('aria-expanded') !== 'true') { ev.preventDefault(); by.click(); }
 });
-document.addEventListener('click', ev => { const x = reach(ev.target, '.u-menu .u-item'); if (x && x.getAttribute('aria-disabled') !== 'true') x.closest('.u-menu').hidePopover(); });
+document.addEventListener('click', ev => { reach(ev.target, '.u-panel a[href]')?.closest('.u-panel').hidePopover(); const x = reach(ev.target, '.u-menu .u-item'); if (x && x.getAttribute('aria-disabled') !== 'true') x.closest('.u-menu').hidePopover(); });
 
 const parts = c => ({ store: c.querySelector('[data-value]'), field: c.querySelector('[role=combobox]'), list: c.querySelector('[role=listbox]'), options: [...c.querySelectorAll('[role=option]')], many: c.hasAttribute('data-many'), free: c.hasAttribute('data-free') });
 const listOf = p => { try { return JSON.parse(p.store.value || '[]'); } catch { return []; } };
@@ -231,7 +250,7 @@ document.addEventListener('keydown', ev => {
 });
 
 export const copy = async el => {
-  const text = el.value ?? el.textContent;
+  const text = el.dataset.text ?? el.value ?? el.textContent;
   try { await navigator.clipboard.writeText(text); toast('Copied.'); }
   catch { if (el.select) el.select(); else getSelection().selectAllChildren(el); toast('Your browser blocked copying. The text is selected, so copy it yourself.', { tone: 'warn' }); }
 };
@@ -275,9 +294,9 @@ export const finder = ({ label, items, none = 'Nothing matches' }) => {
   const d = add(html`<dialog class="u-dialog u-finder" aria-label="${label}"><div class="u-box u-search">${icon('look')}<input type="text" role="combobox" aria-expanded="true" aria-controls="u-found" aria-autocomplete="list" aria-label="${label}" placeholder="${label}" autocomplete="off">${button({ label: 'Close', icon: 'x', only: true, kind: 'quiet', data: { shut: '' } })}</div><ul id="u-found" role="listbox" aria-label="Results"></ul><p class="u-soft" role="status"></p></dialog>`);
   const field = d.querySelector('input'), box = d.querySelector('ul'), told = d.querySelector('p'); let hits = [], at = 0;
   const draw = () => {
-    box.innerHTML = hits.map((x, i) => String(html`<li role="option" class="u-item${i === at ? ' u-at' : ''}" id="u-f${i}" aria-selected="${String(i === at)}">${x.icon ? icon(x.icon) : ''}<span>${x.label}</span><small>${x.note}</small></li>`)).join('');
+    box.innerHTML = hits.map((x, i) => String(html`<li role="option" class="u-item${i === at ? ' u-at' : ''}" id="u-f${i}" aria-selected="${String(i === at)}">${x.icon ? icon(x.icon) : ''}<span class="u-any">${x.label}</span><small>${x.note}</small></li>`)).join('');
     hits.length ? field.setAttribute('aria-activedescendant', 'u-f' + at) : field.removeAttribute('aria-activedescendant'); box.children[at]?.scrollIntoView({ block: 'nearest' });
-    told.textContent = hits.length ? '' : none;
+    told.textContent = hits.length ? `${hits.length} ${hits.length === 1 ? 'result' : 'results'}` : none; told.classList.toggle('u-hide', hits.length > 0);
   };
   const look = () => { const words = field.value.toLowerCase().split(/\s+/).filter(Boolean); hits = items.filter(x => { const t = `${x.label} ${x.note || ''} ${x.words || ''}`.toLowerCase(); return words.every(w => t.includes(w)); }).slice(0, 50); at = 0; draw(); };
   const go = x => { d.close(); if (!x) return; if (x.run) x.run(); else location.hash = x.to; };
