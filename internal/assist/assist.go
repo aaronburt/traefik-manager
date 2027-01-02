@@ -32,7 +32,7 @@ var (
 	Bases = map[string]string{Anthropic: "https://api.anthropic.com", Gemini: "https://generativelanguage.googleapis.com/v1beta/openai"}
 
 	client = &http.Client{
-		Timeout:       45 * time.Second,
+		Timeout:       90 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	hasEffort   = regexp.MustCompile(`^claude-(opus|sonnet|haiku|fable|mythos)-5(-\d)?$`)
@@ -131,12 +131,17 @@ func Check(ctx context.Context, a store.Assist) error {
 }
 
 func Explain(ctx context.Context, a store.Assist, question string) (string, error) {
+	out, err := ask(ctx, a, instructions, question)
+	return Cut(out), err
+}
+
+func ask(ctx context.Context, a store.Assist, role, question string) (string, error) {
 	var out string
 	var err error
 	if a.Provider == Anthropic {
-		out, err = askClaude(ctx, a, question)
+		out, err = askClaude(ctx, a, role, question)
 	} else {
-		out, err = askOpenAI(ctx, a, question)
+		out, err = askOpenAI(ctx, a, role, question)
 	}
 	if err != nil {
 		return "", err
@@ -144,14 +149,14 @@ func Explain(ctx context.Context, a store.Assist, question string) (string, erro
 	if out = strings.TrimSpace(thinking.ReplaceAllString(out, "")); out == "" {
 		return "", failed("%s sent back an empty answer.", Who(a))
 	}
-	return Cut(out), nil
+	return out, nil
 }
 
-func askClaude(ctx context.Context, a store.Assist, question string) (string, error) {
+func askClaude(ctx context.Context, a store.Assist, role, question string) (string, error) {
 	p := anthropic.BetaMessageNewParams{
 		Model:     a.Model,
 		MaxTokens: 8000,
-		System:    []anthropic.BetaTextBlockParam{{Text: instructions}},
+		System:    []anthropic.BetaTextBlockParam{{Text: role}},
 		Messages:  []anthropic.BetaMessageParam{anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(question))},
 	}
 	if hasEffort.MatchString(a.Model) {
@@ -178,7 +183,7 @@ func askClaude(ctx context.Context, a store.Assist, question string) (string, er
 	return out.String(), nil
 }
 
-func askOpenAI(ctx context.Context, a store.Assist, question string) (string, error) {
+func askOpenAI(ctx context.Context, a store.Assist, role, question string) (string, error) {
 	type message struct {
 		Role    string `json:"role"`
 		Content string `json:"content"`
@@ -187,7 +192,7 @@ func askOpenAI(ctx context.Context, a store.Assist, question string) (string, er
 		Model    string    `json:"model"`
 		Messages []message `json:"messages"`
 		Effort   string    `json:"reasoning_effort,omitempty"`
-	}{Model: a.Model, Messages: []message{{"system", instructions}, {"user", question}}}
+	}{Model: a.Model, Messages: []message{{"system", role}, {"user", question}}}
 	if a.Provider == Gemini {
 		in.Effort = "low"
 	}

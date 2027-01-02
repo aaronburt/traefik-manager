@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -190,4 +191,25 @@ func (s Set) isParent(p Entry) bool {
 		}
 	}
 	return false
+}
+
+func Fits(kind string, v map[string]any, minor int) error {
+	top, sub, _ := strings.Cut(kind, "/")
+	text := YAML(map[string]any{top: map[string]any{sub: map[string]any{"suggested": v}}})
+	if text == "" {
+		return errors.New("it can't be read")
+	}
+	f := parse("suggested.yml", []byte(text))
+	if f.Err != nil {
+		return f.Err
+	}
+	if f.ReadOnly != "" {
+		return errors.New("it uses a Go template")
+	}
+	if minor >= 0 {
+		if newer := f.newerSettings(minor); len(newer) > 0 {
+			return errors.New(newer[0])
+		}
+	}
+	return nil
 }

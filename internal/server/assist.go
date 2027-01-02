@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,12 +16,33 @@ import (
 
 const keptAnswers = 200
 
+var assistPlaces = []string{"logs", "rules", "yaml"}
+
 type assistInfo struct {
 	On       bool   `json:"on"`
 	Provider string `json:"provider"`
 	Address  string `json:"address"`
 	Model    string `json:"model"`
 	HasKey   bool   `json:"hasKey"`
+
+	Places []string `json:"places"`
+}
+
+type assistState struct {
+	Who    string   `json:"who"`
+	Places []string `json:"places"`
+}
+
+func (s *Server) assistState(p store.Person) *assistState {
+	a := s.Store.Get().Assist
+	if p.Role != store.Admin || a == nil || !a.On {
+		return nil
+	}
+	return &assistState{assist.Who(*a), except(assistPlaces, a.Skip)}
+}
+
+func assistAt(a *store.Assist, place string) bool {
+	return a != nil && a.On && !slices.Contains(a.Skip, place)
 }
 
 type logLine struct {
@@ -33,11 +55,11 @@ func (s *Server) askable(l []traefik.Line) ([]logLine, string) {
 	out := make([]logLine, len(l))
 	for i, x := range l {
 		out[i].Line = x
-		if a != nil && a.On && traefik.LogLevels[x.Level] >= traefik.LogLevels["warn"] {
+		if assistAt(a, "logs") && traefik.LogLevels[x.Level] >= traefik.LogLevels["warn"] {
 			out[i].Ask = assist.Question(x)
 		}
 	}
-	if a == nil || !a.On {
+	if !assistAt(a, "logs") {
 		return out, ""
 	}
 	return out, assist.Who(*a)
@@ -48,7 +70,11 @@ func (s *Server) getAssist(w http.ResponseWriter, _ *http.Request, _ store.Perso
 	if a == nil {
 		a = &store.Assist{Provider: assist.Anthropic}
 	}
-	reply(w, http.StatusOK, assistInfo{On: a.On, Provider: a.Provider, Address: a.Address, Model: a.Model, HasKey: a.Key != ""})
+	reply(w, http.StatusOK, assistInfo{On: a.On, Provider: a.Provider, Address: a.Address, Model: a.Model, HasKey: a.Key != "", Places: except(assistPlaces, a.Skip)})
+}
+
+func except(all, some []string) []string {
+	return slices.DeleteFunc(slices.Clone(all), func(x string) bool { return slices.Contains(some, x) })
 }
 
 func assistProblem(a store.Assist) string {
@@ -74,6 +100,7 @@ func (s *Server) setAssist(w http.ResponseWriter, r *http.Request, p store.Perso
 	var in struct {
 		On                            bool
 		Provider, Address, Model, Key string
+		Places                        []string
 	}
 	if !read(w, r, &in) {
 		return
@@ -82,7 +109,13 @@ func (s *Server) setAssist(w http.ResponseWriter, r *http.Request, p store.Perso
 	if a.Provider == assist.OpenAI {
 		a.Address = strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(in.Address), "/"), "/chat/completions")
 	}
-	if old := s.Store.Get().Assist; a.Key == "" && old != nil && old.Provider == a.Provider && old.Address == a.Address {
+	old := s.Store.Get().Assist
+	if in.Places != nil {
+		a.Skip = except(assistPlaces, in.Places)
+	} else if old != nil {
+		a.Skip = old.Skip
+	}
+	if a.Key == "" && old != nil && old.Provider == a.Provider && old.Address == a.Address {
 		a.Key = old.Key
 	}
 	if a.On {
@@ -123,7 +156,7 @@ func (s *Server) explain(w http.ResponseWriter, r *http.Request, _ store.Person)
 	}
 	a := s.Store.Get().Assist
 	switch {
-	case a == nil || !a.On:
+	case !assistAt(a, "logs"):
 		problem(w, http.StatusConflict, "Assist is turned off.")
 		return
 	case strings.TrimSpace(in.Text) == "":
