@@ -3,7 +3,7 @@
 .h-controls{display:flex;align-items:center;gap:.6rem}.h-zoom{display:flex;gap:.1rem}
 .h-graph{position:relative;height:8.4rem;margin:.6rem 0 1.5rem;border-radius:6px;touch-action:pan-y;cursor:crosshair;user-select:none}.h-graph.h-big{height:13rem;margin-top:.2rem}.h-graph svg{display:block;width:100%;height:100%;overflow:visible}.h-graph text{fill:var(--soft);font-size:.9rem}
 .l-graph .h-graph{margin:0}
-.h-grid{stroke:var(--line)}.h-base{stroke:var(--edge)}.h-line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.h-area{opacity:.1}.h-band{fill:var(--badbg);opacity:.75}.h-graph .h-bandtext{fill:var(--bad)}.h-pick{fill:var(--key);opacity:.2}
+.h-grid{stroke:var(--line)}.h-base{stroke:var(--edge)}.h-line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.h-area{opacity:.1}.h-band{fill:var(--badbg);opacity:.75}.h-graph .h-bandtext{fill:var(--bad);stroke:var(--bg);stroke-width:5;stroke-linejoin:round;paint-order:stroke}.h-pick{fill:var(--key);opacity:.2}
 .h-graph circle{stroke:var(--bg);stroke-width:2}.h-graph .h-dot{stroke:none}.h-s-key{stroke:var(--key)}.h-s-bad{stroke:var(--bad)}.h-s-dim{stroke:var(--h-dim)}.h-f-key{fill:var(--key)}.h-f-bad{fill:var(--bad)}.h-f-dim{fill:var(--h-dim)}.h-c-key{background:var(--key)}.h-c-bad{background:var(--bad)}.h-c-dim{background:var(--h-dim)}
 :root{--h-dim:#8b96a3}:root[data-contrast=more]{--h-dim:#c9ced4}
 .h-tip{position:absolute;top:0;pointer-events:none;background:var(--raise);border-radius:6px;padding:.4rem .7rem;white-space:nowrap;box-shadow:0 6px 18px rgb(0 0 0/.4);z-index:2;line-height:1.45}.h-tip>span{display:flex;align-items:center;gap:.5rem}.h-tip>span:first-child{color:var(--soft)}.h-tip b{margin-left:auto;padding-left:1rem}
