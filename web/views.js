@@ -99,19 +99,18 @@ const why = r => { const s = find(protoOf(r), 'services', svcOf(r), S.D.live), d
 const trafficMap = (routes, hidden) => {
   const i = +S.f.per, set = S.D.live, list = routes.filter(r => !hidden.includes(r)), known = S.D.overview.entryPoints.map(p => ({ id: p.name, port: p.port }));
   const taken = new Set(list.filter(r => protoOf(r) === 'http').flatMap(r => [svcOf(r), ...mwOf(r)])), plain = (r, n) => protoOf(r) !== 'http' && taken.has(n) ? `${n} (${protoOf(r)})` : n;
-  const entry = r => epsOf(r)[0] || known[0]?.id || 'Any', target = r => svcOf(r) ? plain(r, svcOf(r)) : 'No service';
+  const entry = r => epsOf(r)[0] || known[0]?.id || '', target = r => svcOf(r) && plain(r, svcOf(r));
   return u.map({
-    id: 'traffic', label: 'Where traffic goes', selected: S.picked,
-    entries: [...known, ...[...new Set(list.map(entry))].filter(e => !known.some(k => k.id === e)).map(id => ({ id }))],
+    id: 'traffic', label: 'Where traffic goes', selected: S.picked, figure: counting() ? 'Requests' : '', entries: known,
     routes: list.map(r => {
       const n = counting() ? hitsOf(r, i) : 0, bad = n ? failedShare(r, i) : 0, t = ill(r.status.level);
-      return { id: routeKey(r), label: bare(r.name), address: brief(shown(r)), entry: entry(r), middlewares: mwOf(r).map(m => plain(r, m)), service: target(r), requests: n, text: n == null ? protoOf(r).toUpperCase() : counting() ? num(n) : '', tone: t, why: t ? why(r) : '', alarm: t === 'bad' ? 'Not working' : bad > .01 ? share(bad) + ' errors' : '', to: id('route', r) };
+      return { id: routeKey(r), label: bare(r.name), address: brief(shown(r)), entry: entry(r), middlewares: mwOf(r).map(m => plain(r, m)), service: target(r), requests: n, text: n == null ? protoOf(r).toUpperCase() : counting() ? num(n) : '', tone: t, why: t === 'bad' ? 'Not working' : bad > .01 ? share(bad) + ' errors' : '', ...(t ? { note: why(r) } : {}), to: id('route', r) };
     }),
-    services: [...new Map(list.map(r => [target(r), r]))].map(([sid, r]) => {
+    services: [...new Map(list.filter(svcOf).map(r => [target(r), r]))].map(([sid, r]) => {
       const name = svcOf(r), s = find(protoOf(r), 'services', name, set), l = s ? serversOf(s) : [], h = s ? health(s) : null, gone = !s && !builtIn(name);
-      return { id: sid, missing: gone, tone: h ? ill(h.level) : '', note: h?.down ? `${h.down} of ${l.length} down` : l.length > 1 ? many(l.length, 'server') : s ? '' : elsewhere(name), to: s && s.source !== 'internal' ? id('service', s) : '' };
+      return { id: sid, missing: gone, tone: h ? ill(h.level) : '', note: gone ? '' : h?.down ? `${h.down} of ${l.length} down` : l.length > 1 ? many(l.length, 'server') : s ? '' : elsewhere(name), to: s && s.source !== 'internal' ? id('service', s) : '' };
     }),
-    middlewares: Object.fromEntries(list.flatMap(r => mwOf(r).filter(m => find(protoOf(r), 'middlewares', m)).map(m => [plain(r, m), linkTo(`${protoOf(r)}/middlewares`, m)]))),
+    middlewares: Object.fromEntries(list.flatMap(r => mwOf(r).filter(m => find(protoOf(r), 'middlewares', m)).map(m => [plain(r, m), { to: linkTo(`${protoOf(r)}/middlewares`, m) }]))),
   });
 };
 V.overview = () => {
@@ -119,7 +118,7 @@ V.overview = () => {
   if (!routes.length) return String(listPage({ title: 'Overview', body: u.empty({ title: 'No routes yet' }), add: adding('new-route', 'Add route') }));
   const still = counting() && age() >= 24 ? routes.filter(r => protoOf(r) === 'http' && !ill(r.status.level) && hitsOf(r, 1) <= 10) : [], quiet = still.length < routes.length ? still : [];
   return String(overviewPage({
-    figures: counting() ? figures() : countsNote(), quiet: quiet.length ? quietButton({ count: quiet.length, open: S.quiet, act: 'quiet' }) : '',
+    notice: counting() ? '' : countsNote(), figures: counting() ? figures() : '', quiet: quiet.length ? quietButton({ count: quiet.length, open: S.quiet, act: 'quiet' }) : '',
     range: counting() ? ranges('mper') : '',
     graph: counting() ? chart(+S.f.per) : '', map: trafficMap(routes, S.quiet ? [] : quiet),
   }));
@@ -243,7 +242,8 @@ V.changes = () => {
   const { changes: p, lastApplied: last } = S.D, edit = isAdmin(), title = p.length ? `Review ${many(p.length, 'change')}` : 'No pending changes';
   const body = p.map(c => {
     const name = c.certificate ? c.certificate.domains[0] || c.name : c.name, rows = inRows(c);
-    return html`${u.changes({ id: c.kind + '/' + c.name, title: `${KINDS[c.kind.split('/')[1]]} ${name}`, note: `${c.action} by ${c.by}`, rows, end: edit ? u.button({ label: 'Discard', act: 'drop', small: true, data: { kind: c.kind, id: c.name }, attrs: { 'aria-label': 'Discard change to ' + name } }) : '' })}${c.conflict ? u.note({ tone: 'warn', body: c.conflict }) : rows.length ? '' : soft(edit ? 'Only the layout of the file changes.' : 'Only admins can see what changed.')}`;
+    return u.changes({ id: c.kind + '/' + c.name, title: `${KINDS[c.kind.split('/')[1]]} ${name}`, note: `${c.action} by ${c.by}`, rows, end: edit ? u.button({ label: 'Discard', act: 'drop', small: true, data: { kind: c.kind, id: c.name }, attrs: { 'aria-label': 'Discard change to ' + name } }) : '',
+      notice: c.conflict ? u.note({ tone: 'warn', body: c.conflict }) : rows.length ? '' : soft(edit ? 'Only the layout of the file changes.' : 'Only admins can see what changed.') });
   });
   return String(editPage({ id: 'review', trail: trailTo('notifications'), here: 'Review changes', title, errors: S.applyError ? failed(S.applyError.message, S.applyError.problems) : '',
     body: p.length ? body : html`<p class="u-empty">${title}</p>${u.buttons(last && edit ? html`${u.button({ label: 'Undo last apply', act: 'undo', data: { id: last.id } })}<span class="u-soft">By ${last.by}, ${since(last.at)}</span>` : '', u.button({ label: 'Back to overview', to: 'overview' }))}`,
@@ -740,17 +740,18 @@ export const shell = () => {
 
 const SSO_FAILED = { provider: 'The sign-in provider did not answer as expected. Try again, or use your password.', expired: 'Sign-in took too long. Try again.', email: "Your provider hasn't verified your email address.", unknown: 'No account here uses that email address. Ask an admin to add you.' };
 export const gerr = t => String(html`<p class="u-error" role="alert">${u.icon('bad')}<span>${t}</span></p>`);
+const gateForm = (id, body) => html`<form id="${id}" novalidate>${body}</form>`;
 export const gate = () => {
   const g = S.gate, key = g.passkeys && window.PublicKeyCredential, sso = g.plugins?.length || key;
   const err = html`<div id="gerr" class="u-slot">${g.error ? raw(gerr(g.error)) : ''}</div>`;
   const submit = (label, kind = 'main') => u.button({ label, kind, type: 'submit' });
   const code = (label, hint) => u.text({ id: 'code', label, hint, mode: 'numeric', attrs: { name: 'code', autocomplete: 'one-time-code', maxlength: 7 } });
   const [title, body] = {
-    password: () => ['Sign in', html`${sso ? html`${key ? u.button({ label: 'Sign in with a passkey', icon: 'lock', kind: 'main', act: 'passkey' }) : ''}${(g.plugins || []).map(p => u.button({ label: p.button, icon: 'keyi', kind: key ? 'plain' : 'main', href: '/auth/start/' + encodeURIComponent(p.id) }))}${u.divider('or use a password')}` : ''}${g.needsFirstAdmin ? html`<p>There is no account yet. Open the setup link that the manager printed in its log.</p>` : u.form({ id: 'signin', body: html`${err}${u.text({ id: 'user', label: 'Email or username', attrs: { name: 'username', autocomplete: 'username' } })}${u.secret({ id: 'pass', label: 'Password', attrs: { name: 'password', autocomplete: 'current-password' } })}${submit('Continue', sso ? 'plain' : 'main')}` })}`],
-    code: () => ['Enter your code', u.form({ id: 'codef', body: html`${err}${code('6-digit code', 'From your authenticator app.')}${submit('Sign in')}${u.button({ label: 'Back', kind: 'quiet', act: 'gate' })}` })],
+    password: () => ['Sign in', html`${sso ? html`${key ? u.button({ label: 'Sign in with a passkey', icon: 'lock', kind: 'main', act: 'passkey' }) : ''}${(g.plugins || []).map(p => u.button({ label: p.button, icon: 'keyi', kind: key ? 'plain' : 'main', href: '/auth/start/' + encodeURIComponent(p.id) }))}${u.divider('or use a password')}` : ''}${g.needsFirstAdmin ? html`<p>There is no account yet. Open the setup link that the manager printed in its log.</p>` : gateForm('signin', html`${err}${u.text({ id: 'user', label: 'Email or username', attrs: { name: 'username', autocomplete: 'username' } })}${u.secret({ id: 'pass', label: 'Password', attrs: { name: 'password', autocomplete: 'current-password' } })}${submit('Continue', sso ? 'plain' : 'main')}`)}`],
+    code: () => ['Enter your code', gateForm('codef', html`${err}${code('6-digit code', 'From your authenticator app.')}${submit('Sign in')}${u.button({ label: 'Back', kind: 'quiet', act: 'gate' })}`)],
     offline: () => ["The panel didn't load", html`${err}${u.button({ label: 'Try again', kind: 'main', act: 'retry' })}`],
     badlink: () => ["This link doesn't work", html`<p>${g.error}</p>${u.button({ label: 'Go to sign-in', act: 'gate' })}`],
-    setup: () => [g.first ? 'Create the first admin' : 'Set up your account', u.form({ id: 'setup', body: html`${err}${g.first ? html`${u.text({ id: 'sname', label: 'Name', attrs: { autocomplete: 'name', autocapitalize: 'words' } })}${u.text({ id: 'semail', label: 'Email', type: 'email', attrs: { autocomplete: 'username' } })}` : u.text({ id: 'semail', label: 'Email', type: 'email', value: g.email, hint: 'Set by your admin.', attrs: { name: 'username', autocomplete: 'username', 'data-fixed': true } })}${u.secret({ id: 'np', label: 'New password', hint: 'At least 12 characters.', attrs: { autocomplete: 'new-password' } })}<div class="u-field"><b>Add this panel to your authenticator app</b><div class="pair">${u.qr({ src: g.qr, label: 'QR code for your authenticator app' })}<div><span class="u-hint">Setup key</span><code id="skey" data-text="${g.secret}">${g.secret.replace(/(.{4})(?=.)/g, '$1 ')}</code>${u.button({ label: 'Copy setup key', icon: 'copy', small: true, data: { copy: 'skey' } })}</div></div></div>${code('6-digit code from the app')}${submit('Finish and sign in')}` })],
+    setup: () => [g.first ? 'Create the first admin' : 'Set up your account', gateForm('setup', html`${err}${g.first ? html`${u.text({ id: 'sname', label: 'Name', attrs: { autocomplete: 'name', autocapitalize: 'words' } })}${u.text({ id: 'semail', label: 'Email', type: 'email', attrs: { autocomplete: 'username' } })}` : u.text({ id: 'semail', label: 'Email', type: 'email', value: g.email, hint: 'Set by your admin.', attrs: { name: 'username', autocomplete: 'username', 'data-fixed': true } })}${u.secret({ id: 'np', label: 'New password', hint: 'At least 12 characters.', attrs: { autocomplete: 'new-password' } })}<div class="u-field"><b>Add this panel to your authenticator app</b><div class="pair">${u.qr({ src: g.qr, label: 'QR code for your authenticator app' })}<div><span class="u-hint">Setup key</span><code id="skey" data-text="${g.secret}">${g.secret.replace(/(.{4})(?=.)/g, '$1 ')}</code>${u.button({ label: 'Copy setup key', icon: 'copy', small: true, data: { copy: 'skey' } })}</div></div></div>${code('6-digit code from the app')}${submit('Finish and sign in')}`)],
   }[g.step]();
   return gatePage({ title, body, quiet: g.step === 'password' });
 };
