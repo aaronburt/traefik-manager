@@ -454,36 +454,40 @@ type pending struct {
 	Last    map[string]any `json:"lastApplied,omitempty"`
 }
 
+func (s *Server) shape(p store.Person, c config.Change) change {
+	x := change{Change: c}
+	if c.Kind == config.Certificates {
+		v := c.After
+		if v == nil {
+			v = c.Before
+		}
+		if i, err := s.Config.CertInfo(v); err == nil {
+			x.Certificate = &i
+		}
+	}
+	before, after := c.Before, c.After
+	if _, what, _ := strings.Cut(c.Kind, "/"); what == "middlewares" && full(p) {
+		before, after = briefChange(before, after)
+	}
+	x.Before, x.BeforeYAML = shown(p, c.Kind, before)
+	x.After, x.AfterYAML = shown(p, c.Kind, after)
+	if proto, what, _ := strings.Cut(c.Kind, "/"); what == "routers" && proto != "udp" {
+		parse := func(v map[string]any) []traefik.Address {
+			r, _ := v["rule"].(string)
+			if as := traefik.ParseRule(proto, r); full(p) || traefik.Simple(as) {
+				return as
+			}
+			return nil
+		}
+		x.BeforeRule, x.AfterRule = parse(c.Before), parse(c.After)
+	}
+	return x
+}
+
 func (s *Server) pending(p store.Person, cs []config.Change) pending {
 	out := pending{Changes: []change{}}
 	for _, c := range cs {
-		x := change{Change: c}
-		if c.Kind == config.Certificates {
-			v := c.After
-			if v == nil {
-				v = c.Before
-			}
-			if i, err := s.Config.CertInfo(v); err == nil {
-				x.Certificate = &i
-			}
-		}
-		before, after := c.Before, c.After
-		if _, what, _ := strings.Cut(c.Kind, "/"); what == "middlewares" && full(p) {
-			before, after = briefChange(before, after)
-		}
-		x.Before, x.BeforeYAML = shown(p, c.Kind, before)
-		x.After, x.AfterYAML = shown(p, c.Kind, after)
-		if proto, what, _ := strings.Cut(c.Kind, "/"); what == "routers" && proto != "udp" {
-			parse := func(v map[string]any) []traefik.Address {
-				r, _ := v["rule"].(string)
-				if as := traefik.ParseRule(proto, r); full(p) || traefik.Simple(as) {
-					return as
-				}
-				return nil
-			}
-			x.BeforeRule, x.AfterRule = parse(c.Before), parse(c.After)
-		}
-		out.Changes = append(out.Changes, x)
+		out.Changes = append(out.Changes, s.shape(p, c))
 	}
 	if a := s.Store.Get().Applied; a != nil {
 		out.Last = map[string]any{"id": a.ID, "by": a.By, "at": a.At}
@@ -530,8 +534,8 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request, _ store.Person)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) undo(w http.ResponseWriter, r *http.Request, _ store.Person) {
-	if err := s.Config.Undo(r.PathValue("id")); err != nil {
+func (s *Server) undo(w http.ResponseWriter, r *http.Request, p store.Person) {
+	if err := s.Config.Undo(r.PathValue("id"), p.Name); err != nil {
 		fail(w, err)
 		return
 	}

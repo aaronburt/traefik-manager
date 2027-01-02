@@ -111,7 +111,7 @@ func TestUndoRefusesAfterAHandEdit(t *testing.T) {
 	if err := os.WriteFile(p, append(b, "# mine\n"...), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Undo(r.ID); err == nil {
+	if err := m.Undo(r.ID, "me"); err == nil {
 		t.Fatal("undo overwrote a hand edit")
 	}
 }

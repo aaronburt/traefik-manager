@@ -12,6 +12,7 @@ import (
 	"github.com/aaronburt/traefik-manager/internal/counts"
 	"github.com/aaronburt/traefik-manager/internal/restart"
 	"github.com/aaronburt/traefik-manager/internal/store"
+	"github.com/aaronburt/traefik-manager/internal/versions"
 )
 
 const countEvery = 10 * time.Second
@@ -166,14 +167,20 @@ func (s *Server) turnOn(w http.ResponseWriter, r *http.Request, p store.Person, 
 		fail(w, err)
 		return
 	}
-	if err := os.WriteFile(s.StaticFile, after, 0o644); err != nil {
-		_ = os.WriteFile(s.StaticFile, before, 0o644)
+	err = s.Config.EditMain(p.Name, versions.Main, func() error {
+		err := os.WriteFile(s.StaticFile, after, 0o644)
+		if err != nil {
+			_ = os.WriteFile(s.StaticFile, before, 0o644)
+		}
+		return err
+	})
+	if err != nil {
 		fail(w, err)
 		return
 	}
 	slog.Info("turning on "+what, "by", p.Name)
 	s.again = restartState{State: "restarting"}
-	go s.restartWithUndo(before)
+	go s.restartWithUndo(before, p.Name)
 	reply(w, http.StatusAccepted, restartState{State: "restarting"})
 }
 
@@ -197,7 +204,7 @@ func (s *Server) restartAndWait(limit time.Duration) error {
 	}
 }
 
-func (s *Server) restartWithUndo(before []byte) {
+func (s *Server) restartWithUndo(before []byte, by string) {
 	time.Sleep(500 * time.Millisecond)
 	err := s.restartAndWait(startWait)
 	if err == nil {
@@ -208,7 +215,8 @@ func (s *Server) restartWithUndo(before []byte) {
 		return
 	}
 	slog.Error("Traefik did not come back, so its main config file is being put back", "error", err)
-	if err := os.WriteFile(s.StaticFile, before, 0o644); err != nil {
+	back := func() error { return os.WriteFile(s.StaticFile, before, 0o644) }
+	if err := s.Config.EditMain(by, versions.Back, back); err != nil {
 		slog.Error("could not put Traefik's main config file back", "error", err, "copy", s.Backup)
 		s.setRestart("failed", "Traefik didn't come back, and its config file couldn't be put back. A copy is in the manager's data folder.")
 		return
