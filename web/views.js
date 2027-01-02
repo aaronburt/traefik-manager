@@ -1,7 +1,7 @@
 import { TYPES, MATCH, CONDITIONS, conditionsFor, condition, isKeyed, newAddress, STRATEGIES, get, bare, yaml, rule, showAddr, routeForm, routeYaml, serviceForm, serversOf, middlewareForm, middlewareDef, serviceDef, typeOf, lines, facts, entryTls, tlsName, tlsForm, diff } from './model.js';
 
 import * as u from './ui/parts.js';
-import { columns, fields, condition as conditionLine, sides, stages, quietButton, panelFrame, overviewPage, listPage, editPage, indexPage, menuPage, settingPage, gatePage } from './ui/layout.js';
+import { columns, stack, fields, condition as conditionLine, sides, stages, quietButton, panelFrame, overviewPage, listPage, editPage, indexPage, menuPage, settingPage, gatePage } from './ui/layout.js';
 import { attrs, html, raw } from './ui/html.js';
 import * as past from './history.js';
 import { askButton, askCode, askPanel, askRule, reviewing } from './assist.js';
@@ -324,7 +324,7 @@ const addressRow = (d, a, i) => {
 export const ruleBox = d => d.addr.some(a => a.host || a.path || a.also.length) || askRule(S.D.assist, d) ? u.rule(askRule(S.D.assist, d) || rule(d)) : '';
 const ruleAsk = d => askPanel(S.D.assist, d, 'rule', answer);
 const addressBox = d => d.custom != null
-  ? html`<div${attrs({ inert: reviewing(S.D.assist, d, 'rule') })}>${u.area({ id: 'custom', name: 'custom', aria: 'Rule', mono: true, rows: 3, value: d.custom, error: d.err.custom })}${u.buttons(u.button({ id: 'byhand', label: 'Use fields', small: true, kind: 'quiet', act: 'simple' }), askButton(S.D.assist, d, 'rule', { kind: 'quiet' }))}</div>${ruleAsk(d)}`
+  ? html`<div${attrs({ inert: reviewing(S.D.assist, d, 'rule') })}>${stack(html`${u.area({ id: 'custom', name: 'custom', aria: 'Rule', mono: true, rows: 3, value: d.custom, error: d.err.custom })}${u.buttons(u.button({ id: 'byhand', label: 'Use fields', small: true, kind: 'quiet', act: 'simple' }), askButton(S.D.assist, d, 'rule', { kind: 'quiet' }))}`, { gap: 3 })}</div>${ruleAsk(d)}`
   : html`<div${attrs({ inert: reviewing(S.D.assist, d, 'rule') })}>${d.addr.map((a, i) => addressRow(d, a, i))}</div>${ruleAsk(d)}<div id="rulep">${ruleBox(d)}</div>`;
 const mwNote = (d, m) => builtIn(m) ? elsewhere(m) : mwLabel(find(d.proto, 'middlewares', m));
 const answers = d => {
