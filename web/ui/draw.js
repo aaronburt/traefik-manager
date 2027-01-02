@@ -21,45 +21,8 @@ document.addEventListener('keydown', ev => {
   ev.preventDefault(); read(t.closest('.u-bars'), Math.max(to, list.findIndex(x => !('off' in x.dataset))));
 });
 
-const elbow = (x1, y1, mid, y2, x2) => {
-  const d = Math.sign(y2 - y1), q = Math.min(8, Math.abs(y2 - y1) / 2);
-  return q < 1 ? `M${x1} ${y1}L${x2} ${y2}` : `M${x1} ${y1}H${mid - q}Q${mid} ${y1} ${mid} ${y1 + d * q}V${y2 - d * q}Q${mid} ${y2} ${mid + q} ${y2}H${x2}`;
-};
-const named = (root, n) => n && root.querySelector(`[data-n="${CSS.escape(n)}"]`);
-const draw = flow => {
-  if (!flow.offsetParent) return;
-  const b = flow.getBoundingClientRect(), box = x => { const r = x.getBoundingClientRect(); return { l: r.left - b.left, r: r.right - b.left, y: r.top - b.top + r.height / 2 }; };
-  let under = '', over = '';
-  for (const row of flow.querySelectorAll('.u-lane')) for (const el of row.querySelectorAll('[data-line]')) {
-    const { line, from, via, to, tone } = el.dataset, r = box(el), stop = named(row, via), end = named(row, to);
-    const path = (a, z, c = '') => `<path data-r="${esc(line)}"${c ? ` class="u-t-${esc(c)}"` : ''} d="${elbow(a.r, a.y, z.l - 18, z.y, z.l)}"/>`;
-    for (const n of JSON.parse(from || '[]')) { const x = named(flow, n); if (x) under += path(box(x), r); }
-    if (!end) continue;
-    const out = stop?.offsetParent ? path(r, box(stop), tone) + path(box(stop), box(end), tone) : path(r, box(end), tone);
-    if (tone) over += out; else under += out;
-  }
-  flow.querySelector('svg').innerHTML = under + over;
-};
-let near = null;
-const light = () => {
-  for (const flow of document.querySelectorAll('.u-flow')) {
-    const at = near?.isConnected && flow.contains(near) ? near : null, n = at?.dataset.n, row = at?.closest('.u-lane');
-    const on = !at ? [] : at.dataset.line ? [at] : [...flow.querySelectorAll('[data-line]')].filter(x => JSON.parse(x.dataset.from || '[]').includes(n) || row.contains(x) && (x.dataset.via === n || x.dataset.to === n));
-    const lines = new Set(on.map(x => x.dataset.line));
-    flow.classList.toggle('u-lit', lines.size > 0);
-    flow.querySelectorAll('path').forEach(p => { const hit = lines.has(p.dataset.r); p.classList.toggle('u-hot', hit); if (hit) p.parentNode.append(p); });
-  }
-};
-const point = ev => { const hit = ev.target.closest?.('.u-flow :is([data-line],[data-n])') || null; if (hit !== near) { near = hit; light(); } };
-document.addEventListener('mouseover', point);
-document.addEventListener('focusin', point);
-
-const seen = new WeakSet(), sizes = new ResizeObserver(l => { l.forEach(x => draw(x.target)); light(); });
 const drawAll = () => {
   document.querySelectorAll('.u-bars').forEach(box => { const t = box.querySelector('[role=slider]'); if (t.dataset.at) read(box, +t.dataset.at); else t.setAttribute('aria-valuetext', [...box.querySelectorAll('[data-t]')].at(-1)?.dataset.t || ''); });
-  const flows = document.querySelectorAll('.u-flow'); if (!flows.length) return;
-  flows.forEach(x => { draw(x); if (!seen.has(x)) { seen.add(x); sizes.observe(x); } });
-  light();
 };
 document.addEventListener('ui-patched', drawAll);
 document.fonts?.ready.then(drawAll);
