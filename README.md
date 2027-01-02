@@ -174,7 +174,8 @@ and the only thing it can do is restart the container named in
 ## Request counts
 
 The Routes page can show how often each web route was hit in the last 1 hour, 24
-hours, 72 hours, 7 days and 30 days. An admin turns this on there. The manager
+hours, 72 hours, 7 days and 30 days. An admin turns this on there, or under
+Settings, Request counts. The manager
 shows the lines it will add to `traefik.yml`, writes them, and restarts Traefik.
 If Traefik doesn't come back, the old file is put back and Traefik is restarted
 again.
@@ -187,10 +188,10 @@ set `TRAEFIK_METRICS_URL` if yours are elsewhere. No visitor addresses are
 stored.
 
 Once on, the overview shows totals and a chart over time above the map, and the
-map puts problem routes first, then the busiest, with their requests over the
-period you pick. Routes with no requests fold away once a day of counting has
-passed. On a phone the overview shows the totals and the busiest routes instead
-of the map.
+map puts problem routes first, then the busiest, with thicker lines for more
+requests. Click a route to see its figures, and again to open it. Quiet routes
+fold away once a day of counting has passed. On a phone the overview lists the
+routes instead of the map.
 
 Counting starts when it is turned on. Requests in the few seconds before Traefik
 restarts can be missed.
@@ -199,7 +200,7 @@ restarts can be missed.
 
 An admin can see which addresses and apps requested each domain over the last
 hour, day or week, with the paths they asked for. Open a route and press
-**Who's requesting**, or tap a busy route on the phone overview.
+**Who's requesting**.
 
 The first time, the panel shows the lines it will add to `traefik.yml` to turn on
 Traefik's access log, then restarts Traefik. It needs:

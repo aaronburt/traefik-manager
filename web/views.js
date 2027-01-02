@@ -28,7 +28,6 @@ const mwOf = it => (get(it.definition, 'middlewares') || []).map(m => full(it, m
 export const id = (screen, it) => `${screen}/${protoOf(it)}/${encodeURIComponent(it.name)}`;
 const SCREEN = { routers: 'route', services: 'service', middlewares: 'middleware' };
 export const linkTo = (kind, name) => { const [p, w] = kind.split('/'); return SCREEN[w] ? `${SCREEN[w]}/${p}/${encodeURIComponent(name)}` : w === 'options' ? 'tls-rules/' + encodeURIComponent(name) : 'certificates'; };
-const covers = (d, h) => d === h || (d.startsWith('*.') && h.split('.').slice(1).join('.') === d.slice(2));
 const resolver = n => /^(le|lets?-?encrypt)$/i.test(n) && S.D.overview.resolvers.filter(r => /^(le|lets?-?encrypt)$/i.test(r.name)).length < 2 ? "Let's Encrypt" : n;
 const entryPoints = d => {
   const known = S.D.overview.entryPoints.filter(p => (p.protocol === 'udp') === (d.proto === 'udp') && (p.name !== 'traefik' || d.ep.includes(p.name)));
