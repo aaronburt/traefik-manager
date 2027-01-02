@@ -224,7 +224,7 @@ document.addEventListener('click', ev => {
   else if (reach(ev.target, '[data-add]')) { const n = ol.children.length; send(box, 'ui-add', {}); if (ol.children.length > n) ol.lastElementChild.querySelector('input,select,textarea')?.focus(); }
 });
 document.addEventListener('pointerdown', ev => {
-  const grip = reach(ev.target, '.u-grip'); if (!grip || ev.button) return;
+  const grip = reach(ev.target, '.u-grip'); if (!grip || ev.button || ev.pointerType === 'touch') return;
   ev.preventDefault();
   const li = grip.closest('li'), ol = li.parentNode, start = [...ol.children], from = start.indexOf(li), stop = new AbortController(), on = (t, f) => document.addEventListener(t, f, { signal: stop.signal, capture: true });
   li.classList.add('u-drag');
@@ -261,7 +261,7 @@ document.addEventListener('click', ev => {
   if (d.clear) { const f = document.getElementById(d.clear); f.value = ''; typed(f); f.focus(); }
   if (d.jump) { ev.preventDefault(); const f = document.getElementById(d.jump), box = f?.closest('details'); if (box) box.open = true; const to = f?.matches('fieldset') ? f.querySelector('input') : f; to?.focus(); to?.scrollIntoView({ block: 'center' }); }
   const t = b.closest('.u-table');
-  if (t && d.sort) { const th = b.closest('th'); send(t, 'ui-sort', { by: d.sort, dir: th.getAttribute('aria-sort') === 'ascending' ? -1 : 1 }); }
+  if (t && d.sort) { const th = b.closest('th'); send(t, 'ui-sort', { by: d.sort, dir: { ascending: -1, descending: 1 }[th.getAttribute('aria-sort')] || +d.first || 1 }); }
   if (t && d.page) send(t, 'ui-page', { page: +d.page });
 });
 document.addEventListener('click', ev => {
@@ -270,7 +270,6 @@ document.addEventListener('click', ev => {
 });
 document.addEventListener('change', ev => {
   const t = ev.target, box = reach(t, '.u-table');
-  if (box && t.hasAttribute('data-sortby')) { const [by, dir] = t.value.split(' '); send(box, 'ui-sort', { by, dir: +dir }); }
   if (box && (t.hasAttribute('data-all') || t.hasAttribute('data-pick'))) {
     const l = [...box.querySelectorAll('[data-pick]')], all = box.querySelector('[data-all]');
     if (t === all) l.forEach(x => { x.checked = t.checked; });

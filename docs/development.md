@@ -46,7 +46,7 @@ button, field or other element of its own.
 - `live.js` handles clicks and keys for all of them. Load it once.
 - `code.js` turns the code box into a Monaco editor. A page turns that on with
   `editors(address)`; without it, or on a touch screen, the box is a text area.
-- `draw.js` draws the lines of the flow diagram and reads out the bar chart.
+- `draw.js` draws the traffic map and reads out the bar chart.
 - `html.js` has the `html` template tag, and `patch`, which updates part of the
   page without losing focus, typing, open menus or open details.
 - `ui.css` has the colours, sizes and styles.

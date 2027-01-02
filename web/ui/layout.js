@@ -5,8 +5,11 @@ const cls = (...l) => l.filter(Boolean).join(' ');
 export const stack = (body, { gap = 4 } = {}) => html`<div class="l-stack l-gap-${gap}">${body}</div>`;
 export const row = (body, { gap = 2, ends } = {}) => html`<div class="${cls('l-row', `l-gap-${gap}`, ends && 'l-ends')}">${body}</div>`;
 export const columns = (body, { min = 'm', gap = 5 } = {}) => html`<div class="l-columns l-min-${min} l-gap-${gap}">${body}</div>`;
+export const fields = body => html`<div class="l-fields">${body}</div>`;
+export const condition = body => html`<div class="l-condition">${body}</div>`;
+export const sides = ({ main, side }) => html`<div class="l-sides"><div>${main}</div><div>${side}</div></div>`;
 
-export const mark = html`<svg class="l-mark" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="7"/><path d="M18 30V7M18 10h8l3 3-3 3h-8M18 18h-8l-3 3 3 3h8"/></svg>`;
+export const mark = html`<span class="u-mark">${icon('route')}</span>`;
 const name = to => brand({ label: 'Traefik Manager', to, mark });
 const tabBar = (tabs, on) => html`<nav class="l-tabs" aria-label="Main, phone"><ul>${tabs.map(x => html`<li><a href="#${x.to}"${attrs({ 'aria-current': [].concat(x.covers || x.to).includes(on) ? 'page' : null })}>${icon(x.icon)}<span>${x.label}</span>${x.alert ? html`<i class="l-dot" aria-hidden="true"></i><span class="u-hide">, ${x.alert}</span>` : ''}</a></li>`)}</ul></nav>`;
 export const panelFrame = ({ on, items, end = [], tabs = [], find, me, bar, body }) => frame({
@@ -18,23 +21,32 @@ export const panelFrame = ({ on, items, end = [], tabs = [], find, me, bar, body
   }),
 });
 
-export const pageHead = ({ trail, here, title, tabs, tools, end, quiet }) => html`<header class="${cls('l-head', tools && 'l-tooled')}">${trail ? crumbs(trail, here || title) : ''}<div class="l-line"><h1 tabindex="-1" class="${quiet ? 'u-hide' : ''}">${title}</h1>${tools ? html`<div class="l-tools">${tools}</div>` : ''}${end ? html`<div class="l-end">${end}</div>` : ''}${tabs ? html`<div class="l-views">${nav({ ...tabs, across: true })}</div>` : ''}</div></header>`;
+export const pageHead = ({ trail, here, title, tabs, under, end }) => html`<header class="l-head"><h1 class="u-hide" tabindex="-1">${title}</h1>${trail || tabs ? html`<div class="l-trail">${trail ? crumbs(trail, here || title) : ''}${tabs ? nav({ ...tabs, across: true }) : ''}</div>` : ''}${under || end ? html`<div class="l-acts">${under ? html`<span class="u-soft">${under}</span>` : ''}${end || ''}</div>` : ''}</header>`;
+export const toolbar = ({ search, filters = [], range, end }) => html`<div class="${cls('l-tools', end && 'l-ended')}">${search || ''}${filters}${range || end ? html`<div class="l-push">${range || end}</div>` : ''}</div>`;
+export const addButton = ({ label, icon: i = 'plus', to, act, data, off }) => button({ label, icon: i, only: true, kind: 'add', to, act, data, off, attrs: off ? null : { 'data-tip': null } });
+const page = (body, add, kind) => html`<div class="${cls('l-page', kind, add && 'l-adds')}">${body}</div>${add ? addButton(add) : ''}`;
 
-export const addButton = ({ label, icon: i = 'plus', to, act, data, menu, off }) => html`<div class="l-add">${button({ label, icon: i, only: true, kind: 'main', to, act, data, menu, off })}</div>`;
-
-export const overviewPage = ({ title = 'Overview', alerts, figures, range, graph, map, phone }) => html`<div class="l-page l-overview"><h1 class="u-hide" tabindex="-1">${title}</h1>${alerts || ''}<div class="l-line l-figures"><div class="u-grow">${figures}</div>${range || ''}</div>${graph || ''}${phone ? html`<div class="l-wide">${map}</div><div class="l-narrow">${phone}</div>` : map}</div>`;
-export const listPage = ({ notice, body, add, ...head }) => html`<div class="l-page">${pageHead(head)}${notice || ''}${body}${add ? addButton(add) : ''}</div>`;
-export const editPage = ({ id, errors, body, side, sideLabel, save, ...head }) => {
+export const quietButton = ({ count: n, open, act, id = 'quiet' }) => { const full = `${open ? 'Hide' : 'Show'} ${n} quiet ${n === 1 ? 'route' : 'routes'}`; return button({ id, label: html`<span class="l-long">${full}</span><span class="l-short">${n} quiet</span>`, icon: open ? 'up' : 'down', small: true, act, attrs: { 'aria-label': full, 'aria-expanded': !!open } }); };
+export const overviewPage = ({ title = 'Overview', figures, quiet, range, zoom, graph, map }) => page(html`<h1 class="u-hide" tabindex="-1">${title}</h1><div class="l-bar">${figures}<div class="l-push">${quiet || ''}${range || ''}${zoom ? html`<div class="l-zoom">${zoom}</div>` : ''}</div></div>${graph ? html`<div class="l-graph">${graph}</div>` : ''}${map || ''}`, null, 'l-overview');
+export const listPage = ({ notice, body, add, search, filters, range, end, ...head }) => page(html`${search || filters || range ? html`${pageHead(head)}${toolbar({ search, filters, range, end })}` : pageHead({ ...head, end })}${notice || ''}${body}`, add);
+export const editPage = ({ id, errors, body, side, sideLabel, save, wide, ...head }) => {
   const form = html`<form id="${id}" novalidate>${body}${save || ''}</form>`;
-  return html`<div class="l-page l-edit">${pageHead(head)}${errors || ''}${side ? split({ main: form, side, label: sideLabel }) : form}</div>`;
+  return page(html`${pageHead(head)}${errors || ''}${side ? split({ main: form, side, label: sideLabel }) : form}`, null, cls('l-edit', wide && 'l-wide'));
 };
-export const indexPage = ({ groups, ...head }) => html`<div class="l-page">${pageHead(head)}<div class="l-columns l-min-l l-index">${groups.map(linkRows)}</div></div>`;
-export const settingPage = ({ body, wide, add, ...head }) => html`<div class="l-page">${pageHead(head)}<div class="${wide ? 'l-stack' : 'l-stack l-reading'} l-gap-5">${body}</div>${add ? addButton(add) : ''}</div>`;
-const roads = html`<svg viewBox="0 0 600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g class="l-road"><path d="M-40 760C260 760 200 450 340 450S480 170 680 170"/><path d="M-40 450H680"/><path d="M-40 140C240 140 200 450 340 450S460 730 680 730"/></g><g class="l-marks"><path d="M-40 760C260 760 200 450 340 450S480 170 680 170"/><path d="M-40 140C240 140 200 450 340 450S460 730 680 730"/></g><circle cx="340" cy="450" r="62"/><circle class="l-hub" cx="340" cy="450" r="34"/></svg>`;
-export const gatePage = ({ title, body }) => gate({ id: 'gate', art: roads, brand: name(), body: html`<h1 tabindex="-1">${title}</h1>${body}` });
+export const settingPage = ({ body, add, ...head }) => page(html`${pageHead(head)}<div class="l-setting">${body}</div>`, add);
+const value = x => x.count != null ? count(x.count, x.of) : x.value ? html`<span${attrs({ class: x.tone ? 'u-tone u-t-' + x.tone : null })}>${x.value}</span>` : '';
+export const indexPage = ({ title, groups }) => page(html`${pageHead({ title })}<div class="l-cards">${groups.map(g => html`<section><h2>${icon(g.icon)}${g.title}</h2><ul>${g.items.map(x => html`<li><a href="#${x.to}"><b>${x.label}</b>${value(x)}${icon('chev')}</a></li>`)}</ul></section>`)}</div>`, null, 'l-index');
+export const menuPage = ({ title = 'Menu', items, me }) => page(html`${pageHead({ title })}<ul class="l-menu">${items.map(x => html`<li><a href="#${x.to}">${icon(x.icon)}<b>${x.label}</b>${value(x)}${icon('chev')}</a></li>`)}</ul>${me ? html`<div class="l-me"><span class="u-face" aria-hidden="true">${[...me.name][0].toUpperCase()}</span><div><b>${me.name}</b><small>${me.note}</small></div>${me.end || ''}</div>` : ''}`);
 
-export const linkRows = ({ title, items }) => html`<section class="l-links">${title ? html`<h2>${title}</h2>` : ''}<ul>${items.map(x => html`<li><a href="#${x.to}">${icon(x.icon)}<b>${x.label}</b>${x.count ? count(x.count, x.of) : x.value ? html`<span${attrs({ class: x.tone ? 'u-t-' + x.tone : null })}>${x.value}</span>` : ''}${icon('chev', 's')}</a></li>`)}</ul></section>`;
+const LANES = [[90, 34], [190, 52], [300, 10], [365, 4], [470, 26], [560, 6], [640, 40], [760, 14]], TALL = LANES.reduce((n, l) => n + l[1], 0);
+const roads = LANES.map(([at, wide], i) => {
+  const y = 450 - TALL / 2 + LANES.slice(0, i).reduce((n, l) => n + l[1], 0) + wide / 2, to = at + (i % 2 ? 30 : -20), look = { 'stroke-width': wide, class: i === 1 ? 'l-key' : null };
+  return html`<path${attrs({ d: `M-20 ${at}C180 ${at} 190 ${y} 372 ${y}`, ...look })}/><path${attrs({ d: `M428 ${y}C600 ${y} 620 ${to} 820 ${to}`, ...look })}/>`;
+});
+const art = html`<svg viewBox="0 0 800 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g>${roads}</g><rect x="366" y="${430 - TALL / 2}" width="68" height="${TALL + 40}" rx="10"/></svg>`;
+export const gatePage = ({ title, body, quiet }) => gate({ id: 'gate', art, brand: name(), body: html`<h1 tabindex="-1" class="${quiet ? 'u-hide' : ''}">${title}</h1>${body}` });
+
 export const stages = ({ label, items }) => {
   const stop = items.findIndex(x => x.stop);
-  return html`<ol class="l-stages" aria-label="${label}">${items.map((x, i) => html`<li${attrs({ 'data-key': 'stage-' + x.id, class: x.stop ? 'l-stop' : x.passed && (stop < 0 || i < stop) ? 'l-passed' : null })}><span class="l-stage" aria-hidden="true">${icon(x.icon)}</span><section aria-labelledby="stage-${x.id}"><div class="l-line"><h2 id="stage-${x.id}">${x.title}</h2>${x.end ? html`<div class="l-end">${x.end}</div>` : ''}</div>${x.stop ? html`<p class="u-error">${icon('bad')}<span>${x.stop}</span></p>` : ''}${x.body}</section></li>`)}</ol>`;
+  return html`<ol class="l-stages" aria-label="${label}">${items.map((x, i) => html`<li${attrs({ 'data-key': 'stage-' + x.id, class: x.stop ? 'l-stop' : x.passed && (stop < 0 || i < stop) ? 'l-passed' : null })}><span class="l-stage" aria-hidden="true">${icon(x.icon)}</span><section aria-labelledby="stage-${x.id}"><h2 id="stage-${x.id}">${x.title}</h2>${x.body}</section></li>`)}</ol>`;
 };

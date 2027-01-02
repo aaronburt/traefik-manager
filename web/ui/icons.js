@@ -25,6 +25,8 @@ export const ICONS = {
   more: '<path d="m7 9 5-5 5 5M7 15l5 5 5-5"/>',
   chev: '<path d="m9 5 7 7-7 7"/>',
   code: '<path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/>',
+  fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  minus: '<path d="M4 12h16"/>',
   plus: '<path d="M12 4v16M4 12h16"/>',
   look: '<circle cx="10.500" cy="10.500" r="7"/><path d="m16 16 5 5"/>',
   bars: '<path d="M3 6h18M3 12h18M3 18h18"/>',
