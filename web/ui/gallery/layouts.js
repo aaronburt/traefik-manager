@@ -20,7 +20,7 @@ const map = () => {
 const busiest = () => u.section({ title: 'Routes', body: u.ranking({ label: 'Routes, busiest first', unit: 'requests', items: [...ROUTES].sort((a, b) => b.hits - a.hits).map(r => ({ id: r.id, label: r.id, value: r.hits, to: 'edit', note: r.why || r.host })) }) });
 
 const routes = () => l.listPage({
-  title: 'Routes', end: button({ label: 'Add route', icon: 'plus', kind: 'main', to: 'edit' }),
+  title: 'Routes', add: { label: 'Add route', to: 'edit' },
   tools: html`${u.search({ id: 'g-find', label: 'Search routes' })}${u.chips({ id: 'g-chips', label: 'Status', options: [{ value: 'warn', label: 'Warning', count: 1 }, { value: 'bad', label: 'Not working', count: 1 }] })}<div class="l-push">${range('g-range')}</div>`,
   body: u.table({
     id: 'g-routes', label: 'Routes', of: 'route', sort: { by: 'hits', dir: -1 },
@@ -54,8 +54,8 @@ const settings = () => l.indexPage({ title: 'Settings', groups: SETTINGS });
 const setting = () => l.settingPage({ trail: [{ to: 'index', label: 'Settings' }], title: 'Display', body: html`${u.segments({ id: 'g-zoom', label: 'Zoom', bare: false, value: '90', options: ['80', '90', '100', '115', '130'].map(value => ({ value, label: value + '%' })) })}<div>${u.toggle({ id: 'g-more', label: 'Stronger contrast' })}${u.toggle({ id: 'g-less', label: 'Less motion' })}</div>` });
 const phoneMenu = () => l.indexPage({ title: 'Menu', groups: [{ items: [{ label: 'Search', icon: 'look', to: 'menu' }, { label: 'Middlewares', icon: 'mw', value: '6', to: 'list' }, { label: 'Certificates', icon: 'cert', value: '3', to: 'list' }, { label: 'Notifications', icon: 'belli', count: 2, of: 'notifications', to: 'menu' }, { label: 'Settings', icon: 'gear', to: 'index' }] }] });
 const gate = () => l.gatePage({ title: 'Sign in', body: html`<form class="u-form" novalidate>${button({ label: 'Sign in with a passkey', icon: 'lock' })}${u.text({ id: 'g-user', label: 'Email or username' })}${u.secret({ id: 'g-pass', label: 'Password' })}${button({ label: 'Continue', kind: 'main', type: 'submit' })}</form>` });
-const waiting = () => l.listPage({ title: 'Services', end: button({ label: 'Add service', icon: 'plus', kind: 'main' }), body: u.loading({ rows: 6, label: 'Loading services' }) });
-const nothing = () => l.listPage({ title: 'Services', body: u.empty({ title: 'No services yet', act: button({ label: 'Add service', icon: 'plus', kind: 'main' }) }) });
+const waiting = () => l.listPage({ title: 'Services', add: { label: 'Add service', act: 'none' }, body: u.loading({ rows: 6, label: 'Loading services' }) });
+const nothing = () => l.listPage({ title: 'Services', add: { label: 'Add service', act: 'none' }, body: u.empty({ title: 'No services yet' }) });
 
 const ME = { name: 'Sam', note: 'Admin', items: [{ label: 'Sign out', icon: 'door', act: 'none' }] };
 const NAV = [['overview', 'Overview', 'home'], ['list', 'Routes', 'route'], ['services', 'Services', 'serv'], ['middlewares', 'Middlewares', 'mw'], ['certificates', 'Certificates', 'cert'], ['log', 'Logs', 'logs']].map(([to, label, icon]) => ({ to, label, icon }));

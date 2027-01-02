@@ -179,6 +179,7 @@ for (const width of [1280, 390, 320]) test(`layouts are accessible and never scr
     await open(p, name, '?zoom=' + zoom);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} scrolls sideways at zoom ${zoom}`);
     assert.equal(await p.locator('h1').count(), 1, name + ' needs one heading');
+    if (await p.locator('.l-add').count()) await p.evaluate(() => scrollTo(0, 1e6));
     if (zoom === '90') await violations(p).catch(x => { throw new Error(name + ': ' + x.message); });
   }
 }, { axe: true, viewport: { width, height: 800 } });
@@ -189,6 +190,14 @@ test('the frame swaps its sidebar for a bottom bar', async p => {
   const save = await p.locator('.u-save').boundingBox(), bar = await p.locator('.l-tabs').boundingBox(); assert.ok(save.y + save.height <= bar.y + 1, 'the save bar sits under the bottom bar');
   await p.locator('.l-tabs a', { hasText: 'Menu' }).click(); await p.waitForSelector('[data-layout=menu]'); assert.equal(await p.locator('.l-tabs [aria-current]').innerText(), 'Menu\n, 2 notifications');
 });
+for (const [width, height] of [[1280, 500], [390, 800]]) test(`the add button stays in its corner at ${width}`, async p => {
+  await open(p, 'list'); const add = p.locator('.l-add .u-btn'), corner = async () => { const b = await add.boundingBox(), low = width < 900 ? (await p.locator('.l-tabs').boundingBox()).y : height; return [Math.round(low - b.y - b.height), Math.round(width - b.x - b.width)]; };
+  assert.equal(await add.getAttribute('aria-label'), 'Add route'); const before = await corner(); assert.ok(before[0] >= 8 && before[0] <= 32 && before[1] <= 40, String(before));
+  for (let i = await p.locator('.u-table tbody [aria-haspopup=menu]').count(); i--;) { const dots = p.locator('.u-table tbody [aria-haspopup=menu]').nth(i); await p.evaluate(() => scrollTo(0, 0)); await dots.focus(); const d = await dots.boundingBox(), b = await add.boundingBox(); assert.ok(d.y + d.height <= b.y || d.x + d.width <= b.x || d.y >= b.y + b.height, 'the add button covers a focused row menu'); }
+  await p.evaluate(() => scrollTo(0, 1e6)); const after = await corner(); assert.ok(Math.abs(after[0] - before[0]) <= 2 && after[1] === before[1], `${before} then ${after}`);
+  const row = await p.locator('.u-table tbody tr').last().boundingBox(), b = await add.boundingBox(); assert.ok(row.y + row.height <= b.y, 'the last row ends above the button');
+  await open(p, 'empty'); assert.ok(Math.abs((await corner())[0] - before[0]) <= 2);
+}, { viewport: { width, height } });
 test('the gallery shows each layout on both screens', async p => {
   await p.selectOption('#layout', 'edit'); await p.frameLocator('.show iframe').locator('h1', { hasText: 'Edit api' }).waitFor();
   await p.locator('#device label', { hasText: 'Phone' }).click(); assert.ok(await p.frameLocator('.show iframe').locator('.l-tabs').isVisible());

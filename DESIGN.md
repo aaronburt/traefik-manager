@@ -19,6 +19,8 @@ colors:
   badbg: "#3a2325"
   add: "#8fd19e"
   wire: "#3d4650"
+  act: "#343a42"
+  acthover: "#454d57"
 typography:
   headline: { fontFamily: "Overpass, Segoe UI, system-ui, sans-serif", fontSize: "1.6rem", fontWeight: 800, lineHeight: 1.12, letterSpacing: "-0.01em" }
   title: { fontFamily: "Overpass, Segoe UI, system-ui, sans-serif", fontSize: "1.2rem", fontWeight: 700, lineHeight: 1.3 }
@@ -39,8 +41,8 @@ spacing:
   s-7: "3rem"
 components:
   button: { textColor: "{colors.ink}", rounded: "{rounded.r}", height: "2.75rem", padding: "0.4rem 1rem" }
-  button-main: { backgroundColor: "{colors.key}", textColor: "{colors.keyink}", rounded: "{rounded.r}", height: "2.75rem" }
-  button-main-hover: { backgroundColor: "{colors.keyhover}", textColor: "{colors.keyink}" }
+  button-main: { backgroundColor: "{colors.act}", textColor: "{colors.ink}", rounded: "{rounded.r}", height: "2.75rem" }
+  button-main-hover: { backgroundColor: "{colors.acthover}", textColor: "{colors.ink}" }
   field: { backgroundColor: "{colors.nav}", textColor: "{colors.ink}", rounded: "{rounded.r}", height: "2.75rem" }
   menu: { backgroundColor: "{colors.panel}", textColor: "{colors.ink}", rounded: "{rounded.r-l}" }
 ---
@@ -79,8 +81,10 @@ Grey, with one blue.
   that can be pressed or typed in has an `edge` border, which passes 3:1.
 - **Text** (`ink`, `soft`): `soft` is for second facts, never for a value that
   matters.
-- **Blue** (`key`): the main action, the current selection, links, and the
-  figures in a graph. One filled blue button per page.
+- **Filled grey** (`act`): the main button, and the chosen part of a switch
+  such as 24h. One main button per page.
+- **Blue** (`key`): links, ticks and filters that are on, and the figures in a
+  graph. Never a filled button.
 - **Yellow and red** (`warn`, `bad`): something is wrong with this row. The
   whole row is tinted, and a few words say why. Working things get no colour,
   so there is no green for "up". `add` is only for added lines in Review
@@ -130,8 +134,11 @@ lists the rest. There is no top bar.
 | `settingPage` | Every page inside Settings |
 | `gatePage` | Sign-in, code, account setup |
 
-- **Heading:** one line, with the title, then search and filters, then the main
-  button. On a phone the filters drop below it.
+- **Heading:** one line, with the title, then search and filters. On a phone
+  the filters drop below it.
+- **Adding:** one square icon button that stays at the bottom right, above the
+  phone's bottom bar. Pass `add` to `listPage` or `settingPage`. Its name shows
+  on hover and focus, and it sits below the last row at the end of the page.
 - **Views of one thing:** a route's settings and its visitors are tabs beside
   the title, not items in the sidebar.
 - **Editing:** always a page with breadcrumbs, never a dialog, since a dialog
@@ -166,7 +173,7 @@ around something a divider can separate.
 Every one has hover, focus, unavailable and, where it waits, busy states, and
 works from the keyboard. The full set is in the gallery.
 
-- **Buttons:** plain with a border, `main` filled blue, `quiet` without a
+- **Buttons:** plain with a border, `main` filled grey, `quiet` without a
   border, `danger` in red text. Deleting takes two presses, in place. An
   unavailable button says why.
 - **Fields:** label above, hint under the label, mistake under the field.
@@ -174,8 +181,8 @@ works from the keyboard. The full set is in the gallery.
   and sorting becomes a menu.
 - **Links list (`linkRows`):** a row per page with its current value, so Settings
   can be read without opening anything.
-- **Waiting and empty:** `loading` keeps the page's shape, and `empty` offers
-  the next step.
+- **Waiting and empty:** `loading` keeps the page's shape, and `empty` says
+  there is nothing yet.
 
 ## Do's and Don'ts
 
