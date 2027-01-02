@@ -60,6 +60,10 @@ their data itself. `internal/history` asks Prometheus and writes its config.
 repository, and `internal/config/versions.go` decides when to save one, compares
 them and restores them.
 
+`web/assist.js` has Ask Assist in the editors: the question, the suggested changes,
+and merging them into the form. `internal/assist` masks what is sent, puts the real
+values back and talks to the provider.
+
 [DESIGN.md](../DESIGN.md) says which layout a screen uses and when to use each
 colour and size.
 

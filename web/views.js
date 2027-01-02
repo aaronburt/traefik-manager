@@ -2,8 +2,9 @@ import { TYPES, MATCH, CONDITIONS, conditionsFor, condition, isKeyed, newAddress
 
 import * as u from './ui/parts.js';
 import { columns, fields, condition as conditionLine, sides, stages, quietButton, panelFrame, overviewPage, listPage, editPage, indexPage, menuPage, settingPage, gatePage } from './ui/layout.js';
-import { html, raw } from './ui/html.js';
+import { attrs, html, raw } from './ui/html.js';
 import * as past from './history.js';
+import { askButton, askCode, askPanel, askRule, reviewing } from './assist.js';
 
 export const S = {
   vis: { period: '24h', by: 'address', domain: '', on: '' }, visits: null,
@@ -51,7 +52,8 @@ const routeLink = name => { const r = all('routers').find(r => r.name === bare(n
 const routeRows = l => u.pairs(l.map(x => { const r = all('routers').find(r => r.name === bare(x)); return { label: bare(x), to: r ? id('route', r) : '', note: r ? brief(shown(r)) : '' }; }), { ruled: true, none: 'No routes' });
 const adding = (to, label, icon) => isAdmin() ? { to, label, icon } : null;
 const errors = d => d.err?.all ? failed(d.err.all.message, d.err.all.problems) : '';
-const extraBox = d => u.more({ label: 'Advanced YAML', open: !!(d.extra || d.err.extra), body: u.code({ id: 'extra', name: 'extra', aria: 'Advanced YAML', value: d.extra || '', error: d.err.extra }) });
+const extraBox = d => u.more({ label: 'Advanced YAML', open: !!(d.extra || d.err.extra), body: html`<div class="u-stack">${yamlBox(d, { id: 'extra', name: 'extra', aria: 'Advanced YAML', value: d.extra || '', error: d.err.extra })}</div>` });
+const yamlBox = (d, o) => askCode(S.D.assist, d, o, answer);
 const day = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const daysTo = t => Math.floor((new Date(t) - Date.now()) / 864e5);
 
@@ -317,12 +319,13 @@ const addressRow = (d, a, i) => {
   const tcp = d.proto === 'tcp', regex = a.match === 'regex', last = i === d.addr.length - 1, small = { small: true, kind: 'quiet' };
   return html`<div class="address" role="group" data-key="address-${i}" aria-label="Address ${i + 1}">${fields(html`${u.text({ id: 'h' + i, name: `addr.${i}.host`, label: 'Domain', mode: 'url', value: a.host, placeholder: tcp && d.tls === 'off' ? '*' : 'app.example.com or *', error: d.err['h' + i] })}
  ${tcp ? '' : html`${u.select({ id: 'm' + i, name: `addr.${i}.match`, label: 'Paths', options: from(MATCH), value: a.match, data: again })}${a.match === 'all' ? '' : u.text({ id: 'p' + i, name: `addr.${i}.path`, label: regex ? 'Pattern' : 'Path', value: a.path, placeholder: regex ? '^/item/[0-9]+$' : '/shop', error: d.err['p' + i] })}`}${d.addr.length > 1 ? dropRow('addresses', i, `Remove address ${i + 1}`) : ''}`)}
- ${a.also.map((c, j) => conditionRow(d, i, c, j))}${u.buttons(u.button({ id: 'addcond-' + i, label: 'Condition', icon: 'plus', act: 'addrow', data: { id: 'conds-' + i }, ...small }), last ? html`${u.button({ id: 'addaddress', label: 'Address', icon: 'plus', act: 'addrow', data: { id: 'addresses' }, ...small })}${u.button({ id: 'byhand', label: 'Write by hand', act: 'custom', ...small })}` : '')}</div>`;
+ ${a.also.map((c, j) => conditionRow(d, i, c, j))}${u.buttons(u.button({ id: 'addcond-' + i, label: 'Condition', icon: 'plus', act: 'addrow', data: { id: 'conds-' + i }, ...small }), last ? html`${u.button({ id: 'addaddress', label: 'Address', icon: 'plus', act: 'addrow', data: { id: 'addresses' }, ...small })}${u.button({ id: 'byhand', label: 'Write by hand', act: 'custom', ...small })}${askButton(S.D.assist, d, 'rule', small)}` : '')}</div>`;
 };
-export const ruleBox = d => d.addr.some(a => a.host || a.path || a.also.length) ? u.rule(rule(d)) : '';
+export const ruleBox = d => d.addr.some(a => a.host || a.path || a.also.length) || askRule(S.D.assist, d) ? u.rule(askRule(S.D.assist, d) || rule(d)) : '';
+const ruleAsk = d => askPanel(S.D.assist, d, 'rule', answer);
 const addressBox = d => d.custom != null
-  ? html`${u.area({ id: 'custom', name: 'custom', aria: 'Rule', mono: true, rows: 3, value: d.custom, error: d.err.custom })}${u.buttons(u.button({ id: 'byhand', label: 'Use fields', small: true, kind: 'quiet', act: 'simple' }))}`
-  : html`${d.addr.map((a, i) => addressRow(d, a, i))}<div id="rulep">${ruleBox(d)}</div>`;
+  ? html`<div${attrs({ inert: reviewing(S.D.assist, d, 'rule') })}>${u.area({ id: 'custom', name: 'custom', aria: 'Rule', mono: true, rows: 3, value: d.custom, error: d.err.custom })}${u.buttons(u.button({ id: 'byhand', label: 'Use fields', small: true, kind: 'quiet', act: 'simple' }), askButton(S.D.assist, d, 'rule', { kind: 'quiet' }))}</div>${ruleAsk(d)}`
+  : html`<div${attrs({ inert: reviewing(S.D.assist, d, 'rule') })}>${d.addr.map((a, i) => addressRow(d, a, i))}</div>${ruleAsk(d)}<div id="rulep">${ruleBox(d)}</div>`;
 const mwNote = (d, m) => builtIn(m) ? elsewhere(m) : mwLabel(find(d.proto, 'middlewares', m));
 const answers = d => {
   const s = find(d.proto, 'services', d.svc);
@@ -356,7 +359,7 @@ const serviceBody = d => {
   return {
     save: 'Save service', remove: 'Delete service', sideLabel: 'About this service',
     side: d.isNew ? '' : html`${d.it ? monthPart(d.it) : ''}${u.section({ title: 'Used by', body: routeRows(d.it?.usedBy || []) })}`,
-    body: html`${nameAndType(d, 'Service name', PROTO)}${d.yaml != null ? u.code({ id: 'yaml', name: 'yaml', label: 'Service settings', value: d.yaml, error: E.yaml }) : html`${servers()}
+    body: html`${nameAndType(d, 'Service name', PROTO)}${d.yaml != null ? yamlBox(d, { id: 'yaml', name: 'yaml', label: 'Service settings', value: d.yaml, error: E.yaml }) : html`${servers()}
  ${http ? html`${u.text({ id: 'sc', name: 'check', label: 'Health check path', value: d.check, placeholder: '/healthz', error: E.sc, hint: d.check ? '' : 'Needed for uptime and for alerts when a server goes down.' })}${d.servers.length > 1 || d.sticky ? html`${u.select({ id: 'ss', name: 'strategy', label: 'Share requests by', options: from(known), value: d.strategy })}${u.toggle({ id: 'sk', name: 'sticky', label: 'Keep each visitor on the same server', on: d.sticky })}` : ''}` : ''}
  ${extraBox(d)}${d.isNew ? u.buttons(u.button({ label: 'Write by hand', act: 'asyaml', small: true, kind: 'quiet' })) : ''}`}`,
   };
@@ -373,7 +376,7 @@ const middlewareBody = d => {
     end: d.proto === 'http' ? u.button({ id: 'code', label: code ? 'Form' : 'Code', icon: code ? 'gear' : 'code', small: true, act: 'codemode' }) : '',
     side: d.isNew ? '' : u.section({ title: 'Used by', body: routeRows(d.it?.usedBy || []) }),
     body: html`${nameAndType(d, 'Middleware name', { http: PROTO.http, tcp: PROTO.tcp })}${d.isNew && d.proto === 'http' && !code ? u.kinds({ id: 'type', name: 'type', label: 'What it does', options: Object.entries(TYPES).map(([value, v]) => ({ value, label: v[0], icon: KIND_ICON[value] })), value: d.type, data: again }) : ''}
- ${T ? html`${T[1].length ? T[1].map(f => middlewareField(d, f)) : soft('Nothing to set up.')}${extraBox(d)}${page ? pageBody(d) : ''}` : u.code({ id: 'yaml', name: 'yaml', label: 'Middleware settings', value: d.yaml || '', error: d.err.yaml })}`,
+ ${T ? html`${T[1].length ? T[1].map(f => middlewareField(d, f)) : soft('Nothing to set up.')}${extraBox(d)}${page ? pageBody(d) : ''}` : yamlBox(d, { id: 'yaml', name: 'yaml', label: 'Middleware settings', value: d.yaml || '', error: d.err.yaml })}`,
   };
 };
 const certBody = d => ({ save: 'Save certificate', remove: d.id ? 'Delete certificate' : '', body: html`${u.file({ id: 'cc', label: 'Certificate file', placeholder: '.pem, .crt, .cer', accept: '.pem,.crt,.cer', error: d.err.cc })}${u.file({ id: 'ck', label: 'Private key file', placeholder: '.pem, .key', accept: '.pem,.key', error: d.err.ck })}` });
@@ -609,15 +612,16 @@ export const AI_MODEL = { anthropic: 'claude-opus-5-6', gemini: 'gemini-helium',
 const AI_MODELS = { anthropic: ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'], gemini: ['gemini-helium', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon'], openai: [] };
 V.assist = () => {
   if (!isAdmin()) return adminOnly('assist', 'see this');
-  const was = S.assist, page = body => inSettings('assist', html`<p class="u-soft">Explains warnings and errors in Traefik's log, and what to do about them.</p>${body}`);
+  const was = S.assist, page = body => inSettings('assist', html`<p class="u-soft">Explains warnings in Traefik's log, and suggests changes to rules and YAML. You choose what to merge.</p>${body}`);
   if (!was) return page(waiting());
-  const o = S.aform ||= { on: was.on, provider: was.provider, address: was.address, model: was.model || AI_MODEL[was.provider], key: '' }, other = o.provider === 'openai';
+  const o = S.aform ||= { on: was.on, provider: was.provider, address: was.address, model: was.model || AI_MODEL[was.provider], key: '', places: was.places }, other = o.provider === 'openai';
   const model = { id: 'amodel', label: 'Model', value: o.model, data: { af: 'model' } };
   return page(u.form({ id: 'assistf', body: html`<div id="aerr" class="u-slot"></div>${u.toggle({ id: 'aon', label: 'Turn on', on: o.on, data: { af: 'on' } })}
  ${u.select({ id: 'aprov', label: 'Provider', options: from(AI), value: o.provider, data: { af: 'provider' } })}
  ${other ? u.text({ id: 'aaddr', label: 'Address', type: 'url', value: o.address, placeholder: 'https://api.openai.com/v1', data: { af: 'address' } }) : ''}
  ${other ? u.text(model) : u.combo({ ...model, free: true, options: AI_MODELS[o.provider] })}
- ${u.secret({ id: 'akey', label: 'API key', optional: other, value: o.key, saved: was.hasKey && was.provider === o.provider && was.address === o.address, data: { af: 'key' }, hint: 'An entry is only sent when you press Ask Assist on it. Domains, IP addresses, emails and anything that looks like a secret are masked first.' })}
+ ${u.secret({ id: 'akey', label: 'API key', optional: other, value: o.key, saved: was.hasKey && was.provider === o.provider && was.address === o.address, data: { af: 'key' }, hint: 'Only the log entry, rule or YAML you ask about is sent, when you press Ask Assist. Domains, IP addresses, emails and secrets are masked first.' })}
+ ${u.chips({ id: 'aplaces', label: 'Show Ask Assist on', bare: false, options: [{ value: 'logs', label: 'Logs' }, { value: 'rules', label: 'Route rules' }, { value: 'yaml', label: 'YAML editors' }], value: o.places, data: { af: 'places' } })}
  ${u.buttons(u.button({ label: 'Save', kind: 'main', type: 'submit' }), was.model ? u.button({ label: 'Remove key and settings', sure: 'Confirm', kind: 'danger', act: 'delassist' }) : '')}` }));
 };
 const turnOn = (act, { note, done, back } = {}) => {

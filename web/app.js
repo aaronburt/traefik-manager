@@ -2,6 +2,7 @@ import { TYPES, condition, conditionsFor, isKeyed, newAddress, bare, rule, route
 import { S, V, many, all, find, id, form, screen, screenOf, shell, gate, gerr, ssoFailed, pluginId, pluginPage, shortText, visitsOf, pastOf, pastPage, ruleBox, tryUrl, tryAs, tryResult, breachList, asYaml, tlsRules, asRoute, isAdmin, navList, settingsList, AI_MODEL } from './views.js';
 
 import * as past from './history.js';
+import { dropAsks, startAssist } from './assist.js';
 import { versionsAt, versionsPage, loadVersions, followVersions, startVersions } from './versions.js';
 import { html, patch, toast as show, say, finder, banner, button, buttons, editors } from './ui/ui.js';
 
@@ -683,8 +684,8 @@ const ACT = {
   addrow: t => changeRows(t, 'add'), droprow: t => changeRows(t, 'remove'),
   clear: () => { Object.assign(S.lists[S.view], { q: '', only: '', page: 1 }); render('#q'); },
   clearlog: () => { Object.assign(S.log, { q: '', only: '' }); redraw(); loadLog('filter'); $('#lq').focus(); },
-  custom: () => edit(d => { d.addr.forEach(a => cleanAddress(a, d.proto === 'http')); d.custom = d.addr.some(a => a.host) ? rule(d) : ''; d.err = {}; }, '#custom'),
-  simple: () => edit(d => { d.custom = null; d.err = {}; }, '#h0'),
+  custom: () => edit(d => { dropAsks(d); d.addr.forEach(a => cleanAddress(a, d.proto === 'http')); d.custom = d.addr.some(a => a.host) ? rule(d) : ''; d.err = {}; }, '#custom'),
+  simple: () => edit(d => { dropAsks(d); d.custom = null; d.err = {}; }, '#h0'),
   codemode: t => {
     const d = form();
     if (d.type === 'errors' && d.isNew && !d.name?.trim()) { d.err = { name: 'Enter a name.' }; return render('#name'); }
@@ -697,14 +698,14 @@ const ACT = {
         if (f.type === 'yaml') { d.err = { yaml: "The form can't show this, so it stays in code." }; return render('#yaml'); }
         Object.assign(d, { type: f.type, v: f.v, scheme: f.scheme, extra: f.extra, yaml: undefined, page: f.page, service: f.service, query: f.query, html: undefined });
       }
-      d.err = {}; d.dirty = true; render('[data-a=codemode]');
+      dropAsks(d); d.err = {}; d.dirty = true; render('[data-a=codemode]');
     }, x => { d.err = { yaml: x.message }; render('#yaml'); });
   },
-  asyaml: () => edit(d => { d.yaml = asYaml(d); d.err = {}; }, '#yaml'),
+  asyaml: () => edit(d => { dropAsks(d); d.yaml = asYaml(d); d.err = {}; }, '#yaml'),
   del: remove, undo: t => undo(t.dataset.id, t),
   ask: t => askAssist(t),
   delassist: t => {
-    run(t, async () => { await api('DELETE', '/api/settings/assist'); S.answers.clear(); toast('Assist removed.'); await loadAssist(); });
+    run(t, async () => { await api('DELETE', '/api/settings/assist'); S.answers.clear(); await load(); toast('Assist removed.'); await loadAssist(); });
   },
   logpause: () => { S.log.paused = !S.log.paused; redraw(); if (!S.log.paused) loadLog(); },
   countson: t => run(t, async () => { S.restart = await api('POST', '/api/counts/setup', { sum: S.setup.sum }); render('#main h1'); setTimeout(watchRestart, 1000); }, x => { toast(x.message); S.setup = null; render('#main h1'); loadSetup(); }),
@@ -780,7 +781,7 @@ const SUBMIT = {
   assistf: b => run(b, async () => {
     const o = S.aform;
     S.assist = await api('PUT', '/api/settings/assist', { ...o, address: o.provider === 'openai' ? o.address : '' });
-    S.aform = null; S.answers.clear(); render('#main h1'); toast(S.assist.on ? 'Assist is on. Open a warning in the log to use it.' : 'Assist is off.');
+    S.aform = null; S.answers.clear(); await load(); render('#main h1'); toast(S.assist.on ? 'Assist is on.' : 'Assist is off.');
   }, x => { $('#aerr').innerHTML = gerr(x.message); $('#aerr').scrollIntoView({ block: 'nearest' }); }),
   plugf: b => {
     const id = S.plugin.plugin.id, o = S.pform, missing = o.on && S.plugin.fields.find(f => f.required && !o.settings[f.key].trim());
@@ -789,6 +790,7 @@ const SUBMIT = {
     run(b, async () => { await api('PUT', '/api/plugins/' + enc(id), o); S.plugins = null; toast('Plugin saved.'); go('plugins'); }, x => err(x.message, '#pon'));
   },
 };
+startAssist({ api, render, form, on: () => S.D?.assist }, ACT);
 startVersions({ api, run, render, redraw, load, toast, go, applied, notApplied, saved: (kind, name) => saved(kind.split('/')[1], name) }, ACT, SUBMIT);
 
 const search = () => {
@@ -810,6 +812,7 @@ document.addEventListener('keydown', ev => {
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k' && S.D) { ev.preventDefault(); search(); }
 });
 const reshape = (d, f, c) => {
+  if (f === 'proto' || f === 'type') dropAsks(d);
   if (f === 'proto' && c.kind === 'routers') { const eps = S.D.overview.entryPoints.filter(p => p.name !== 'traefik' && (p.protocol === 'udp') === (d.proto === 'udp')); Object.assign(d, { ep: d.proto === 'http' ? d.ep.filter(n => eps.some(p => p.name === n)) : eps.length === 1 ? [eps[0].name] : [], svc: '', mw: [], custom: null, addr: d.addr.map(a => ({ ...a, also: a.also.filter(c => conditionsFor(d.proto).includes(c.type)) })), tls: 'off', err: {} }); }
   if (f === 'proto' && c.kind === 'middlewares') Object.assign(d, d.proto === 'http' ? { type: 'headers', v: {}, extra: '', yaml: undefined } : { type: 'yaml', yaml: '' }, { err: {} });
   if (f === 'type') Object.assign(d, { v: {}, extra: '', yaml: undefined, html: undefined, err: {} });
@@ -826,7 +829,7 @@ document.addEventListener('input', ev => {
   if (t.closest('#plugf')) { if (t.id === 'pon') S.pform.on = t.checked; else S.pform.settings[t.dataset.pf] = t.value; return; }
   if (t.dataset.af) {
     const k = t.dataset.af, o = S.aform;
-    o[k] = t.type === 'checkbox' ? t.checked : t.value;
+    o[k] = k === 'places' ? [...document.querySelectorAll('#aplaces :checked')].map(x => x.value) : t.type === 'checkbox' ? t.checked : t.value;
     if (k === 'provider') { const same = S.assist.provider === t.value; Object.assign(o, { model: same && S.assist.model || AI_MODEL[t.value], address: same ? S.assist.address : '', key: '' }); render('#aprov'); }
     return;
   }

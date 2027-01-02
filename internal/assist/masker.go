@@ -26,7 +26,11 @@ var (
 	between     = regexp.MustCompile(`[^\s!()&|]+`)
 )
 
-type mark struct{ name, value string }
+type mark struct {
+	name, value string
+	whole       bool
+	quote       string
+}
 
 type Masker struct {
 	plain bool
@@ -40,12 +44,12 @@ func (m *Masker) stand(kind, value string) string {
 		if !strings.HasPrefix(x.name, "["+kind+" ") {
 			continue
 		}
-		if x.value == value || m.plain && strings.EqualFold(x.value, value) {
+		if !x.whole && x.value == value || m.plain && strings.EqualFold(x.value, value) {
 			return m.show(i)
 		}
 		n++
 	}
-	m.marks = append(m.marks, mark{fmt.Sprintf("[%s %d]", kind, n+1), value})
+	m.marks = append(m.marks, mark{name: fmt.Sprintf("[%s %d]", kind, n+1), value: value})
 	return m.show(len(m.marks) - 1)
 }
 
@@ -61,6 +65,27 @@ func (m *Masker) hide(value string) string {
 		return hidden
 	}
 	return m.stand("hidden", value)
+}
+
+func (m *Masker) whole(body string) string {
+	quote, value := "", m.expand(body)
+	if n := len(value); n > 1 && (value[0] == '"' || value[0] == '\'') && value[n-1] == value[0] {
+		quote, value = value[:1], value[1:n-1]
+	}
+	if value == "" {
+		return quote + quote
+	}
+	n := 0
+	for i, x := range m.marks {
+		if x.whole && x.quote == quote && x.value == value {
+			return quote + m.show(i) + quote
+		}
+		if strings.HasPrefix(x.name, "[hidden ") {
+			n++
+		}
+	}
+	m.marks = append(m.marks, mark{fmt.Sprintf("[hidden %d]", n+1), value, true, quote})
+	return quote + m.show(len(m.marks)-1) + quote
 }
 
 func (m *Masker) each(s string, f func(mark) string) string {
@@ -96,19 +121,32 @@ func (m *Masker) Rule(s string) string { return m.render(m.rule(m.guard(s))) }
 func (m *Masker) Count() int { return len(m.marks) }
 
 func (m *Masker) Restore(s string) (string, error) {
-	var missing bool
-	s = marked.ReplaceAllStringFunc(s, func(name string) string {
-		i := slices.IndexFunc(m.marks, func(x mark) bool { return x.name == name })
+	var out strings.Builder
+	at := 0
+	for _, p := range marked.FindAllStringIndex(s, -1) {
+		i := slices.IndexFunc(m.marks, func(x mark) bool { return x.name == s[p[0]:p[1]] })
 		if i < 0 {
-			missing = true
-			return name
+			return "", errors.New("the answer uses a hidden value that wasn't in the question")
 		}
-		return m.marks[i].value
-	})
-	if missing {
-		return "", errors.New("the answer uses a hidden value that wasn't in the question")
+		x, from, to := m.marks[i], p[0], p[1]
+		value := x.value
+		if x.whole {
+			switch {
+			case from > at && to < len(s) && s[from-1] == s[to] && (s[to] == '"' || s[to] == '\''):
+				from, to, value = from-1, to+1, x.quote+value+x.quote
+			case alone(s[:from], s[to:]):
+				value = x.quote + value + x.quote
+			}
+		}
+		out.WriteString(s[at:from] + value)
+		at = to
 	}
-	return s, nil
+	return out.String() + s[at:], nil
+}
+
+func alone(before, after string) bool {
+	after = strings.TrimLeft(after, " \t")
+	return (before == "" || strings.ContainsAny(before[len(before)-1:], " \t\n[{,")) && (after == "" || strings.ContainsAny(after[:1], "\r\n,]}#"))
 }
 
 func group(re *regexp.Regexp, s string, f func([]string) string) string {

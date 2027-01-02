@@ -199,6 +199,20 @@ test('the gallery shows each layout on both screens', async p => {
   await p.selectOption('#layout', 'edit'); await p.frameLocator('.show iframe').locator('h1', { hasText: 'api' }).waitFor({ state: 'attached' });
   await p.locator('#device label', { hasText: 'Phone' }).click(); assert.ok(await p.frameLocator('.show iframe').locator('.l-tabs').isVisible());
 });
+test('suggested rule changes merge and skip one by one', async p => {
+  const r = await p.evaluate(async () => {
+    const { ruleChanges } = await import('/assist.js'), { rule } = await import('/model.js');
+    const at = (host, path, ...also) => ({ host, match: path ? 'prefix' : 'all', path: path || '', also }), cond = (type, value, not = 'is') => ({ type, not, key: '', value });
+    const now = () => [at('a.example.com', '/v1', cond('Method', 'GET')), at('old.example.com')], next = () => [at('b.example.com'), at('a.example.com', '/v2', cond('Method', 'GET, POST'), cond('ClientIP', '10.0.0.0/8')), at('c.example.com', '/c')];
+    const text = l => rule({ proto: 'http', addr: l }).split(' || ').sort().join(' || '), names = (a, b) => ruleChanges(a, b, 'http').map(c => c.label);
+    const all = now(); ruleChanges(all, next(), 'http').forEach(c => c.merge());
+    const one = now(), to = next(); for (let n = 9; ruleChanges(one, to, 'http').length && n--;) ruleChanges(one, to, 'http')[0].merge();
+    const kept = now(), gone = next(); for (let n = 9; ruleChanges(kept, gone, 'http').length && n--;) ruleChanges(kept, gone, 'http')[0].skip();
+    const any = [at('a.example.com')], sub = [at('*', '', cond('HostRegexp', '^.+\\.example\\.com$'))];
+    return { names: names(now(), next()), all: text(all) === text(next()), one: text(one) === text(next()), skip: text(gone) === text(now()), same: names(now(), now().reverse()), any: names(any, sub) };
+  });
+  assert.deepEqual(r, { names: ['Path on address 1', 'Condition on address 1', 'New condition on address 1', 'Domain on address 2', 'New address'], all: true, one: true, skip: true, same: [], any: ['Domain'] });
+});
 test('a stop in the path ends the passed stages', async p => {
   const got = await p.evaluate(async () => { const l = await import('/ui/layout.js'), box = document.createElement('div'); box.innerHTML = l.stages({ label: 'Path', items: [{ id: 'a', title: 'A', icon: 'door', passed: true }, { id: 'b', title: 'B', icon: 'route', passed: true, stop: true }, { id: 'c', title: 'C', icon: 'serv', passed: true }] }); return [...box.querySelectorAll('ol>li')].map(x => x.className); });
   assert.deepEqual(got, ['l-passed', 'l-stop', '']);

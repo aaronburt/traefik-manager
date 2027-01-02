@@ -23,7 +23,7 @@ func TestSettings(t *testing.T) {
   referrerPolicy: same-origin`, `headers: # [hidden 1]
   customRequestHeaders:
     X-Backend-Key: [hidden 2]
-    "X-Quoted": [hidden 3]
+    "X-Quoted": "[hidden 3]"
   customResponseHeaders:
     Server: ""
   frameDeny: true
@@ -31,7 +31,7 @@ func TestSettings(t *testing.T) {
   contentSecurityPolicy: "default-src 'self' https://[domain 1]"
   referrerPolicy: same-origin`},
 		{"extra headers", "http/middlewares", "headers", "customRequestHeaders: {A: b, C: 12}\nframeDeny: true", "customRequestHeaders: {A: [hidden 1], C: [hidden 2]}\nframeDeny: true"},
-		{"users", "http/middlewares", "", "basicAuth:\n  realm: shop\n  users:\n    - sam:plain\n    - \"kim:$2y$05$abc\"", "basicAuth:\n  realm: shop\n  users:\n    - [hidden 1]\n    - [hidden 2]"},
+		{"users", "http/middlewares", "", "basicAuth:\n  realm: shop\n  users:\n    - sam:plain\n    - \"kim:$2y$05$abc\"", "basicAuth:\n  realm: shop\n  users:\n    - [hidden 1]\n    - \"[hidden 2]\""},
 		{"forwardAuth", "http/middlewares", "", "forwardAuth:\n  address: http://sam:pw@authelia:9091/api?key=1\n  maxResponseBodySize: 1048576\n  authResponseHeaders: [Remote-User, Remote-Groups]", "forwardAuth:\n  address: http://[hidden 2]@authelia:9091/[hidden 1]\n  maxResponseBodySize: 1048576\n  authResponseHeaders: [Remote-User, Remote-Groups]"},
 		{"redis", "http/middlewares", "", "rateLimit:\n  average: 20\n  period: 1m\n  redis:\n    endpoints: [10.0.0.5:6379]\n    username: app\n    password: 1234", "rateLimit:\n  average: 20\n  period: 1m\n  redis:\n    endpoints: [[address 1]:6379]\n    username: [hidden 1]\n    password: [hidden 2]"},
 		{"plugin", "http/middlewares", "", "plugin:\n  bouncer:\n    enabled: true\n    LapiKey: 1234\n    url: nas\n    list:\n      - one", "plugin:\n  bouncer:\n    enabled: true\n    LapiKey: [hidden 1]\n    url: [hidden 2]\n    list:\n      - [hidden 3]"},
@@ -81,6 +81,18 @@ func TestQuestionTextUsesTheSameMarks(t *testing.T) {
 	}
 	if _, err := m.Restore("X: [hidden 9]"); err == nil {
 		t.Error("an unknown mark was let through")
+	}
+}
+
+func TestHiddenValuesKeepTheirQuotes(t *testing.T) {
+	typ, _ := traefik.SettingsType("http/middlewares", "headers")
+	m := &Masker{}
+	if got := m.Settings("customRequestHeaders:\n  A: \"7 \\\"up\\\"\"\n  B: plain\n  C: 'it''s'\n", typ); got != "customRequestHeaders:\n  A: \"[hidden 1]\"\n  B: [hidden 2]\n  C: '[hidden 3]'\n" {
+		t.Fatal(got)
+	}
+	got, err := m.Restore("customRequestHeaders:\n  A: [hidden 1]\n  B: \"[hidden 2]\"\n  C: \"[hidden 3]\" # same\n  D: {x: [hidden 1], y: [hidden 2]}\n  E: pre-[hidden 2]")
+	if want := "customRequestHeaders:\n  A: \"7 \\\"up\\\"\"\n  B: plain\n  C: 'it''s' # same\n  D: {x: \"7 \\\"up\\\"\", y: plain}\n  E: pre-plain"; err != nil || got != want {
+		t.Errorf("%v\n%s\n%s", err, got, want)
 	}
 }
 
