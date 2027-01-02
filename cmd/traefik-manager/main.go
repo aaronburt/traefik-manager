@@ -29,6 +29,7 @@ import (
 	"github.com/aaronburt/traefik-manager/internal/store"
 	"github.com/aaronburt/traefik-manager/internal/traefik"
 	"github.com/aaronburt/traefik-manager/internal/version"
+	"github.com/aaronburt/traefik-manager/internal/versions"
 	"github.com/aaronburt/traefik-manager/internal/visits"
 )
 
@@ -117,12 +118,13 @@ func serve() error {
 	m := &config.Manager{
 		Dir: dir, TraefikDir: env("TRAEFIK_DYNAMIC_DIR", "/etc/traefik/dynamic"), DefaultFile: env("DEFAULT_FILE", "manager.yml"),
 		Store: st, Traefik: &traefik.Client{Base: env("TRAEFIK_API_URL", "http://traefik:8080"), HTTP: &http.Client{Timeout: 5 * time.Second}},
+		Versions: &versions.Repo{Path: filepath.Join(env("DATA_DIR", "/data"), "versions.git")}, StaticFile: os.Getenv("TRAEFIK_STATIC_FILE"),
 		ConfirmTime: time.Minute, LandTime: 10 * time.Second,
 	}
 	m.Resume()
 	s := &server.Server{
 		Config: m, Store: st, PublicURL: public, Trusted: trusted, Plugins: plugins, AppCert: appCert,
-		StaticFile: os.Getenv("TRAEFIK_STATIC_FILE"), LogFile: os.Getenv("TRAEFIK_LOG_FILE"), RestartSocket: os.Getenv("RESTARTER_SOCKET"),
+		StaticFile: m.StaticFile, LogFile: os.Getenv("TRAEFIK_LOG_FILE"), RestartSocket: os.Getenv("RESTARTER_SOCKET"),
 	}
 	metrics := env("TRAEFIK_METRICS_URL", strings.TrimSuffix(m.Traefik.Base, "/")+"/metrics")
 	data := env("DATA_DIR", "/data")
@@ -159,6 +161,7 @@ func serve() error {
 		s.Watch(ctx)
 	}()
 	go s.KeepHistory(ctx)
+	go m.Watch(ctx)
 	done := make(chan error, 1)
 	go func() { done <- h.ListenAndServe() }()
 	slog.Info("listening", "version", version.Version, "address", h.Addr, "traefik", redactedURL(m.Traefik.Base))

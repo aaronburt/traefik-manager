@@ -139,7 +139,7 @@ Menu, and Menu lists the rest. There is no top bar.
 |---|---|
 | `overviewPage` | Overview |
 | `listPage` | Routes, Services, Middlewares, Certificates, Logs, Notifications, Who's requesting |
-| `editPage` | Route, service, middleware, certificate and TLS rules, Review changes |
+| `editPage` | Route, service, middleware, certificate and TLS rules, Review changes, one version |
 | `indexPage` | Settings |
 | `settingPage` | Every page inside Settings |
 | `menuPage` | Menu on a phone |
@@ -155,8 +155,8 @@ Menu, and Menu lists the rest. There is no top bar.
 - **Adding:** one square icon button fixed at the bottom right, above the
   phone's bottom bar. Pass `add` to `listPage` or `settingPage`. Its name shows
   on hover and focus, and the page leaves room below its last row.
-- **Views of one thing:** a route's settings, history and visitors are tabs
-  beside the breadcrumb, not items in the sidebar.
+- **Views of one thing:** a route's settings, history, visitors and versions are
+  tabs beside the breadcrumb, not items in the sidebar.
 - **Settings:** three cards, Sign-in, Traefik and Manager, centred vertically.
   Each lists its settings with their current value.
 - **Editing:** always a page with breadcrumbs, never a dialog, since a dialog
@@ -220,7 +220,8 @@ works from the keyboard. The full set is in the gallery.
 - **Notices (`notices`):** one tinted card for each problem, and the card is the
   link.
 - **Review changes (`changes`):** the old value in red, an arrow and the new
-  value in green, named the way the form names them. Never a code diff.
+  value in green, named the way the form names them. Versions use it too, and can switch to the
+  lines of YAML (`lines`), which also show edits that no field covers.
 - **Waiting and empty:** `loading` keeps the page's shape, and `empty` says
   there is nothing yet.
 

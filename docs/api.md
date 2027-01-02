@@ -39,6 +39,12 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `DELETE /api/changes/{section}/{name}` | Discard one. Certificates use `tls/certificates` |
 | `POST /api/apply` | |
 | `POST /api/applied/{id}/confirm`, `/undo` | |
+| `GET`, `DELETE /api/versions` | Saved versions of the config files, newest first, or delete them all. `how` is `first`, `apply`, `undo`, `expired` (undone because nobody confirmed it), `restore`, `file` (edited outside the panel), `main` or `back` (`traefik.yml` changed or put back) or `on` (versions were off). Admins only, like the rest of these |
+| `GET /api/versions/{id}` | What that version changed. `lines` is the same as `[sign, text]` pairs, and `undo` says whether it can still be undone |
+| `POST /api/versions/{id}/put-back` | `{kind, name, before}`, saves an entry as it was in that version as a pending change, or as it was just before it |
+| `GET`, `POST /api/versions/{id}/restore` | See what would change, then write the files back. Answers like `/api/apply` |
+| `GET /api/config/{section}/{name}/versions` | One entry's versions |
+| `GET`, `PUT /api/settings/versions` | `{on, left}`, with the `path` of each file to leave out |
 | `POST`, `GET /api/restart` | Start a restart, then ask how it went |
 | `GET`, `POST /api/counts/setup` | See the change that turns on request counts, then apply it |
 | `GET /api/history?from=&to=&route=&service=` | Requests, errors and response times over time. `from` and `to` are seconds ago. With `service`, also how many of its servers were down |

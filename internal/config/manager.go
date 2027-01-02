@@ -25,6 +25,7 @@ import (
 
 	"github.com/aaronburt/traefik-manager/internal/store"
 	"github.com/aaronburt/traefik-manager/internal/traefik"
+	"github.com/aaronburt/traefik-manager/internal/versions"
 	"github.com/aaronburt/traefik-manager/internal/yamledit"
 )
 
@@ -34,12 +35,15 @@ type Manager struct {
 	DefaultFile string
 	Store       *store.Store
 	Traefik     *traefik.Client
+	Versions    *versions.Repo
+	StaticFile  string
 	ConfirmTime time.Duration
 	LandTime    time.Duration
 
 	mu    sync.Mutex
 	timer *time.Timer
 	why   atomic.Value
+	lost  atomic.Value
 
 	read    sync.Mutex
 	files   map[string]cached
@@ -115,6 +119,10 @@ var nameOK = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 func (m *Manager) Save(ctx context.Context, by, kind, name string, value map[string]any, create bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.save(ctx, by, kind, name, value, create, "")
+}
+
+func (m *Manager) save(ctx context.Context, by, kind, name string, value map[string]any, create bool, from string) error {
 	if !slices.Contains(Kinds, kind) {
 		return refuse("There is no %s section.", kind)
 	}
@@ -132,7 +140,7 @@ func (m *Manager) Save(ctx context.Context, by, kind, name string, value map[str
 		return refuse("%s does not exist.", name)
 	case value != nil && !visible && !create:
 		return refuse("%s does not exist.", name)
-	case !exists && kind != Certificates && !nameOK.MatchString(name):
+	case !exists && from == "" && kind != Certificates && !nameOK.MatchString(name):
 		return refuse("Use letters, numbers, hyphens, dots and underscores for the name.")
 	case visible && cur.ReadOnly != "":
 		return refuse("%s", cur.ReadOnly)
@@ -141,6 +149,9 @@ func (m *Manager) Save(ctx context.Context, by, kind, name string, value map[str
 		if u := now.UsedBy(kind, name); len(u) > 0 {
 			return &Error{Message: fmt.Sprintf("%s is used by %s. Choose something else there first.", name, strings.Join(u, ", ")), Conflict: true}
 		}
+	}
+	if f := files[from]; f != nil && f.ReadOnly == "" && !f.Opaque {
+		d.File = from
 	}
 	if exists {
 		d.File, d.Base = old.File, old.Value
@@ -289,25 +300,42 @@ func (m *Manager) Apply(ctx context.Context, by string, self *url.URL) (*Result,
 	if err != nil {
 		return nil, refuse("%s", err)
 	}
+	return m.put(ctx, self, edit{by: by, how: versions.Apply, files: files, after: after, changes: cs, drafts: true})
+}
+
+type edit struct {
+	by, how      string
+	of           time.Time
+	files, after Set
+	changes      []Change
+	drafts       bool
+	blind        bool
+}
+
+func (m *Manager) put(ctx context.Context, self *url.URL, e edit) (*Result, error) {
+	files, after, mine := e.files, e.after, map[string]bool{}
+	for _, c := range e.changes {
+		mine[c.Kind+"/"+c.Name] = true
+	}
 	live := m.Live(ctx)
-	ps = after.FileProblems(minor(live))
+	ps := after.FileProblems(minor(live))
 	old := files.Problems(live)
 	for _, p := range after.Problems(live) {
-		if _, mine := data.Drafts[p.Key]; mine || !slices.Contains(old, p) {
+		if mine[p.Key] || !slices.Contains(old, p) {
 			ps = append(ps, p)
 		}
 	}
 	if len(ps) > 0 {
 		return nil, &Error{Message: "Nothing was applied, because Traefik would reject it.", Problems: ps}
 	}
-	ps = m.newBreaches(live, files, after, func(k string) bool { _, mine := data.Drafts[k]; return mine })
+	ps = m.newBreaches(live, files, after, func(k string) bool { return mine[k] })
 	if len(ps) > 0 {
 		return nil, &Error{Message: "Nothing was applied, because it would break a policy.", Problems: ps}
 	}
 
 	id := make([]byte, 8)
 	_, _ = rand.Read(id)
-	a := &store.Applied{ID: hex.EncodeToString(id), By: by, At: time.Now().UTC(), Before: map[string]string{}, After: map[string]string{}}
+	a := &store.Applied{ID: hex.EncodeToString(id), By: e.by, At: time.Now().UTC(), Before: map[string]string{}, After: map[string]string{}}
 	for n, f := range after {
 		was := files[n]
 		if was != nil && string(was.Content) == string(f.Content) {
@@ -320,25 +348,39 @@ func (m *Manager) Apply(ctx context.Context, by string, self *url.URL) (*Result,
 		}
 		a.After[n] = string(f.Content)
 	}
-	res := &Result{ID: a.ID, Applied: len(cs)}
-	if self != nil && touchesSelf(self, files, after, live, data.Drafts) {
+	for n, f := range files {
+		if after[n] == nil {
+			a.Removed = append(a.Removed, n)
+			a.Before[n] = string(f.Content)
+		}
+	}
+	res := &Result{ID: a.ID, Applied: len(e.changes)}
+	if self != nil && (e.blind || touchesSelf(self, files, after, live, mine)) {
 		a.Deadline = time.Now().UTC().Add(m.ConfirmTime)
 		res.ConfirmBy = &a.Deadline
 	}
+	m.record(versions.File, "", time.Time{})
 	if err := m.Store.Update(func(s *store.Data) error { s.Applied = a; return nil }); err != nil {
 		return nil, err
 	}
-	if err := m.write(a.After); err != nil {
+	err := m.write(a.After)
+	if err == nil {
+		err = m.drop(a.Removed)
+	}
+	if err != nil {
 		if rerr := m.restore(a); rerr != nil {
 			return nil, fmt.Errorf("writing failed (%w), and so did putting the files back: %v", err, rerr)
 		}
 		return nil, fmt.Errorf("nothing was applied: %w", err)
 	}
-	if err := m.Store.Update(func(s *store.Data) error { s.Drafts = nil; return nil }); err != nil {
-		return nil, err
+	m.record(e.how, e.by, e.of)
+	if e.drafts {
+		if err := m.Store.Update(func(s *store.Data) error { s.Drafts = nil; return nil }); err != nil {
+			return nil, err
+		}
 	}
 	m.arm(a)
-	res.Landed, res.Problems = m.land(ctx, cs, after)
+	res.Landed, res.Problems = m.land(ctx, e.changes, after)
 	return res, nil
 }
 
@@ -349,6 +391,9 @@ func (m *Manager) write(files map[string]string) error {
 		var st os.FileInfo
 		if errors.Is(err, os.ErrNotExist) {
 			p = filepath.Join(m.Dir, n)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				return err
+			}
 		} else if err != nil {
 			return err
 		} else if st, err = os.Stat(p); err != nil {
@@ -370,7 +415,11 @@ func (m *Manager) restore(a *store.Applied) error {
 	if err := m.write(a.Before); err != nil {
 		return err
 	}
-	for _, n := range a.Created {
+	return m.drop(a.Created)
+}
+
+func (m *Manager) drop(names []string) error {
+	for _, n := range names {
 		if err := os.Remove(filepath.Join(m.Dir, n)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
@@ -506,7 +555,7 @@ func liveProblems(s *traefik.State, cs []Change, after Set) []Problem {
 	return out
 }
 
-func touchesSelf(self *url.URL, before, after Set, live *traefik.State, drafts map[string]store.Draft) bool {
+func touchesSelf(self *url.URL, before, after Set, live *traefik.State, mine map[string]bool) bool {
 	name := func(s Set) string {
 		if hits := traefik.Match(self, s.Candidates(live)); len(hits) > 0 {
 			return hits[0].Name
@@ -529,7 +578,7 @@ func touchesSelf(self *url.URL, before, after Set, live *traefik.State, drafts m
 			continue
 		}
 		seen[r] = true
-		if _, ok := drafts[r.Kind+"/"+r.Name]; ok {
+		if mine[r.Kind+"/"+r.Name] {
 			return true
 		}
 		for _, s := range []Set{before, after} {
@@ -577,13 +626,13 @@ func (m *Manager) Confirm(id string) error {
 	})
 }
 
-func (m *Manager) Undo(id string) error {
+func (m *Manager) Undo(id, by string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.undo(id)
+	return m.undo(id, by, versions.Undo)
 }
 
-func (m *Manager) undo(id string) error {
+func (m *Manager) undo(id, by, how string) error {
 	a := m.Store.Get().Applied
 	if a == nil || a.ID != id {
 		return refuse("Only the last change can be undone.")
@@ -594,9 +643,16 @@ func (m *Manager) undo(id string) error {
 			return &Error{Message: fmt.Sprintf("%s was changed since, so it can't be undone from here.", n), Conflict: true}
 		}
 	}
+	for _, n := range a.Removed {
+		if _, err := os.Lstat(filepath.Join(m.Dir, n)); !errors.Is(err, os.ErrNotExist) {
+			return &Error{Message: fmt.Sprintf("%s was added again since, so it can't be undone from here.", n), Conflict: true}
+		}
+	}
+	m.record(versions.File, "", time.Time{})
 	if err := m.restore(a); err != nil {
 		return err
 	}
+	m.record(how, by, time.Time{})
 	return m.Store.Update(func(s *store.Data) error { s.Applied = nil; return nil })
 }
 
@@ -621,7 +677,7 @@ func (m *Manager) arm(a *store.Applied) {
 		if now := m.Store.Get().Applied; now == nil || now.ID != a.ID || now.Deadline.IsZero() {
 			return
 		}
-		if err := m.undo(a.ID); err != nil {
+		if err := m.undo(a.ID, a.By, versions.Expired); err != nil {
 			slog.Error("could not undo an unconfirmed change", "error", err)
 			_ = m.Store.Update(func(s *store.Data) error { s.Applied.Deadline = time.Time{}; return nil })
 			return

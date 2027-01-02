@@ -119,6 +119,11 @@ type History struct {
 	Seen bool `json:"seen,omitempty"`
 }
 
+type Versions struct {
+	Off  bool     `json:"off,omitempty"`
+	Left []string `json:"left,omitempty"`
+}
+
 type Draft struct {
 	Kind  string         `json:"kind"`
 	Name  string         `json:"name"`
@@ -136,6 +141,7 @@ type Applied struct {
 	Before   map[string]string `json:"before"`
 	After    map[string]string `json:"after"`
 	Created  []string          `json:"created"`
+	Removed  []string          `json:"removed,omitempty"`
 	Deadline time.Time         `json:"deadline,omitzero"`
 }
 
@@ -154,6 +160,7 @@ type Data struct {
 	PoliciesOff bool               `json:"policiesOff,omitempty"`
 	Assist      *Assist            `json:"assist,omitempty"`
 	History     *History           `json:"history,omitempty"`
+	Versions    Versions           `json:"versions,omitzero"`
 }
 
 func (d *Data) KeepHistory() History {

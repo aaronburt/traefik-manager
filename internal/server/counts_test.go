@@ -57,7 +57,7 @@ func TestCountsSetupIsUndoneWhenTraefikStaysDown(t *testing.T) {
 	if err := os.WriteFile(s.StaticFile, after, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s.restartWithUndo([]byte(before))
+	s.restartWithUndo([]byte(before), "Sam")
 	if b, _ := os.ReadFile(s.StaticFile); string(b) != before {
 		t.Fatalf("left as %q", b)
 	}
