@@ -1,5 +1,5 @@
 import { TYPES, condition, conditionsFor, isKeyed, newAddress, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, codes, showAddr, PAGE_HTML } from './model.js';
-import { S, V, many, all, find, id, form, screen, screenOf, shell, gate, gerr, ssoFailed, pluginId, pluginPage, shortText, visitsOf, routeSteps, shownRule, tryUrl, tryAs, tryResult, breachList, asYaml, tlsRules, asRoute, isAdmin, navList, settingsList, AI_MODEL } from './views.js';
+import { S, V, many, all, find, id, form, screen, screenOf, shell, gate, gerr, ssoFailed, pluginId, pluginPage, shortText, visitsOf, ruleBox, tryUrl, tryAs, tryResult, breachList, asYaml, tlsRules, asRoute, isAdmin, navList, settingsList, AI_MODEL } from './views.js';
 
 import { html, patch, toast as show, say, finder, banner, button, buttons, editors } from './ui/ui.js';
 
@@ -254,9 +254,9 @@ const loadFull = async sc => {
 };
 const refresh = () => {
   if ($('#breaks')) checkPolicy();
-  const d = form(); if (!$('#steps') || !d) return;
+  const d = form(); if (!$('#main .l-stages') || !d) return;
   if ($('#yml')) $('#yml').textContent = routeYaml(d);
-  if ($('#rulep')) $('#rulep').textContent = shownRule(d);
+  if ($('#rulep')) patch($('#rulep'), ruleBox(d));
   if ($('#prio')) $('#prio').placeholder = `Automatic (${rule(d).length})`;
   if ($('#try')) {
     const t = tryAs(d);
@@ -304,7 +304,7 @@ const testAddress = () => {
       const on = d || (S.view && asRead()); if (n !== asked || !$('#tryout') || !on) return;
       const out = tryResult(r, me, on, url), h = String(out.body);
       if ($('#tryout').innerHTML !== h) $('#tryout').innerHTML = h;
-      if (d && $('#steps')) { d.result = { stop: out.stop, passed: out.passed }; patch($('#steps'), routeSteps(d)); }
+      if (d && (d.result?.stop !== out.stop || d.result?.passed !== out.passed)) { d.result = { stop: out.stop, passed: out.passed }; render(); }
     };
     if (!url) return show(null);
     const me = d ? d.id || d.name || 'this route' : screenOf(S.view)?.args[1];
@@ -751,7 +751,7 @@ const ACT = {
 const code = () => $('#code').value.replace(/\s/g, '');
 const badCode = () => { if (/^\d{6}$/.test(code())) return false; gateErr('#code')({ message: 'Enter all 6 digits of the code.' }); return true; };
 const SUBMIT = {
-  form: saveForm,
+  form: saveForm, review: b => ACT.apply(b),
   signin: b => {
     const user = $('#user').value.trim(), password = $('#pass').value;
     if (!user || !password) return gateErr(user ? '#pass' : '#user')({ message: 'Enter your username and password.' });
