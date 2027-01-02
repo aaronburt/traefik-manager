@@ -21,7 +21,7 @@ const busiest = () => u.section({ title: 'Routes', body: u.ranking({ label: 'Rou
 
 const routes = () => l.listPage({
   title: 'Routes', add: { label: 'Add route', to: 'edit' },
-  tools: html`${u.search({ id: 'g-find', label: 'Search routes' })}${u.chips({ id: 'g-chips', label: 'Status', options: [{ value: 'warn', label: 'Warning', count: 1 }, { value: 'bad', label: 'Not working', count: 1 }] })}<div class="l-push">${range('g-range')}</div>`,
+  tools: html`${u.search({ id: 'g-find', label: 'Search routes' })}${u.chips({ id: 'g-chips', label: 'Status', options: [{ value: 'warn', label: 'Warning', count: 1, tone: 'warn' }, { value: 'bad', label: 'Not working', count: 1, tone: 'bad' }] })}<div class="l-push">${range('g-range')}</div>`,
   body: u.table({
     id: 'g-routes', label: 'Routes', of: 'route', sort: { by: 'hits', dir: -1 },
     columns: [{ id: 'name', label: 'Route', sort: true }, { id: 'host', label: 'Address', phone: 'bare' }, { id: 'service', label: 'Service', sort: true, phone: 'lead', lead: 'to' }, { id: 'hits', label: 'Requests', sort: true, num: true, phone: 'side' }, { id: 'act', label: 'Actions', act: true }],

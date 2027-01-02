@@ -21,6 +21,9 @@ colors:
   wire: "#3d4650"
   act: "#343a42"
   acthover: "#454d57"
+  on: "#27466b"
+  onwarn: "#574719"
+  onbad: "#61332f"
 typography:
   headline: { fontFamily: "Overpass, Segoe UI, system-ui, sans-serif", fontSize: "1.6rem", fontWeight: 800, lineHeight: 1.12, letterSpacing: "-0.01em" }
   title: { fontFamily: "Overpass, Segoe UI, system-ui, sans-serif", fontSize: "1.2rem", fontWeight: 700, lineHeight: 1.3 }
@@ -83,8 +86,8 @@ Grey, with one blue.
   matters.
 - **Filled grey** (`act`): the main button, and the chosen part of a switch
   such as 24h. One main button per page.
-- **Blue** (`key`): links, ticks and filters that are on, and the figures in a
-  graph. Never a filled button.
+- **Blue** (`key`): links, ticks, the border of a filter that is on, and the
+  figures in a graph. Never a filled button.
 - **Yellow and red** (`warn`, `bad`): something is wrong with this row. The
   whole row is tinted, and a few words say why. Working things get no colour,
   so there is no green for "up". `add` is only for added lines in Review
@@ -177,6 +180,10 @@ works from the keyboard. The full set is in the gallery.
   Every button with words has a border, since words alone don't look like
   something to press. `quiet` drops it, for icon buttons only. Deleting takes
   two presses, in place. An unavailable button says why.
+- **Where buttons go:** on the left, after the title or field they belong to.
+- **Filters:** a filter that is on is filled with a dark blue, or a dark yellow
+  or red when it stands for a problem. There is no tick box inside it.
+- **Close and remove:** the cross is the size of the text beside it.
 - **Fields:** label above, hint under the label, mistake under the field.
 - **Tables:** the row is the link. On a phone each row becomes a small block,
   and sorting becomes a menu.

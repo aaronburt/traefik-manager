@@ -18,7 +18,7 @@ export const panelFrame = ({ on, items, end = [], tabs = [], find, me, bar, body
   }),
 });
 
-export const pageHead = ({ trail, here, title, tabs, tools, end, quiet }) => html`<header class="${cls('l-head', tools && 'l-tooled')}">${trail ? crumbs(trail, here || title) : ''}<div class="l-line"><h1 tabindex="-1" class="${quiet ? 'u-hide' : ''}">${title}</h1>${tabs ? html`<div class="l-views">${nav({ ...tabs, across: true })}</div>` : ''}${tools ? html`<div class="l-tools">${tools}</div>` : ''}${end ? html`<div class="l-end">${end}</div>` : ''}</div></header>`;
+export const pageHead = ({ trail, here, title, tabs, tools, end, quiet }) => html`<header class="${cls('l-head', tools && 'l-tooled')}">${trail ? crumbs(trail, here || title) : ''}<div class="l-line"><h1 tabindex="-1" class="${quiet ? 'u-hide' : ''}">${title}</h1>${tools ? html`<div class="l-tools">${tools}</div>` : ''}${end ? html`<div class="l-end">${end}</div>` : ''}${tabs ? html`<div class="l-views">${nav({ ...tabs, across: true })}</div>` : ''}</div></header>`;
 
 export const addButton = ({ label, icon: i = 'plus', to, act, data, menu, off }) => html`<div class="l-add">${button({ label, icon: i, only: true, kind: 'main', to, act, data, menu, off })}</div>`;
 
