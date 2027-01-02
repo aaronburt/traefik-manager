@@ -36,6 +36,9 @@ func TestRemembersRecentRequestsAcrossARestart(t *testing.T) {
 		if l, more, _ := r.Recent(0, "", 1); len(l) != 1 || !more {
 			t.Fatal(l, more)
 		}
+		if l, counts, more, _ := r.Summary("refused", "", 10); len(l) != 1 || more || l[0].Status != 404 || counts["ok"] != 1 || counts["refused"] != 1 {
+			t.Fatal(l, counts, more)
+		}
 		r.Flush()
 	}
 }

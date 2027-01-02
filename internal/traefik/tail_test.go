@@ -1,6 +1,7 @@
 package traefik
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,6 +40,25 @@ func TestTailReadsBothFormatsNewestFirst(t *testing.T) {
 	}
 	if l, more, _ := Tail(path, 0, "", 2); len(l) != 2 || !more {
 		t.Fatal(l, more)
+	}
+}
+
+func TestSummaryGroupsRepeatsAndCountsLevels(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "traefik.log")
+	again := "2026-12-30T12:0%d:00Z WRN Slow error=\"timeout\" n=%d\n"
+	log := fmt.Sprintf(again, 1, 1) + fmt.Sprintf(again, 2, 2) + sampleLog + fmt.Sprintf(again, 3, 3)
+	if err := os.WriteFile(path, []byte(log), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l, counts, more, err := Summary(path, "warn", "", 10)
+	if err != nil || more || len(l) != 2 || counts["warn"] != 2 || counts["error"] != 2 || counts["info"] != 1 {
+		t.Fatal(l, counts, more, err)
+	}
+	if l[0].Times != 3 || l[0].Time.Minute() != 3 || l[0].Since.Minute() != 1 || l[1].Times != 1 {
+		t.Fatalf("%+v", l)
+	}
+	if l, counts, more, _ := Summary(path, "", "", 1); len(l) != 1 || !more || l[0].Times != 3 || counts["error"] != 2 {
+		t.Fatal(l, counts, more)
 	}
 }
 

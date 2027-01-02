@@ -315,13 +315,13 @@ After 5 wrong tries an address has to wait, up to 15 minutes. One IPv6 network
 has its own tries, so somebody else's guesses don't lock it out. After 50 wrong
 passwords for one person, browsers that are new to them have to wait too, wherever
 they are. Passkeys are not affected by any of this. An admin can change these
-rules under Settings, People and sign-in.
+rules under Settings, Sign-in rules.
 
-**Failed sign-ins**, for admins, lists the time, address and username of each
+**Failed sign-ins**, for admins on the same page, lists the time, address and username of each
 one. It shows what was typed as the username, which can be a password typed in
 the wrong box. It is kept for 30 days, and can be shorter, longer or off.
 
-Under **Sessions** everyone sees the browsers they are signed in on, and can end
+Under **Settings, Sessions** everyone sees the browsers they are signed in on, and can end
 one or all of them, or change their password, which signs out their other
 browsers. Phones stay paired unless you choose to remove them too.
 
