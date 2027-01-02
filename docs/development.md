@@ -54,6 +54,9 @@ button, field or other element of its own.
   of page. The panel doesn't load them yet. Its screens still place things with
   classes in `app.css`.
 
+`web/history.js` draws the graphs and uptime that come from Prometheus, and loads
+their data itself. `internal/history` asks Prometheus and writes its config.
+
 [DESIGN.md](../DESIGN.md) says which layout a screen uses and when to use each
 colour and size.
 

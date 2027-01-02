@@ -434,6 +434,38 @@ volumes:
 `TRAEFIK_CONTAINER` is the container's name, which is only `traefik` if you set
 `container_name: traefik`.
 
+### History and uptime
+
+Prometheus keeps the history behind the graphs and the uptime of your services.
+It needs Docker Engine 26 or newer.
+
+```yaml
+  prometheus:
+    image: prom/prometheus:v3
+    container_name: prometheus
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    command:
+      - --config.file=/config/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-lifecycle
+      - --enable-feature=created-timestamp-zero-ingestion
+    labels: [traefik.enable=false]
+    volumes:
+      - history:/prometheus
+      - {type: volume, source: traefik-manager-data, target: /config, read_only: true, volume: {subpath: prometheus}}
+    networks: [control]
+
+volumes:
+  history:
+```
+
+Start the newest manager first, because it writes the config that Prometheus
+reads. [History and uptime](../README.md#history-and-uptime) says more.
+
 ### Single sign-on
 
 Optional. The setup above leaves the plugin out, so add this only if you want

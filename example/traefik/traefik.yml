@@ -18,6 +18,12 @@ providers:
   file:
     directory: /etc/traefik/dynamic
 
+# Counts requests per route, for the overview and for Prometheus.
+metrics:
+  prometheus:
+    addRoutersLabels: true
+    buckets: [0.01, 0.03, 0.1, 0.3, 1, 3, 10]
+
 # INFO is needed to see why a certificate renewal failed.
 log:
   level: INFO

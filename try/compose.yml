@@ -54,6 +54,27 @@ services:
       start_period: 20s
       start_interval: 1s
 
+  # Optional. Keeps request history and uptime for the graphs. Only the manager
+  # talks to it, and the manager writes its config, in the data volume.
+  prometheus:
+    image: prom/prometheus:v3
+    container_name: traefik-manager-try-prometheus
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    command:
+      - --config.file=/config/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-lifecycle
+      - --enable-feature=created-timestamp-zero-ingestion
+    volumes:
+      - history:/prometheus
+      - {type: volume, source: data, target: /config, read_only: true, volume: {subpath: prometheus}}
+    networks: [control]
+    depends_on:
+      manager: {condition: service_healthy}
+
   restarter:
     image: traefik-manager
     command: [restarter]
@@ -65,6 +86,7 @@ services:
     healthcheck: {disable: true}
     environment:
       TRAEFIK_CONTAINER: traefik-manager-try-traefik
+      PROMETHEUS_CONTAINER: traefik-manager-try-prometheus
       UPDATES: "true"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
@@ -85,6 +107,7 @@ volumes:
   dynamic:
   logs:
   data:
+  history:
   restarter:
 
 networks:
