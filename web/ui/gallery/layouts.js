@@ -2,76 +2,102 @@ import * as u from '../ui.js';
 import * as l from '../layout.js';
 const { html, button, status } = u;
 
-const APPS = [['photos', 'immich', 41230], ['media', 'jellyfin', 38904], ['home', 'home-assistant', 28455], ['files', 'nextcloud', 9871], ['api', 'api', 8502, 'warn', '1 of 2 servers down'], ['vault', 'vaultwarden', 3120], ['git', 'forgejo', 2486], ['wiki', 'wiki-old', 0, 'bad', 'wiki-old is missing']];
-const RANGES = [['1h', 'Last hour'], ['24h', 'Last 24 hours'], ['72h', 'Last 72 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days']];
-const ROUTES = APPS.map(([id, service, hits, tone, why]) => ({ id, service, hits, tone, why, host: id + '.example.com' })).sort((a, b) => !!b.tone - !!a.tone);
-const range = id => u.segments({ id, label: 'Time shown', value: '24h', options: RANGES.map(([value, long]) => ({ value, label: value, long })) });
+const SEC = 'secure-headers', SIGN = 'sign-in';
+const ROUTES = [['wiki', 0, 'wiki-old', [SEC]], ['photos', 41230, 'immich', [SEC], .2], ['media', 38904, 'jellyfin', [SEC], .1], ['files', 9871, 'nextcloud', [SEC], .1], ['blog', 2764, 'static', [SEC], 0, 'www'], ['docs', 1918, 'static', [SEC], 0], ['api', 8502, 'api', ['rate-limit'], 15.6], ['vault', 3120, 'vaultwarden', ['rate-limit'], 0], ['home', 28455, 'home-assistant', [SEC, SIGN], 0], ['git', 2486, 'forgejo', [SEC, SIGN], 0], ['traefik', 164, 'manager', [SEC, SIGN], 0], ['printer', 38, 'printer', ['lan-only'], 0], ['db', null, 'postgres', []]]
+  .map(([id, requests, service, middlewares, errors, host]) => ({ id, requests, service, middlewares, errors, address: id === 'printer' ? 'printer.lan' : `${host || id}.example.com${id === 'api' ? '/v1' : ''}`, entry: { printer: 'web', db: 'postgres' }[id] || 'websecure', tone: { wiki: 'bad', api: 'warn' }[id], why: { wiki: 'Service wiki-old is missing', api: '1 of 2 servers down' }[id], alarm: { wiki: 'Not working', api: '15.6% errors' }[id], to: 'edit' }));
+const RANGES = [['1h', 'Last hour'], ['24h', 'Last 24 hours'], ['72h', 'Last 72 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['1y', 'Last year']];
+const range = (id, list = RANGES) => u.segments({ id, label: 'Time shown', value: '24h', options: list.map(([value, long]) => ({ value, label: value, long })) });
 const HOURS = [5210, 4870, 5360, 4120, 3980, 2710, 2240, 1690, 920, 410, 380, 290, 860, 1180, 1420, 2130, 2480, 3350, 3910, 4260, 4040, 4480, 4730, 5120];
+const number = n => n.toLocaleString('en-GB'), rank = r => ({ bad: 2, warn: 1 })[r.tone] || 0;
+const S = { selected: '' };
 
-const figures = () => u.stats([['Requests', '137,455'], ['Server errors', '1.1%'], ['Average response', '84', 'ms']].map(([label, value, unit], i) => ({ label, value, unit, act: 'none', on: !i })));
-const graph = () => u.bars({ id: 'g-bars', label: 'Requests per hour', ends: ['24 hours ago', 'now'], items: HOURS.map((value, i) => ({ value, text: `${i === 23 ? 'Latest hour' : 23 - i + ' hours ago'}: ${value.toLocaleString('en-GB')} requests` })) });
-const map = () => {
-  const of = list => list.map(id => ROUTES.find(r => r.id === id));
-  const route = (r, via) => html`<li>${u.node({ label: r.id, note: r.host, end: r.hits.toLocaleString('en-GB'), tone: r.tone, under: r.tone ? status(r.tone, r.why) : '', to: 'edit', line: r.id, from: ['e-web'], via, into: 's-' + r.service })}</li>`;
-  const service = r => html`<li>${u.node({ label: r.service, note: r.tone === 'bad' ? 'Missing' : r.tone ? r.why : '1 server', tone: r.tone === 'warn' ? 'warn' : '', missing: r.tone === 'bad', name: 's-' + r.service })}</li>`;
-  const lane = (id, routes, chain, first) => ({ id, cells: [first ? u.node({ label: 'websecure', note: 'Port 443', name: 'e-web' }) : '', html`<ul class="u-nodes">${of(routes).map(r => route(r, 'm-' + id))}</ul>`, u.node({ name: 'm-' + id, body: html`<ol class="u-steps">${chain.map((m, i) => html`<li>${i ? u.icon('chev', 's') : ''}<a href="#edit">${m}</a></li>`)}</ol>` }), html`<ul class="u-nodes">${of(routes).map(service)}</ul>`] });
-  return u.flow({ id: 'g-flow', columns: [{ label: 'Entry point' }, { label: 'Route', end: 'Requests' }, { label: 'Middlewares', fold: true }, { label: 'Service' }], lanes: [lane('a', ['wiki', 'photos', 'media', 'files'], ['secure-headers'], true), lane('b', ['api', 'vault'], ['rate-limit']), lane('c', ['home', 'git'], ['secure-headers', 'sign-in'])] });
-};
-const busiest = () => u.section({ title: 'Routes', body: u.ranking({ label: 'Routes, busiest first', unit: 'requests', items: [...ROUTES].sort((a, b) => b.hits - a.hits).map(r => ({ id: r.id, label: r.id, value: r.hits, to: 'edit', note: r.why || r.host })) }) });
-
+const overview = () => l.overviewPage({
+  figures: u.stats([['Requests', '137,455'], ['Server errors', '1.0%'], ['Slowest 5%', '205 ms']].map(([label, value], i) => ({ label, value, act: 'none', on: !i }))),
+  quiet: l.quietButton({ count: 6, act: 'none' }), range: range('g-time'),
+  zoom: [['Zoom in', 'plus'], ['Zoom out', 'minus'], ['Reset zoom', 'fit']].map(([label, icon], i) => button({ label, icon, only: true, off: i > 0 })),
+  graph: u.bars({ id: 'g-bars', label: 'Requests per hour', ends: ['24 hours ago', 'now'], items: HOURS.map((value, i) => ({ value, text: `${i === 23 ? 'Latest hour' : 23 - i + ' hours ago'}: ${number(value)} requests` })) }),
+  map: u.map({ id: 'g-map', selected: S.selected, entries: [{ id: 'websecure', port: 443 }, { id: 'web', port: 80 }, { id: 'postgres', port: 5432 }], routes: ROUTES.map(r => ({ ...r, text: r.requests == null ? 'TCP' : number(r.requests) })), services: ROUTES.filter(r => r.id !== 'wiki').map(r => ({ id: r.service, to: 'edit', tone: r.tone, note: { api: '1 of 2 down', static: '2 servers' }[r.service] })), middlewares: Object.fromEntries([SEC, SIGN, 'rate-limit', 'lan-only'].map(m => [m, 'edit'])) }),
+});
+const TOP = Math.max(...ROUTES.map(r => r.requests || 0));
 const routes = () => l.listPage({
-  title: 'Routes', add: { label: 'Add route', to: 'edit' },
-  tools: html`${u.search({ id: 'g-find', label: 'Search routes' })}${u.chips({ id: 'g-chips', label: 'Status', options: [{ value: 'warn', label: 'Warning', count: 1, tone: 'warn' }, { value: 'bad', label: 'Not working', count: 1, tone: 'bad' }] })}<div class="l-push">${range('g-range')}</div>`,
+  title: 'Routes', add: { label: 'Add route', to: 'edit' }, search: u.search({ id: 'g-find', label: 'Search routes' }), range: range('g-range'),
+  filters: [u.filter({ id: 'g-show', label: 'Show', options: [{ value: 'bad', label: 'Not working', count: 1, tone: 'bad' }, { value: 'warn', label: 'Warning', count: 1, tone: 'warn' }] })],
   body: u.table({
     id: 'g-routes', label: 'Routes', of: 'route', sort: { by: 'hits', dir: -1 },
-    columns: [{ id: 'name', label: 'Route', sort: true }, { id: 'host', label: 'Address', phone: 'bare' }, { id: 'service', label: 'Service', sort: true, phone: 'lead', lead: 'to' }, { id: 'hits', label: 'Requests', sort: true, num: true, phone: 'side' }, { id: 'act', label: 'Actions', act: true }],
-    rows: ROUTES.map(r => ({ id: r.id, name: r.id, to: 'edit', tone: r.tone, under: r.tone ? status(r.tone, r.why) : '', cells: [r.id, 'https://' + r.host, r.service, r.hits.toLocaleString('en-GB'), u.menu({ id: 'g-m-' + r.id, label: 'Actions for ' + r.id, small: true, items: [{ label: 'Edit', icon: 'edit', to: 'edit' }, { label: "Who's requesting", icon: 'ppl', act: 'none' }, '-', { label: 'Delete', icon: 'bin', tone: 'bad', act: 'none' }] })] })),
+    columns: [{ id: 'name', label: 'Route', sort: true }, { id: 'host', label: 'Address', sort: true, phone: 'bare' }, { id: 'mw', label: 'Middlewares', sort: true, wide: true }, { id: 'service', label: 'Service', sort: true, phone: 'sub' }, { id: 'errors', label: 'Server errors', sort: -1, num: true, wide: true }, { id: 'hits', label: 'Requests', sort: -1, num: true, phone: 'side' }],
+    rows: [...ROUTES].sort((a, b) => rank(b) - rank(a) || (b.requests ?? -1) - (a.requests ?? -1)).map(r => ({
+      id: r.id, name: r.id, to: 'edit', tone: r.tone, after: r.id === 'photos' ? u.tag('Edited, not applied', { tone: 'new' }) : '',
+      cells: [r.id, html`<span class="u-soft">${r.id === 'printer' ? 'http://' : r.id === 'db' ? '' : 'https://'}</span>${r.address}${r.id === 'db' ? html` ${u.tag('TCP')}` : ''}`, html`<span class="u-soft">${r.middlewares.join(', ')}</span>`, r.tone ? status(r.tone, r.id === 'wiki' ? 'wiki-old missing' : r.why) : r.service, r.requests ? html`<span class="${r.errors > 1 ? 'u-bad' : 'u-soft'}">${r.errors.toFixed(1)}%</span>` : '', r.requests == null ? html`<span class="u-soft">Not counted</span>` : u.load({ value: r.requests, max: TOP, tone: r.tone, text: number(r.requests) })],
+    })),
   }),
 });
+const LOG = [['21:47:12', 'bad', 'Health check failed', 'http://api-2:7003/healthz: connection refused', 302], ['21:40:03', 'bad', 'The service "wiki-old@file" does not exist', '', 1], ['20:15:44', 'warn', 'The client is not using a post-quantum key exchange', '', 14], ['18:02:09', 'warn', 'The certificate for api.example.com expires in 11 days', '', 1], ['16:45:31', '', 'Health check recovered', 'http://nextcloud:80/status.php', 1], ['16:45:01', '', 'Configuration loaded', '', 3], ['06:00:00', '', 'Traefik version 3.8.2 started', '', 1]];
 const logs = () => l.listPage({
-  title: 'Logs', end: button({ label: 'Pause', pressed: false }),
-  tools: html`${u.search({ id: 'g-log', label: 'Search the log' })}<div class="l-push">${u.segments({ id: 'g-which', label: 'Log', value: 'traefik', options: [{ value: 'traefik', label: 'Traefik' }, { value: 'requests', label: 'Requests' }] })}</div>`,
-  body: u.entries({ label: 'Traefik log', items: [{ id: 1, time: '10:42:07', tone: 'bad', body: html`${status('bad', 'Error')} Unable to obtain a certificate for wiki.example.com`, more: u.facts([['Provider', 'letsencrypt']]) }, { id: 2, time: '10:41:30', tone: 'warn', body: html`${status('warn', 'Warning')} Server api is down`, more: u.facts([['Service', 'api']]) }, ...['Configuration loaded from manager.yml', 'Starting provider file', 'Server configuration reloaded on :443', 'Traefik version 3.8 started'].map((body, i) => ({ id: i + 3, time: '10:40:0' + (6 - i), body, more: u.facts([['Level', 'Info']]) }))] }),
+  title: 'Logs', search: u.search({ id: 'g-log', label: 'Search the log' }), end: button({ label: 'Pause' }),
+  filters: [u.segments({ id: 'g-which', label: 'Log', value: 'traefik', options: [{ value: 'traefik', label: 'Traefik' }, { value: 'requests', label: 'Requests' }] }), u.filter({ id: 'g-level', label: 'Show', options: [{ value: 'error', label: 'Error', count: 2, tone: 'bad' }, { value: 'warn', label: 'Warning', count: 2, tone: 'warn' }, { value: 'info', label: 'Info', count: 3 }, { value: 'debug', label: 'Debug', count: 1 }] })],
+  body: u.entries({ label: 'Traefik log', items: LOG.map(([time, tone, body, under, times], id) => ({ id, time, tone, body, under, end: times > 1 ? '×' + times : '', level: tone ? status(tone, tone === 'bad' ? 'Error' : 'Warning') : html`<span class="u-soft">Info</span>`, more: html`${u.facts([['Level', tone || 'info']])}${tone ? button({ label: 'Ask Assist', icon: 'spark', small: true }) : ''}` })) }),
 });
+const SERVICES = ROUTES.map(r => r.service);
 const edit = () => l.editPage({
-  id: 'g-form', trail: [{ to: 'list', label: 'Routes' }], here: 'api', title: 'Edit api', tabs: { label: 'Route api', on: 'edit', items: [{ to: 'edit', label: 'Settings' }, { to: 'log', label: "Who's requesting" }] }, end: button({ label: 'YAML', icon: 'code', small: true, pressed: false }), sideLabel: 'Test and requests',
-  body: l.stages({ label: 'Path of a request', items: [
-    { id: 'in', icon: 'door', title: 'Arrives on', passed: true, body: u.chips({ id: 'g-ep', label: 'Entry points', value: ['websecure'], options: [{ value: 'websecure', label: 'websecure, port 443' }, { value: 'web', label: 'web, port 80' }] }) },
-    { id: 'match', icon: 'route', title: 'Matches', passed: true, body: html`${l.columns(html`${u.text({ id: 'g-host', label: 'Domain', value: 'api.example.com' })}${u.select({ id: 'g-paths', label: 'Paths', value: 'prefix', options: [{ value: 'any', label: 'Any path' }, { value: 'prefix', label: 'Starts with' }, { value: 'exact', label: 'Exactly' }] })}${u.text({ id: 'g-path', label: 'Path', value: '/v1', mono: true })}`, { min: 's', gap: 3 })}${u.buttons(button({ label: 'Address', icon: 'plus', kind: 'quiet', small: true }), button({ label: 'Condition', icon: 'plus', kind: 'quiet', small: true }))}` },
-    { id: 'tls', icon: 'lock', title: 'HTTPS', passed: true, body: u.choices({ id: 'g-tls', label: 'HTTPS', bare: true, inline: true, value: 'le', options: [{ value: 'le', label: "Let's Encrypt" }, { value: 'file', label: 'Uploaded certificate' }, { value: 'off', label: 'Off' }] }) },
-    { id: 'mw', icon: 'mw', title: 'Goes through', passed: true, body: u.list({ id: 'g-chain', label: 'Middlewares, in order', items: [{ id: 'rate-limit', label: 'rate-limit', note: 'Rate limit' }, { id: 'compress', label: 'compress', note: 'Compress' }], add: 'Add middleware', quiet: true }) },
-    { id: 'out', icon: 'serv', title: 'Answered by', passed: true, body: html`${u.combo({ id: 'g-svc', aria: 'Service', value: 'api', options: ROUTES.map(r => r.service) })}${u.facts([['10.0.0.5:8080', status('ok', 'Up')], ['10.0.0.6:8080', status('bad', 'Down')]])}` },
-  ] }),
+  id: 'g-form', trail: [{ to: 'list', label: 'Routes' }], title: 'api', sideLabel: 'Test an address', tabs: { label: 'Route api', on: 'edit', items: [{ to: 'edit', label: 'Settings' }, { to: 'log', label: 'History' }, { to: 'visitors', label: "Who's requesting" }] },
+  body: html`${l.stages({ label: 'Path of a request', items: [
+    { id: 'in', icon: 'door', title: 'Arrives on', body: u.chips({ id: 'g-ep', label: 'Entry points', value: ['websecure'], options: [['websecure', 443], ['web', 80], ['postgres', 5432]].map(([value, port]) => ({ value, label: value, note: 'port ' + port })) }) },
+    { id: 'match', icon: 'route', title: 'Matches', body: html`${l.fields([u.text({ id: 'g-host', label: 'Domain', value: 'api.example.com' }), u.select({ id: 'g-paths', label: 'Paths', value: 'prefix', options: [{ value: 'any', label: 'Any path' }, { value: 'prefix', label: 'Starts with' }, { value: 'exact', label: 'Exactly' }] }), u.text({ id: 'g-path', label: 'Path', value: '/v1' })])}${l.row([button({ label: 'Condition', icon: 'plus', small: true }), button({ label: 'Address', icon: 'plus', small: true }), button({ label: 'Write by hand', small: true })])}${u.rule('Host(`api.example.com`) && PathPrefix(`/v1`)')}` },
+    { id: 'tls', icon: 'lock', title: 'HTTPS', body: html`${u.chips({ id: 'g-tls', label: 'HTTPS', one: true, value: 'file', options: [{ value: 'le', label: "Let's Encrypt" }, { value: 'file', label: 'Uploaded certificate' }, { value: 'off', label: 'Off' }] })}${u.select({ id: 'g-rules', label: 'TLS rules', options: ['default: TLS 1.2 or newer', 'modern: TLS 1.3 or newer'] })}` },
+    { id: 'mw', icon: 'mw', title: 'Goes through', body: html`${u.list({ id: 'g-chain', label: 'Middlewares, in order', items: [{ id: 'rate-limit', label: 'rate-limit', note: 'Rate limit' }] })}${u.select({ id: 'g-add', aria: 'Add a middleware', placeholder: 'Add a middleware', options: ['compress', SEC, SIGN] })}` },
+    { id: 'out', icon: 'serv', title: 'Answered by', body: html`${u.select({ id: 'g-svc', aria: 'Service', value: 'api', options: [...new Set(SERVICES)] })}${u.pairs([{ label: html`<code>http://api-1:7002</code>`, note: status('ok', 'Up') }, { label: html`<code>http://api-2:7003</code>`, note: status('bad', 'Down') }])}` },
+  ].map(x => ({ ...x, passed: true })) })}${u.text({ id: 'g-prio', label: 'Priority', number: true, short: true, placeholder: 'Automatic (44)' })}${u.more({ label: 'Advanced YAML', body: u.area({ id: 'g-yaml', aria: 'Advanced YAML', mono: true, placeholder: 'Settings that have no field here' }) })}`,
   save: u.saveBar({ save: 'Save route', to: 'list', remove: 'Delete route' }),
-  side: html`${u.section({ title: 'Test an address', body: html`${u.text({ id: 'g-test', aria: 'Web address', value: 'https://api.example.com/v1/users' })}<p>${status('ok', 'api answers')}</p>` })}${u.section({ title: 'Requests', body: u.facts([['Last hour', '410'], ['Last 24 hours', '8,502'], ['Last 7 days', '56,960']].map(([k, v]) => [k, html`<span class="u-num">${v}</span>`])) })}`,
+  side: html`${u.section({ title: 'Test an address', body: html`${u.text({ id: 'g-test', aria: 'Web address', value: 'https://api.example.com/v1/' })}${u.more({ label: 'Request details', body: u.text({ id: 'g-method', label: 'Method', value: 'GET' }) })}<div>${status('good', 'api answers')}</div>` })}${u.more({ label: 'Generated YAML', body: u.block({ id: 'g-gen', label: 'Generated YAML', body: 'http:\n  routers:\n    api:' }) })}`,
+});
+const review = () => l.editPage({
+  id: 'g-review', trail: [{ to: 'notices', label: 'Notifications' }], title: 'Review changes',
+  body: [u.changes({ id: 'c1', title: 'Route photos', note: 'edited by Sam', end: button({ label: 'Discard', small: true }), rows: [{ label: 'Middlewares', before: [SEC], after: [SEC, 'compress'] }, { label: 'Priority', after: '50' }] }), u.changes({ id: 'c2', title: 'Middleware rate-limit', note: 'edited by Sam', end: button({ label: 'Discard', small: true }), rows: [{ label: 'Extra requests allowed in a burst', before: '40', after: '60' }] })],
+  save: u.saveBar({ save: 'Apply 2 changes', cancel: 'Keep for later', to: 'overview' }),
+});
+const notices = () => l.listPage({ title: 'Notifications', body: u.notices({ items: [{ id: 'n0', title: '2 changes to review', body: 'Not live until you apply', to: 'review' }, { id: 'n1', tone: 'bad', title: "wiki isn't working", body: 'Service wiki-old is missing', to: 'edit' }, { id: 'n2', tone: 'warn', title: 'api has a server down', body: '1 of 2 servers down', to: 'edit' }, { id: 'n3', tone: 'warn', title: 'api.example.com expires in 11 days', body: 'Uploaded certificate', to: 'edit' }] }) });
+const visitors = () => l.listPage({
+  title: "Who's requesting photos", trail: [{ to: 'list', label: 'Routes' }], here: 'photos', tabs: { label: 'Route photos', on: 'visitors', items: [{ to: 'edit', label: 'Settings' }, { to: 'log', label: 'History' }, { to: 'visitors', label: "Who's requesting" }] },
+  filters: [u.segments({ id: 'g-by', label: 'Group by', value: 'address', options: [{ value: 'address', label: 'Address' }, { value: 'app', label: 'App' }] })], range: range('g-seen', [RANGES[0], RANGES[1], RANGES[3]]),
+  body: l.sides({
+    main: u.ranking({ label: 'Visitors, busiest first', items: [['192.168.1.14', 18141, 'Python script, Your network', 25], ['203.0.113.58', 9483, 'Immich on Android', 27], ['192.168.1.31', 6185, 'git, Your network', 9], ['198.51.100.7', 4123, 'Safari on iOS', 12]].map(([label, value, note, bad], id) => ({ id, label, mono: true, value, text: number(value), note, aside: bad + ' errors', asideTone: 'bad', act: 'none', on: !id })) }),
+    side: html`<h2 class="u-mono">192.168.1.14</h2>${u.facts([['App', 'Python script'], ['Requests', '18,141'], ['Errors', '25']])}<h3>Most requested</h3>${u.lines([['/api/timeline/buckets', html`<span class="u-soft">200</span>`, '9,071'], ['/login', html`<span class="u-soft">200</span>`, '4,535'], ['/robots.txt', html`<span class="u-tone u-t-warn">404</span>`, '2,721']])}`,
+  }),
 });
 const SETTINGS = [
-  { title: 'Sign-in', items: [['People', 'ppl', '2 people'], ['Passkeys', 'lock', '1 passkey'], ['Phones', 'keyi', '1 phone'], ['Sessions', 'door', '3 signed in'], ['Failed sign-ins', 'off', '4']] },
-  { title: 'Traefik', items: [['Route policies', 'shield', '2 policies'], ['Plugins', 'plug', '1 on'], ['Restart Traefik', 'wait']] },
-  { title: 'Traefik Manager', items: [['Display', 'eye', '90%'], ['Alerts', 'belli', '1 webhook'], ['Assist', 'spark', 'Off'], ['Updates', 'up', 'Up to date']] },
-].map(g => ({ ...g, items: g.items.map(([label, icon, value]) => ({ label, icon, value, to: 'setting' })) }));
+  ['Sign-in', 'lock', [['People', '3 people'], ['Passkeys', '1 passkey'], ['Phones', '2 phones'], ['Sessions', '3 signed in'], ['Sign-in rules', '45 failed sign-ins']]],
+  ['Traefik', 'route', [['Route policies', '2 policies'], ['Plugins', '0 on'], ['Request counts', 'On'], ['Restart Traefik', 'Running']]],
+  ['Manager', 'gear', [['Display', '90%'], ['Alerts', '2 webhooks'], ['History', '1 year'], ['Assist', 'Off'], ['Updates', '2 updates']]],
+].map(([title, icon, items]) => ({ title, icon, items: items.map(([label, value]) => ({ label, value, to: 'setting' })) }));
 const settings = () => l.indexPage({ title: 'Settings', groups: SETTINGS });
-const setting = () => l.settingPage({ trail: [{ to: 'index', label: 'Settings' }], title: 'Display', body: html`${u.segments({ id: 'g-zoom', label: 'Zoom', bare: false, value: '90', options: ['80', '90', '100', '115', '130'].map(value => ({ value, label: value + '%' })) })}<div>${u.toggle({ id: 'g-more', label: 'Stronger contrast' })}${u.toggle({ id: 'g-less', label: 'Less motion' })}</div>` });
-const phoneMenu = () => l.indexPage({ title: 'Menu', groups: [{ items: [{ label: 'Search', icon: 'look', to: 'menu' }, { label: 'Middlewares', icon: 'mw', value: '6', to: 'list' }, { label: 'Certificates', icon: 'cert', value: '3', to: 'list' }, { label: 'Notifications', icon: 'belli', count: 2, of: 'notifications', to: 'menu' }, { label: 'Settings', icon: 'gear', to: 'index' }] }] });
-const gate = () => l.gatePage({ title: 'Sign in', body: html`<form class="u-form" novalidate>${button({ label: 'Sign in with a passkey', icon: 'lock' })}${u.text({ id: 'g-user', label: 'Email or username' })}${u.secret({ id: 'g-pass', label: 'Password' })}${button({ label: 'Continue', kind: 'main', type: 'submit' })}</form>` });
+const people = () => l.settingPage({
+  trail: [{ to: 'index', label: 'Settings' }], title: 'People', add: { label: 'Add person', act: 'none' },
+  body: u.table({ id: 'g-people', label: 'People', columns: [{ id: 'name', label: 'Name' }, { id: 'role', label: 'Role' }, { id: 'with', label: 'Signs in with' }, { id: 'seen', label: 'Last active' }, { id: 'act', label: 'Actions', act: true }], rows: [['Sam', 'Password and TOTP, 1 passkey', 'Active now'], ['Kim', 'Password and TOTP', 'Yesterday'], ['Alex', '', 'Never']].map(([who, how, seen], i) => ({ id: who, under: who.toLowerCase() + '@example.com', cells: [who, i ? u.select({ id: 'g-role-' + i, aria: 'Role for ' + who, options: ['Viewer', 'Admin'] }) : 'Admin', how || html`<span class="u-soft">Not set up yet</span>`, seen, u.buttons(button({ label: 'New link', small: true }), i ? button({ label: 'Remove', small: true, sure: 'Confirm' }) : '')] })) }),
+});
+const ME = { name: 'Sam', note: 'Admin', items: [{ label: 'People', to: 'setting' }, { label: 'Sessions', to: 'setting' }, { label: 'Sign out', act: 'none' }] };
+const phoneMenu = () => l.menuPage({ items: [{ label: 'Middlewares', icon: 'mw', to: 'list' }, { label: 'Certificates', icon: 'cert', to: 'list' }, { label: 'Notifications', icon: 'belli', count: 4, of: 'notifications', to: 'notices' }, { label: 'Settings', icon: 'gear', to: 'index' }], me: { ...ME, end: button({ label: 'Sign out', small: true }) } });
+const gate = () => l.gatePage({ title: 'Sign in', quiet: true, body: html`${button({ label: 'Sign in with a passkey', icon: 'lock', kind: 'main' })}${u.divider('or use a password')}<form novalidate>${u.text({ id: 'g-user', label: 'Email or username' })}${u.secret({ id: 'g-pass', label: 'Password' })}${button({ label: 'Continue', type: 'submit' })}</form>` });
 const waiting = () => l.listPage({ title: 'Services', add: { label: 'Add service', act: 'none' }, body: u.loading({ rows: 6, label: 'Loading services' }) });
-const nothing = () => l.listPage({ title: 'Services', add: { label: 'Add service', act: 'none' }, body: u.empty({ title: 'No services yet' }) });
+const nothing = () => l.listPage({ title: 'Services', add: { label: 'Add service', act: 'none' }, body: u.empty({ title: 'No services yet.', act: button({ label: 'Add service' }) }) });
 
-const ME = { name: 'Sam', note: 'Admin', items: [{ label: 'Sign out', icon: 'door', act: 'none' }] };
 const NAV = [['overview', 'Overview', 'home'], ['list', 'Routes', 'route'], ['services', 'Services', 'serv'], ['middlewares', 'Middlewares', 'mw'], ['certificates', 'Certificates', 'cert'], ['log', 'Logs', 'logs']].map(([to, label, icon]) => ({ to, label, icon }));
 const inside = (on, body) => l.panelFrame({
   on, body, items: NAV, find: 'none', me: ME,
-  end: [{ to: 'menu', label: 'Notifications', icon: 'belli', count: 2, of: 'notifications' }, { to: 'index', label: 'Settings', icon: 'gear' }],
-  tabs: [...[0, 1, 2, 5].map(i => NAV[i]), { to: 'menu', label: 'Menu', icon: 'bars', alert: '2 notifications', covers: ['menu', 'index', 'middlewares', 'certificates'] }],
+  end: [{ to: 'notices', label: 'Notifications', icon: 'belli', count: 4, of: 'notifications' }, { to: 'index', label: 'Settings', icon: 'gear' }],
+  tabs: [...[0, 1, 2, 5].map(i => NAV[i]), { to: 'menu', label: 'Menu', icon: 'bars', alert: '4 notifications', covers: ['menu', 'index', 'notices', 'middlewares', 'certificates'] }],
 });
 
+export const pick = id => { S.selected = S.selected === id ? '' : id; };
 export const LAYOUTS = {
-  overview: { title: 'Overview', use: 'The first screen', screen: () => inside('overview', l.overviewPage({ figures: figures(), range: range('g-time'), graph: graph(), map: map(), phone: busiest() })) },
+  overview: { title: 'Overview', use: 'The first screen', screen: () => inside('overview', overview()) },
   list: { title: 'List', use: 'Routes, Services, Middlewares, Certificates', screen: () => inside('list', routes()) },
-  log: { title: 'List, as a log', use: "Logs, Who's requesting", screen: () => inside('log', logs()) },
-  edit: { title: 'Editor', use: 'Route, service, middleware, certificate, Review changes', screen: () => inside('list', edit()) },
-  index: { title: 'Index', use: 'Settings, and Menu on a phone', screen: () => inside('index', settings()) },
-  setting: { title: 'Single setting', use: 'Every page inside Settings', screen: () => inside('index', setting()) },
+  log: { title: 'List, as a log', use: 'Logs', screen: () => inside('log', logs()) },
+  notices: { title: 'List, as notices', use: 'Notifications', screen: () => inside('notices', notices()) },
+  visitors: { title: 'List beside a detail', use: "Who's requesting", screen: () => inside('list', visitors()) },
+  edit: { title: 'Editor', use: 'Route, service, middleware, certificate', screen: () => inside('list', edit()) },
+  review: { title: 'Editor, as a review', use: 'Review changes', screen: () => inside('notices', review()) },
+  index: { title: 'Cards', use: 'Settings', screen: () => inside('index', settings()) },
+  setting: { title: 'Single setting', use: 'Every page inside Settings', screen: () => inside('index', people()) },
   menu: { title: 'Phone menu', use: 'What the bottom bar leaves out', screen: () => inside('menu', phoneMenu()) },
   gate: { title: 'Sign-in', use: 'Sign-in, code, account setup', screen: gate },
   loading: { title: 'Waiting', use: 'Any list before its data arrives', screen: () => inside('services', waiting()) },
