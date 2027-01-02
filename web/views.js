@@ -11,8 +11,6 @@ export const S = {
   prefs: { zoom: '90', contrast: '', motion: '' },
 };
 
-export const e = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-export const ic = n => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 export const many = (n, w, p) => `${n} ${n === 1 ? w : p || w + 's'}`;
 export const isAdmin = () => S.D.me.role === 'admin';
 const cap = s => s[0].toUpperCase() + s.slice(1);
@@ -44,7 +42,6 @@ export const blankRoute = () => {
 };
 
 const stOf = it => [it.status.level, it.status.text];
-export const fld = (i, label, html, hint, err) => `<div class="f"><label for="${i}">${label}</label>${hint ? `<span class="hint" id="${i}-h">${hint}</span>` : ''}${html}${err ? `<span class="err" id="${i}-e">${ic('bad')}${e(err)}</span>` : ''}</div>`;
 const plain = 'autocomplete="off" autocapitalize="none" spellcheck="false"';
 const PAGE = { 'request-counts': 'Turn on request counts', overview: 'Overview', routes: 'Routes', services: 'Services', middlewares: 'Middlewares', certificates: 'Certificates', preferences: 'Settings', access: 'People and sign-in', alerts: 'Alerts', phones: 'Phones', passkeys: 'Passkeys', sessions: 'Sessions', 'failed-sign-ins': 'Failed sign-ins', policies: 'Route policies', plugins: 'Plugins', assist: 'Assist', updates: 'Updates', restart: 'Restart Traefik' };
 const changed = c => c ? u.tag(c === 'added' ? 'New, not applied' : 'Edited, not applied', { tone: 'new' }) : '';
@@ -544,7 +541,7 @@ V.sessions = () => {
       x.current ? '' : u.button({ label: 'Sign out', act: 'endsession', small: true, data: { id: x.id }, attrs: { 'aria-label': `Sign out ${app}, ${x.address}` } })] }; }),
   }) })}
  ${u.section({ title: 'Sign out everywhere', body: html`<div>${u.check({ id: 'endhere', label: 'This browser too' })}${l.phones ? u.check({ id: 'endphones', label: `Remove my ${phones} too` }) : ''}</div>${u.buttons(u.button({ label: 'Sign out everywhere', sure: 'Confirm', act: 'endall' }))}` })}
- ${l.password ? u.section({ title: 'Change password', body: u.form({ id: 'passf', body: html`<div id="passerr" data-keep></div>${secret('pold', 'Current password', 'current-password')}${secret('pnew', 'New password', 'new-password', 'At least 12 characters. Signs out your other browsers.')}${l.phones ? u.check({ id: 'passphones', label: `Remove my ${phones} too` }) : ''}${u.buttons(u.button({ label: 'Change password', kind: 'main', type: 'submit' }))}` }) }) : ''}`);
+ ${l.password ? u.section({ title: 'Change password', body: u.form({ id: 'passf', body: html`<div id="passerr" class="u-slot" data-keep></div>${secret('pold', 'Current password', 'current-password')}${secret('pnew', 'New password', 'new-password', 'At least 12 characters. Signs out your other browsers.')}${l.phones ? u.check({ id: 'passphones', label: `Remove my ${phones} too` }) : ''}${u.buttons(u.button({ label: 'Change password', kind: 'main', type: 'submit' }))}` }) }) : ''}`);
 };
 const since = t => {
   const m = Math.round((Date.now() - new Date(t)) / 6e4), f = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
@@ -561,7 +558,7 @@ V.alerts = () => {
 };
 V.phones = () => {
   const l = S.phones, p = S.pair;
-  return inSettings('phones', u.section({ title: 'Phones', end: u.button({ label: 'Add phone', icon: 'plus', kind: 'main', act: 'addphone' }), body: html`${p ? html`<div id="pair" tabindex="-1">${u.note({ tone: 'key', body: html`In the Traefik Manager app, choose <b>Scan a QR code</b>. The code works once, for 5 minutes.<img class="qr" src="${p.qr}" alt="QR code that signs in the app" width="220" height="220">`, act: u.buttons(html`<a class="u-btn u-plain" href="${p.link}">Open in the app on this phone</a>`, u.button({ label: 'Done', act: 'donephone' })) })}</div>` : ''}${!l ? waiting() : u.table({
+  return inSettings('phones', u.section({ title: 'Phones', end: u.button({ label: 'Add phone', icon: 'plus', kind: 'main', act: 'addphone' }), body: html`${p ? html`<div id="pair" tabindex="-1">${u.note({ tone: 'key', body: html`In the Traefik Manager app, choose <b>Scan a QR code</b>. The code works once, for 5 minutes.${u.qr({ src: p.qr, label: 'QR code that signs in the app' })}`, act: u.buttons(html`<a class="u-btn u-plain" href="${p.link}">Open in the app on this phone</a>`, u.button({ label: 'Done', act: 'donephone' })) })}</div>` : ''}${!l ? waiting() : u.table({
     id: 'phones', label: 'Phones', empty: u.empty({ title: 'No phones yet' }), columns: [{ id: 'name', label: 'Name' }, { id: 'who', label: 'Person' }, { id: 'seen', label: 'Last used' }, ACTIONS],
     rows: l.map(x => ({ id: x.id, cells: [x.name, x.person, since(x.seen), remove('delphone', x.id, x.name)] })),
   })}` }));
@@ -589,7 +586,7 @@ export const pluginPage = id => {
   if (!isAdmin()) return page(soft('Only admins can see this.'));
   if (!d) return page(waiting());
   const o = S.pform ||= { on: d.plugin.on, settings: Object.fromEntries(d.fields.map(f => [f.key, f.value])) };
-  return page(u.form({ id: 'plugf', body: html`<div id="perr"></div>${d.plugin.reachable ? '' : u.note({ tone: 'warn', body: 'The plugin is not reachable, so it can only be turned off.' })}${u.toggle({ id: 'pon', label: 'Turn on', on: o.on })}${d.fields.map(f => pluginField(f, o))}
+  return page(u.form({ id: 'plugf', body: html`<div id="perr" class="u-slot"></div>${d.plugin.reachable ? '' : u.note({ tone: 'warn', body: 'The plugin is not reachable, so it can only be turned off.' })}${u.toggle({ id: 'pon', label: 'Turn on', on: o.on })}${d.fields.map(f => pluginField(f, o))}
  ${d.plugin.reachable ? u.text({ id: 'pback', label: 'Redirect address to give your provider', value: d.callback, fixed: true, mono: true, copy: true }) : ''}${u.saveBar({ save: 'Save plugin', to: 'plugins' })}` }));
 };
 const AI = { anthropic: 'Anthropic', gemini: 'Google Gemini', openai: 'Other (OpenAI compatible)' };
@@ -601,7 +598,7 @@ V.assist = () => {
   if (!was) return page(waiting());
   const o = S.aform ||= { on: was.on, provider: was.provider, address: was.address, model: was.model || AI_MODEL[was.provider], key: '' }, other = o.provider === 'openai';
   const model = { id: 'amodel', label: 'Model', value: o.model, data: { af: 'model' } };
-  return page(u.form({ id: 'assistf', body: html`<div id="aerr"></div>${u.toggle({ id: 'aon', label: 'Turn on', on: o.on, data: { af: 'on' } })}
+  return page(u.form({ id: 'assistf', body: html`<div id="aerr" class="u-slot"></div>${u.toggle({ id: 'aon', label: 'Turn on', on: o.on, data: { af: 'on' } })}
  ${u.select({ id: 'aprov', label: 'Provider', options: from(AI), value: o.provider, data: { af: 'provider' } })}
  ${other ? u.text({ id: 'aaddr', label: 'Address', type: 'url', value: o.address, placeholder: 'https://api.openai.com/v1', data: { af: 'address' } }) : ''}
  ${u.secret({ id: 'akey', label: 'API key', optional: other, value: o.key, saved: was.hasKey && was.provider === o.provider && was.address === o.address, data: { af: 'key' } })}
@@ -725,32 +722,42 @@ V.restart = () => {
 
 export const NAV = [['overview', 'Overview', 'home'], ['routes', 'Routes', 'route'], ['services', 'Services', 'serv'], ['middlewares', 'Middlewares', 'mw'], ['certificates', 'Certificates', 'cert'], ['logs', 'Logs', 'logs']];
 export const navList = () => NAV.filter(n => n[0] !== 'logs' || isAdmin());
-const mark = '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="7" fill="var(--key)"/><path d="M18 30V7M18 10h8l3 3-3 3h-8M18 18h-8l-3 3 3 3h8" fill="none" stroke="var(--keyink)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg>';
-const initials = n => n.split(/\s+/).map(w => [...w][0] || '').slice(0, 2).join('').toUpperCase();
-export const shell = () => {
-  const m = S.D.me;
-  return `<a class="skip" href="#main" data-a="skip">Skip to main content</a><div id="app"><nav id="nav" aria-label="Main"><div class="brand">${mark}<span>Traefik Manager</span></div><button id="find" data-a="find">${ic('look')}<span>Search</span><kbd>Ctrl K</kbd></button><ul>${navList().map(([h, t, i]) => `<li><a href="#${h}" data-nav="${h}">${ic(i)}<span>${t}</span></a></li>`).join('')}</ul><p class="foot"></p><div class="navend"><button id="bell" class="bare" popovertarget="notes">${ic('belli')}<span>Notifications</span><span class="pend" id="belln"></span></button><a id="setl" class="btn bare" href="#preferences" data-nav="preferences">${ic('gear')}<span>Settings</span></a><button id="who" class="bare" popovertarget="me" aria-label="Account: ${e(m.name)}, ${SHORT[m.role]}"><span class="av" aria-hidden="true">${e(initials(m.name))}</span><span><b>${e(m.name)}</b><small>${SHORT[m.role]}</small></span>${ic('more')}</button></div><div id="me" popover role="region" aria-label="Your account"><p><b>${e(m.name)}</b><br><span class="soft">${SHORT[m.role]}</span></p>${isAdmin() ? '<a class="btn" href="#access">People and sign-in</a>' : ''}<button data-a="out">Sign out</button></div><div id="notes" popover role="region" aria-labelledby="nh"></div></nav>
- <div><header id="top"><button id="menu" class="icon" data-a="menu" aria-expanded="false" aria-controls="nav" aria-label="Menu">${ic('bars')}</button><a class="brand" href="#overview">${mark}<span>Traefik Manager</span></a><button class="icon" data-a="find" aria-label="Search">${ic('look')}</button></header><div id="keepbox"></div><main id="main" tabindex="-1"></main></div></div>`;
+const mark = raw('<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="7" fill="var(--key)"/><path d="M18 30V7M18 10h8l3 3-3 3h-8M18 18h-8l-3 3 3 3h8" fill="none" stroke="var(--keyink)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg>');
+const name = to => u.brand({ label: 'Traefik Manager', mark, to });
+const SETTINGS = ['access', 'alerts', 'phones', 'passkeys', 'sessions', 'failed-sign-ins', 'policies', 'plugins', 'assist', 'updates', 'restart'];
+const placeOf = v => { const at = screenOf(v)?.list || (pluginId(v) ? 'plugins' : visitsOf(v) != null ? 'overview' : v); return at === 'request-counts' ? 'routes' : SETTINGS.includes(at) ? 'preferences' : at; };
+const notices = () => {
+  const go = x => x.kind === 'file' || x.kind === 'overview' ? {} : x.kind === 'tls/certificates' ? { to: 'certificates', label: 'View certificates' } : { to: linkTo(x.kind, x.name), label: 'Open ' + bare(x.name) };
+  const changes = S.D.changes.length;
+  return [...(changes ? [{ tone: 'new', icon: 'wait', title: many(changes, 'pending change'), to: 'changes', label: 'Review', main: true }] : []), ...S.D.notifications.map(x => ({ tone: x.level, title: x.title, body: x.text, ...go(x) }))];
 };
-export const notes = () => {
-  const l = S.D.notifications, p = S.D.changes.length, n = l.length + (p ? 1 : 0);
-  const go = x => x.kind === 'file' || x.kind === 'overview' ? '' : x.kind === 'tls/certificates' ? ['certificates', 'View certificates'] : [linkTo(x.kind, x.name), 'Open ' + bare(x.name)];
-  return [n, `<div class="nt"><h2 id="nh">Notifications</h2><button class="icon bare" id="notesx" popovertarget="notes" popovertargetaction="hide" aria-label="Close notifications">${ic('x')}</button></div>${n ? `<ul>${p ? `<li class="pending">${ic('wait')}<div><h3>${many(p, 'pending change')}</h3><a class="btn go" href="#changes">Review</a></div></li>` : ''}${l.map(x => { const g = go(x); return `<li class="${x.level}">${ic(x.level)}<div><h3>${e(x.title)}</h3>${x.text ? `<p class="soft any">${e(x.text)}</p>` : ''}${g ? `<a class="btn" href="#${g[0]}">${e(g[1])}</a>` : ''}</div></li>`; }).join('')}</ul>` : '<p class="soft none">Nothing needs fixing.</p>'}`];
+export const shell = () => {
+  const { me } = S.D, news = notices(), n = news.length, on = placeOf(S.view);
+  const find = more => u.button({ label: 'Search', icon: 'look', act: 'find', ...more });
+  return u.frame({ id: 'app', main: 'main',
+    side: u.sidebar({ id: 'nav', label: 'Main', on,
+      top: html`${name()}${find({ id: 'find', keys: ['Ctrl K'] })}`,
+      items: navList().map(([to, label, icon]) => ({ to, label, icon })),
+      end: html`${u.button({ id: 'bell', label: 'Notifications', icon: 'belli', panel: 'notes', count: n })}${u.panel({ id: 'notes', title: 'Notifications', side: 'beside', wide: true, body: u.notices({ items: news, none: 'Nothing needs fixing.' }) })}${u.links([{ to: 'preferences', label: 'Settings', icon: 'gear' }], on)}${u.account({ id: 'me', name: me.name, note: SHORT[me.role], items: [...(isAdmin() ? [{ label: 'People and sign-in', icon: 'ppl', to: 'access' }] : []), { label: 'Sign out', icon: 'door', act: 'out' }] })}` }),
+    top: html`${u.button({ id: 'menu', label: n ? `Menu, ${many(n, 'notification')}` : 'Menu', icon: 'bars', only: true, drawer: 'nav', dot: n > 0, tip: '' })}${name('overview')}${find({ only: true })}`,
+    bar: html`<div id="keepbox" data-keep></div>` });
 };
 
 const SSO_FAILED = { provider: 'The sign-in provider did not answer as expected. Try again, or use your password.', expired: 'Sign-in took too long. Try again.', email: "Your provider hasn't verified your email address.", unknown: 'No account here uses that email address. Ask an admin to add you.' };
 export const gerr = t => String(html`<p class="u-error" role="alert">${u.icon('bad')}<span>${t}</span></p>`);
 export const gate = () => {
-  const g = S.gate, code = l => fld('code', l, '<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7">');
-  const err = `<div id="gerr">${g.error ? gerr(g.error) : ''}</div>`, key = g.passkeys && window.PublicKeyCredential, sso = g.plugins?.length || key;
+  const g = S.gate, key = g.passkeys && window.PublicKeyCredential, sso = g.plugins?.length || key;
+  const err = html`<div id="gerr" class="u-slot">${g.error ? raw(gerr(g.error)) : ''}</div>`, title = t => html`<h1 tabindex="-1">${t}</h1>`;
+  const submit = (label, kind = 'main') => u.button({ label, kind, type: 'submit' });
+  const code = label => u.text({ id: 'code', label, mode: 'numeric', attrs: { name: 'code', autocomplete: 'one-time-code', maxlength: 7 } });
   const body = {
-    password: () => `<h1 tabindex="-1">Sign in</h1>${sso ? `${key ? `<button class="go" data-a="passkey">${ic('lock')}Sign in with a passkey</button>` : ''}${g.plugins.map(p => `<a class="btn${key ? '' : ' go'}" href="/auth/start/${e(p.id)}">${ic('keyi')}${e(p.button)}</a>`).join('')}<p class="or">or use a password</p>` : ''}${g.needsFirstAdmin ? '<p>There is no account yet. Open the setup link that the manager printed in its log.</p>' : `<form id="signin" novalidate>${err}${fld('user', 'Email or username', '<input id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false">')}<div class="f"><label for="pass">Password</label><div class="srow"><input id="pass" name="password" type="password" autocomplete="current-password"><button type="button" data-a="peek" aria-pressed="false">Show</button></div></div><button class="${sso ? '' : 'go'}">Continue</button></form>`}`,
-    code: () => `<h1 tabindex="-1">Enter your code</h1><form id="codef" novalidate>${err}${code('6-digit code')}<button class="go">Sign in</button><button type="button" class="bare" data-a="gate">Back</button></form>`,
-    offline: () => `<h1 tabindex="-1">The panel didn't load</h1>${err}<button class="go" data-a="retry">Try again</button>`,
-    badlink: () => `<h1 tabindex="-1">This link doesn't work</h1><p>${e(g.error)}</p><button data-a="gate">Go to sign-in</button>`,
-    setup: () => `<h1 tabindex="-1">${g.first ? 'Create the first admin' : 'Set up your account'}</h1><form id="setup" novalidate>${err}${g.first ? fld('sname', 'Name', '<input id="sname" autocomplete="name">') + fld('semail', 'Email', '<input id="semail" type="email" autocomplete="username">') : fld('semail', 'Email', `<input id="semail" name="username" type="email" autocomplete="username" value="${e(g.email)}" data-fixed aria-describedby="semail-h">`, 'Set by your admin.')}${fld('np', 'New password', '<input id="np" type="password" autocomplete="new-password" aria-describedby="np-h">', 'At least 12 characters.')}<div class="f"><h2>Add this panel to your authenticator app</h2><img class="qr" src="${e(g.qr)}" alt="QR code for your authenticator app"><p>Setup key: <code id="skey">${e(g.secret.replace(/(.{4})(?=.)/g, '$1 '))}</code></p><button type="button" data-a="copykey">Copy setup key</button></div>${code('6-digit code from the app')}<button class="go">Finish and sign in</button></form>`,
+    password: () => html`${title('Sign in')}${sso ? html`${key ? u.button({ label: 'Sign in with a passkey', icon: 'lock', kind: 'main', act: 'passkey' }) : ''}${(g.plugins || []).map(p => u.button({ label: p.button, icon: 'keyi', kind: key ? 'plain' : 'main', href: '/auth/start/' + encodeURIComponent(p.id) }))}${u.divider('or use a password')}` : ''}${g.needsFirstAdmin ? html`<p>There is no account yet. Open the setup link that the manager printed in its log.</p>` : u.form({ id: 'signin', body: html`${err}${u.text({ id: 'user', label: 'Email or username', attrs: { name: 'username', autocomplete: 'username' } })}${u.secret({ id: 'pass', label: 'Password', attrs: { name: 'password', autocomplete: 'current-password' } })}${submit('Continue', sso ? 'plain' : 'main')}` })}`,
+    code: () => html`${title('Enter your code')}${u.form({ id: 'codef', body: html`${err}${code('6-digit code')}${submit('Sign in')}${u.button({ label: 'Back', kind: 'quiet', act: 'gate' })}` })}`,
+    offline: () => html`${title("The panel didn't load")}${err}${u.button({ label: 'Try again', kind: 'main', act: 'retry' })}`,
+    badlink: () => html`${title("This link doesn't work")}<p>${g.error}</p>${u.button({ label: 'Go to sign-in', act: 'gate' })}`,
+    setup: () => html`${title(g.first ? 'Create the first admin' : 'Set up your account')}${u.form({ id: 'setup', body: html`${err}${g.first ? html`${u.text({ id: 'sname', label: 'Name', attrs: { autocomplete: 'name', autocapitalize: 'words' } })}${u.text({ id: 'semail', label: 'Email', type: 'email', attrs: { autocomplete: 'username' } })}` : u.text({ id: 'semail', label: 'Email', type: 'email', value: g.email, hint: 'Set by your admin.', attrs: { name: 'username', autocomplete: 'username', 'data-fixed': true } })}${u.secret({ id: 'np', label: 'New password', hint: 'At least 12 characters.', attrs: { autocomplete: 'new-password' } })}${u.section({ title: 'Add this panel to your authenticator app', body: html`${u.qr({ src: g.qr, label: 'QR code for your authenticator app' })}${u.block({ id: 'skey', label: 'Setup key', body: g.secret.replace(/(.{4})(?=.)/g, '$1 '), copies: g.secret })}` })}${code('6-digit code from the app')}${submit('Finish and sign in')}` })}`,
   }[g.step]();
-  return `<div id="gate"><div class="art"><svg viewBox="0 0 600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g fill="none" stroke-width="46" stroke="#121417"><path d="M-40 760C260 760 200 450 340 450S480 170 680 170"/><path d="M-40 450H680"/><path d="M-40 140C240 140 200 450 340 450S460 730 680 730"/></g><g fill="none" stroke="#e6e8eb" stroke-width="5" stroke-dasharray="26 22"><path d="M-40 760C260 760 200 450 340 450S480 170 680 170"/><path d="M-40 140C240 140 200 450 340 450S460 730 680 730"/></g><circle cx="340" cy="450" r="62" fill="#121417"/><circle cx="340" cy="450" r="34" fill="var(--key)"/></svg></div><main id="main"><div class="brand">${mark}<span>Traefik Manager</span></div>${body}</main></div>`;
+  return u.gate({ id: 'gate', brand: name(), body, art: raw(`<svg viewBox="0 0 600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g fill="none" stroke-width="46" stroke="#121417"><path d="M-40 760C260 760 200 450 340 450S480 170 680 170"/><path d="M-40 450H680"/><path d="M-40 140C240 140 200 450 340 450S460 730 680 730"/></g><g fill="none" stroke="#e6e8eb" stroke-width="5" stroke-dasharray="26 22"><path d="M-40 760C260 760 200 450 340 450S480 170 680 170"/><path d="M-40 140C240 140 200 450 340 450S460 730 680 730"/></g><circle cx="340" cy="450" r="62" fill="#121417"/><circle cx="340" cy="450" r="34" fill="var(--key)"/></svg>`) });
 };
 export const ssoFailed = k => SSO_FAILED[k] || SSO_FAILED.provider;
 export const asYaml = d => yaml(d.type ? middlewareDef(d) : serviceDef(d));

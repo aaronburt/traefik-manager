@@ -1,7 +1,7 @@
 import { TYPES, CONDITIONS, condition, conditionsFor, isKeyed, newAddress, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, codes, showAddr, PAGE_HTML } from './model.js';
-import { S, V, e, ic, many, all, find, id, form, screen, screenOf, shell, notes, gate, gerr, ssoFailed, pluginId, pluginPage, shortText, visitsOf, routeFlow, tryUrl, tryAs, tryResult, breachList, asRoute, asYaml, tlsRules, isAdmin, navList, logRows, AI_MODEL } from './views.js';
+import { S, V, many, all, find, id, form, screen, screenOf, shell, gate, gerr, ssoFailed, pluginId, pluginPage, shortText, visitsOf, routeFlow, tryUrl, tryAs, tryResult, breachList, asRoute, asYaml, tlsRules, isAdmin, navList, logRows, AI_MODEL } from './views.js';
 
-import { patch, toast as show, editors } from './ui/ui.js';
+import { html, patch, toast as show, say, drawer, finder, banner, button, buttons, editors } from './ui/ui.js';
 
 const $ = s => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -129,7 +129,6 @@ const update = () => {
 let running = '', gone = null;
 const hush = () => { gone?.(); gone = null; };
 const toast = (msg, label, run) => { hush(); gone = show(msg, { label, run }); };
-const say = t => { $('#say').textContent = ''; setTimeout(() => { $('#say').textContent = t; }, 30); };
 let busy = false;
 const bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 const text64 = b => btoa(Array.from(new Uint8Array(b), c => String.fromCharCode(c)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -153,10 +152,9 @@ const askPasskey = async (o, make, signal) => {
 const run = async (button, fn, onError = x => toast(x.message)) => {
   if (busy) return;
   busy = true;
-  const spins = button?.matches?.('.u-btn');
-  if (spins) button.setAttribute('aria-busy', 'true'); else if (button) button.disabled = true;
+  button?.setAttribute('aria-busy', 'true');
   try { await fn(); } catch (x) { if (!(x instanceof Failed)) { console.error(x); x = new Failed(0, 'Something went wrong in this page. Reload it and try again.'); } if (S.D || S.gate) onError(x); }
-  finally { busy = false; if (spins) button.removeAttribute('aria-busy'); else if (button?.isConnected) button.disabled = false; }
+  finally { busy = false; button?.removeAttribute('aria-busy'); }
 };
 const passkey = async (button, path, make, done, onError) => {
   dropPasskey();
@@ -177,20 +175,18 @@ const keepBar = () => {
   const box = $('#keepbox'); if (!box) return;
   const l = S.D?.lastApplied, left = l?.confirmBy ? Math.ceil((new Date(l.confirmBy) - Date.now()) / 1000) : 0;
   const key = offline ? 'offline' : left > 0 ? l.id : '';
-  if (box.dataset.key !== key) {
-    box.dataset.key = key;
-    box.innerHTML = !key ? '' : `<div id="keep"${offline ? ' role="status"' : ' role="alert"'}><p>${offline ? "<b>The panel can't be reached.</b> Trying again." : `<b>Can you still use this page?</b> The change is undone in <span id="secs" aria-hidden="true"></span><span class="vh">about a minute</span> unless you keep it.`}</p>${offline || !isAdmin() ? '' : `<button class="go" data-a="keep" data-id="${e(l.id)}">Keep changes</button><button data-a="undo" data-id="${e(l.id)}">Undo now</button>`}</div>`;
+  if (box.dataset.shows !== key) {
+    box.dataset.shows = key;
+    const acts = offline || !isAdmin() ? '' : buttons(button({ label: 'Keep changes', kind: 'main', act: 'keep', data: { id: l?.id } }), button({ label: 'Undo now', act: 'undo', data: { id: l?.id } }));
+    box.innerHTML = !key ? '' : offline ? banner({ body: html`<b>The panel can't be reached.</b> Trying again.` }) : banner({ role: 'alert', body: html`<b>Can you still use this page?</b> The change is undone in <span id="secs" aria-hidden="true"></span><span class="u-hide">about a minute</span> unless you keep it.`, acts });
   }
   if (!offline && left > 0) { $('#secs').textContent = many(left, 'second'); setTimeout(keepBar, 1000); }
 };
 
-let noteHtml = '';
 const frame = () => {
-  const [n, html] = notes(), list = $('#notes');
-  $('#belln').textContent = n; $('#belln').classList.toggle('zero', !n);
-  $('#bell').setAttribute('aria-label', `Notifications, ${n}`);
-  $('#menu').setAttribute('aria-label', n ? `Menu, ${many(n, 'notification')}` : 'Menu'); $('#menu').classList.toggle('dot', !!n);
-  if (html !== noteHtml || !list.innerHTML) { const had = list.contains(document.activeElement); noteHtml = html; list.innerHTML = html; if (had) $('#notesx').focus(); }
+  const had = $('#notes')?.contains(document.activeElement);
+  patch($('#root'), shell());
+  if (had && document.activeElement === document.body) $('#notes button').focus();
   keepBar();
 };
 let showing = 0;
@@ -219,10 +215,18 @@ const storePage = async d => {
   const r = await api('POST', '/api/error-pages', { name: d.id || d.name, html: d.html, service: d.service || '' });
   Object.assign(d, r, { page: r.query.split('/')[2], kept: d.html });
 };
-let drawn = '';
+let drawn = '', step = '';
+const drawGate = focus => {
+  const typed = step === S.gate.step ? [...document.querySelectorAll('#gate input')].map(x => [x.id, x.value]) : null;
+  if (typed) patch($('#root'), gate()); else $('#root').innerHTML = gate();
+  for (const [i, v] of typed || []) if ($('#' + i)) $('#' + i).value = v;
+  step = S.gate.step;
+  document.title = (step === 'offline' ? 'Not loaded' : 'Sign in') + ' | Traefik Manager';
+  if (!typed || focus) $(focus || 'h1')?.focus();
+};
 const render = focus => {
-  if (S.gate) { $('#root').innerHTML = gate(); document.title = (S.gate.step === 'offline' ? 'Not loaded' : 'Sign in') + ' | Traefik Manager'; $(focus || 'h1')?.focus(); return; }
-  if (!$('#app')) { $('#root').innerHTML = shell(); noteHtml = drawn = ''; }
+  if (S.gate) return drawGate(focus);
+  if (!$('#app')) { $('#root').innerHTML = shell(); drawn = step = ''; }
   const sc = screenOf(S.view);
   const plug = pluginId(S.view);
   const seen = visitsOf(S.view);
@@ -234,8 +238,6 @@ const render = focus => {
   } else $('#main').innerHTML = sc ? screen(sc) : plug ? pluginPage(plug) : seen != null ? V.visitors(seen) : V[S.view]();
   if (!again) document.dispatchEvent(new Event('ui-patched'));
   drawn = S.view;
-  const list = sc ? sc.list : plug ? 'plugins' : seen != null ? 'overview' : S.view, sec = list === 'request-counts' ? 'routes' : ['access', 'alerts', 'phones', 'passkeys', 'sessions', 'failed-sign-ins', 'policies', 'plugins', 'assist', 'updates', 'restart'].includes(list) ? 'preferences' : list;
-  document.querySelectorAll('[data-nav]').forEach(a => a.dataset.nav === sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   frame();
   if (sc) { loadFull(sc); loadPage(); if (!again || !$('#shown iframe')) showPage(); }
   if ($('#try')) testAddress();
@@ -312,7 +314,6 @@ const testAddress = () => {
   }, 300);
 };
 
-const menu = o => { const n = $('#nav'); if (!n) return; n.classList.toggle('open', o); $('#menu').setAttribute('aria-expanded', o); };
 const go = h => location.hash === '#' + h ? nav() : location.hash = h;
 const back = () => { const c = screenOf(S.view); delete S.forms[S.view]; go(c?.list || 'overview'); };
 const nav = first => {
@@ -338,9 +339,9 @@ const nav = first => {
     }
     if (screenOf(h) || h === 'changes') hush();
   }
-  for (const x of ['#notes', '#me']) try { $(x)?.hidePopover(); } catch { }
+  document.querySelectorAll('.u-pop:popover-open').forEach(x => x.hidePopover());
   dropPasskey();
-  S.view = h; menu(false);
+  S.view = h; drawer();
   if (first) render(); else { render('#main h1'); scrollTo(0, 0); }
   if (h === 'access' && isAdmin()) loadPeople(S.link && '#link');
   if (h === 'alerts' && isAdmin()) loadHooks();
@@ -465,10 +466,10 @@ const toGate = async (g = {}) => {
   dropPasskey();
   clearTimeout(timer);
   Object.assign(S, { D: null, view: '', forms: {}, full: null, people: null, hooks: null, settings: null, passkeys: null, sessions: null, failed: null, plugins: null, plugin: null, assist: null, aform: null, answers: new Map(), updates: null, pform: null, link: null, restart: null, gate: { step: 'password', ...g } });
-  stream?.end(); offline = false; noteHtml = ''; hush(); if ($('#pal').open) $('#pal').close();
+  stream?.end(); offline = false; hush(); $('.u-finder')?.close();
   const mine = S.gate;
   render();
-  try { const o = await api('GET', '/api/sign-in'); if (S.gate !== mine) return; Object.assign(mine, o); if ((o.plugins.length || o.passkeys || o.needsFirstAdmin) && mine.step === 'password') { const typed = ['user', 'pass'].map(i => [i, $('#' + i)?.value]), at = document.activeElement?.id; render(); for (const [i, v] of typed) if (v && $('#' + i)) $('#' + i).value = v; if (at === 'user' || at === 'pass') $('#' + at)?.focus(); } }
+  try { const o = await api('GET', '/api/sign-in'); if (S.gate !== mine) return; Object.assign(mine, o); if ((o.plugins.length || o.passkeys || o.needsFirstAdmin) && mine.step === 'password') render(); }
   catch (x) { if (S.gate === mine) $('#gerr') && ($('#gerr').innerHTML = gerr(x.message)); }
 };
 const startSetup = async token => {
@@ -658,8 +659,7 @@ const copy = async (from, done) => {
 
 const edit = (fn, focus) => { const d = form(); fn(d); d.dirty = true; render(focus); };
 const ACT = {
-  leave: () => go(V[S.from] ? S.from : 'overview'), cancel: back, skip: () => $('#main').focus(),
-  menu: () => { const o = !$('#nav').classList.contains('open'); menu(o); if (o) $('#nav a').focus(); },
+  leave: () => go(V[S.from] ? S.from : 'overview'), cancel: back,
   quiet: () => { S.quiet = !S.quiet; redraw(); }, mwmore: t => { const k = t.dataset.id; S.mwOpen[k] = !S.mwOpen[k]; redraw(); },
   clear: () => { Object.assign(S.lists[S.view], { q: '', page: 1 }, S.lists[S.view].levels ? { levels: [] } : {}); render('#q'); },
   remove: t => { const [p, w] = t.dataset.kind.split('/'), it = find(p, w, t.dataset.name); if (it) removeItem(null, it.kind, it, () => render('#main h1')); },
@@ -703,12 +703,7 @@ const ACT = {
   }),
   out: () => run(null, async () => { stream?.end(); await api('POST', '/api/sign-out'); history.replaceState(null, '', '#overview'); toGate(); }),
   gate: () => toGate(),
-  retry: b => run(b, () => { b.textContent = 'Loading'; return enter(); }, notLoaded),
-  copykey: async t => {
-    try { await navigator.clipboard.writeText(S.gate.secret); t.textContent = 'Copied'; say('Setup key copied'); }
-    catch { getSelection().selectAllChildren($('#skey')); say('Setup key selected. Copy it from the page.'); }
-  },
-  peek: t => { const p = $('#pass'), s = p.type === 'password'; p.type = s ? 'text' : 'password'; t.textContent = s ? 'Hide' : 'Show'; t.setAttribute('aria-pressed', s); },
+  retry: b => run(b, enter, notLoaded),
   reset: t => run(t, async () => { const p = S.people.find(p => p.id === t.dataset.id), r = await api('POST', `/api/people/${enc(p.id)}/reset`); S.link = { name: p.name, url: r.setupLink }; render('#link'); }),
   delperson: t => {
     const i = t.dataset.id;
@@ -748,7 +743,7 @@ const ACT = {
     const i = t.dataset.id;
     startUpdates(t, '/api/updates/' + i);
   },
-  find: () => palette(), pick: t => pick(t.dataset.h), palx: () => $('#pal').close(),
+  find: () => search(),
 };
 const code = () => $('#code').value.replace(/\s/g, '');
 const badCode = () => { if (/^\d{6}$/.test(code())) return false; gateErr('#code')({ message: 'Enter all 6 digits of the code.' }); return true; };
@@ -784,43 +779,25 @@ const SUBMIT = {
   },
 };
 
-let pi = 0, pl = [];
-const palList = q => {
-  const l = [...navList().map(n => [n[1], 'Page', n[0]]), ['Settings', 'Page', 'preferences'], ['Phones', 'Page', 'phones'], ['Passkeys', 'Page', 'passkeys'], ['Sessions', 'Page', 'sessions'], ...(isAdmin() ? [['People and sign-in', 'Page', 'access'], ['Failed sign-ins', 'Page', 'failed-sign-ins'], ['Route policies', 'Page', 'policies'], ['Alerts', 'Page', 'alerts'], ['Plugins', 'Page', 'plugins'], ['Assist', 'Page', 'assist'], ...(S.D.canUpdate ? [['Updates', 'Page', 'updates']] : []), ['Restart Traefik', 'Page', 'restart']] : []),
-    ...all('routers').map(r => [r.name + ' ' + ((r.addresses || r.matches)?.[0]?.host || ''), 'Route', id('route', r)]), ...all('services').map(r => [r.name, 'Service', id('service', r)]), ...all('middlewares').map(r => [r.name, 'Middleware', id('middleware', r)]), ...(isAdmin() ? [['Add route', 'Action', 'new-route']] : [])];
-  pl = l.filter(x => x.join(' ').toLowerCase().includes(q.toLowerCase())).slice(0, 8); pi = 0; palDraw();
+const SECTIONS = { access: 'People and sign-in', 'failed-sign-ins': 'Failed sign-ins', policies: 'Route policies', alerts: 'Alerts', plugins: 'Plugins', assist: 'Assist', updates: 'Updates', restart: 'Restart Traefik' };
+const search = () => {
+  if (!S.D) return;
+  const to = (label, note, h, icon) => ({ label, note, icon, run: () => go(h) }), pages = { preferences: 'Settings', phones: 'Phones', passkeys: 'Passkeys', sessions: 'Sessions', ...(isAdmin() ? SECTIONS : {}) };
+  if (!S.D.canUpdate) delete pages.updates;
+  const host = r => (r.addresses || r.matches)?.[0]?.host || '';
+  finder({ label: 'Search routes, services and pages', none: 'Nothing matches. Try a route name or a domain.', items: [
+    ...navList().map(([h, label, icon]) => to(label, 'Page', h, icon)), ...Object.entries(pages).map(([h, label]) => to(label, 'Page', h, 'gear')),
+    ...all('routers').map(r => to(`${r.name} ${host(r)}`.trim(), 'Route', id('route', r), 'route')), ...all('services').map(r => to(r.name, 'Service', id('service', r), 'serv')), ...all('middlewares').map(r => to(r.name, 'Middleware', id('middleware', r), 'mw')),
+    ...(isAdmin() ? [to('Add route', 'Action', 'new-route', 'plus')] : [])] });
 };
-const palDraw = () => {
-  $('#opts').innerHTML = pl.map((x, i) => `<div role="option" id="o${i}" aria-selected="${i === pi}" data-a="pick" data-h="${e(x[2])}"><span class="any">${e(x[0])}</span><span class="soft">${x[1]}</span></div>`).join('');
-  const c = $('#pq'); pl.length ? c.setAttribute('aria-activedescendant', 'o' + pi) : c.removeAttribute('aria-activedescendant');
-  $('#pcount').textContent = pl.length ? many(pl.length, 'result') : 'Nothing matches. Try a route name or a domain.';
-};
-const palette = () => {
-  if ($('#pal').open || !S.D) return;
-  $('#pal').innerHTML = '<div class="db"><div class="f"><label for="pq">Search routes, services and pages</label><div class="srow"><input id="pq" role="combobox" aria-expanded="true" aria-controls="opts" aria-autocomplete="list" autocomplete="off"><button data-a="palx">Close</button></div></div><div id="opts" role="listbox" aria-label="Results"></div><p id="pcount" class="soft" role="status"></p></div>';
-  $('#pal').showModal(); $('#pq').focus(); palList('');
-};
-const pick = h => { $('#pal').close(); go(h); };
 
-$('#pal').addEventListener('close', () => setTimeout(() => { if (document.activeElement === document.body) $('#main h1')?.focus(); }));
 document.addEventListener('click', ev => {
   const t = ev.target.closest('[data-a]');
-  const line = !ev.target.closest('a,button,input,select,summary') && !String(getSelection()) && ev.target.closest('tr[data-go]:not(.u-table *)');
   if (t) { if (t.tagName === 'A') ev.preventDefault(); ACT[t.dataset.a]?.(t); }
-  else if (line) go(line.dataset.go);
-  else if ($('#nav')?.classList.contains('open') && !ev.target.closest('#nav')) menu(false);
-  if (ev.target.id === 'pal') { const r = ev.target.getBoundingClientRect(); if (ev.clientY < r.top || ev.clientY > r.bottom || ev.clientX < r.left || ev.clientX > r.right) ev.target.close(); }
 });
-document.addEventListener('submit', ev => { ev.preventDefault(); SUBMIT[ev.target.id]?.(ev.submitter || ev.target.querySelector('button:not([type=button])')); });
+document.addEventListener('submit', ev => { ev.preventDefault(); SUBMIT[ev.target.id]?.(ev.submitter || ev.target.querySelector('[type=submit]')); });
 document.addEventListener('keydown', ev => {
-  const t = ev.target;
-  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k' && S.D) { ev.preventDefault(); palette(); }
-  if (ev.key === 'Escape' && $('#nav')?.classList.contains('open')) { menu(false); $('#menu').focus(); }
-  if (t.id === 'pq') {
-    const n = pl.length;
-    if (n && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) { ev.preventDefault(); pi = (pi + (ev.key === 'ArrowDown' ? 1 : n - 1)) % n; palDraw(); }
-    if (ev.key === 'Enter' && pl[pi]) { ev.preventDefault(); pick(pl[pi][2]); }
-  }
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k' && S.D) { ev.preventDefault(); search(); }
 });
 const reshape = (d, f, c) => {
   if (f === 'proto' && c.kind === 'routers') { const eps = S.D.overview.entryPoints.filter(p => p.name !== 'traefik' && (p.protocol === 'udp') === (d.proto === 'udp')); Object.assign(d, { ep: d.proto === 'http' ? d.ep.filter(n => eps.some(p => p.name === n)) : eps.length === 1 ? [eps[0].name] : [], svc: '', mw: [], custom: null, addr: d.addr.map(a => ({ ...a, also: a.also.filter(c => conditionsFor(d.proto).includes(c.type)) })), tls: 'off', err: {} }); }
@@ -830,7 +807,6 @@ const reshape = (d, f, c) => {
 document.addEventListener('beforeinput', ev => { if ('fixed' in ev.target.dataset) ev.preventDefault(); });
 document.addEventListener('input', ev => {
   const t = ev.target, f = t.dataset.f;
-  if (t.id === 'pq') return palList(t.value);
   if (t.dataset.list) return relist({ q: t.value });
   if (t.closest('#levels')) return relist({ levels: [...document.querySelectorAll('#levels :checked')].map(x => x.value) });
   if (t.id === 'lq') { S.log.q = t.value; clearTimeout(logTyping); logTyping = setTimeout(loadLog, 250, 'filter'); return; }
