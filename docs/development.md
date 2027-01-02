@@ -50,10 +50,16 @@ button, field or other element of its own.
 - `html.js` has the `html` template tag, and `patch`, which updates part of the
   page without losing focus, typing, open menus or open details.
 - `ui.css` has the colours, sizes and styles.
+- `layout.js` and `layout.css` have the page frame and one layout for each kind
+  of page. The panel doesn't load them yet. Its screens still place things with
+  classes in `app.css`.
 
-To see them all, serve `web` with any static file server and open
-`/ui/gallery/`. The gallery is not part of the built program. To check them in
-Chrome, including for accessibility:
+[DESIGN.md](../DESIGN.md) says which layout a screen uses and when to use each
+colour and size.
+
+To see the layouts and all the components, serve `web` with any static file
+server and open `/ui/gallery/`. The gallery is not part of the built program. To
+check them in Chrome, including for accessibility:
 
 ```sh
 cd web/ui/check && npm ci --ignore-scripts && npm run check

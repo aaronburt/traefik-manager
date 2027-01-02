@@ -153,7 +153,7 @@ export const more = ({ id, label, body, open, end }) => html`<details class="u-m
 
 export const brand = ({ label, mark, to }) => html`<${raw(to ? 'a' : 'div')} class="u-brand"${attrs({ href: to && '#' + to })}>${mark}<span>${label}</span></${raw(to ? 'a' : 'div')}>`;
 export const sidebar = ({ id, label, top, items: list, on, end }) => html`<nav id="${id}" class="u-side" aria-label="${label}" data-live="class">${top}${links(list, on)}<div class="u-side-end">${end}</div></nav>`;
-export const frame = ({ id, side, top, bar, main }) => html`<a class="u-skip" href="#${main}" data-skip="${main}">Skip to main content</a><div id="${id}" class="u-app">${side}<div><header class="u-top">${top}</header>${bar || ''}<main id="${main}" class="u-body" tabindex="-1" data-keep></main></div></div>`;
+export const frame = ({ id, side, top, bar, main, body, foot }) => html`<a class="u-skip" href="#${main}" data-skip="${main}">Skip to main content</a><div id="${id}" class="u-app">${side}<div>${top ? html`<header class="u-top">${top}</header>` : ''}${bar || ''}<main id="${main}" class="u-body" tabindex="-1"${attrs({ 'data-keep': body == null ? '' : null })}>${body || ''}</main></div>${foot || ''}</div>`;
 export const banner = ({ tone = 'warn', body, acts, role = 'status' }) => html`<div class="u-banner u-t-${tone}" role="${role}"><p>${body}</p>${acts || ''}</div>`;
 export const divider = label => html`<p class="u-or">${label}</p>`;
 export const qr = ({ src, label }) => html`<img class="u-qr" src="${src}" alt="${label}">`;
