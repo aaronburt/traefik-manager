@@ -59,7 +59,8 @@ colour and size.
 
 To see the layouts and all the components, serve `web` with any static file
 server and open `/ui/gallery/`. The gallery is not part of the built program. To
-check them in Chrome, including for accessibility:
+check them in Chrome, including for accessibility, and the page's scripts for names
+that don't exist or aren't used:
 
 ```sh
 cd web/ui/check && npm ci --ignore-scripts && npm run check

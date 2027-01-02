@@ -1,5 +1,5 @@
-import { TYPES, CONDITIONS, condition, conditionsFor, isKeyed, newAddress, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, codes, showAddr, PAGE_HTML } from './model.js';
-import { S, V, many, all, find, id, form, screen, screenOf, shell, gate, gerr, ssoFailed, pluginId, pluginPage, shortText, visitsOf, routeFlow, tryUrl, tryAs, tryResult, breachList, asRoute, asYaml, tlsRules, isAdmin, navList, logRows, AI_MODEL } from './views.js';
+import { TYPES, condition, conditionsFor, isKeyed, newAddress, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, codes, showAddr, PAGE_HTML } from './model.js';
+import { S, V, many, all, find, id, form, screen, screenOf, shell, gate, gerr, ssoFailed, pluginId, pluginPage, shortText, visitsOf, routeFlow, tryUrl, tryAs, tryResult, breachList, asYaml, tlsRules, isAdmin, navList, logRows, AI_MODEL } from './views.js';
 
 import { html, patch, toast as show, say, drawer, finder, banner, button, buttons, editors } from './ui/ui.js';
 
@@ -651,11 +651,6 @@ const watchUpdates = async () => {
   if (S.view === 'updates' && S.updates?.busy) updateTimer = setTimeout(watchUpdates, 1500);
 };
 const startUpdates = (t, path) => run(t, async () => { showUpdates(await api('POST', path)); updateTimer = setTimeout(watchUpdates, 1000); }, x => showUpdates({ error: x.message, problems: x.problems }));
-
-const copy = async (from, done) => {
-  try { await navigator.clipboard.writeText(from.value ?? from.textContent); toast(done); }
-  catch { if (from.select) from.select(); else getSelection().selectAllChildren(from); toast('Your browser blocked copying. The text is selected, so copy it yourself.'); }
-};
 
 const edit = (fn, focus) => { const d = form(); fn(d); d.dirty = true; render(focus); };
 const ACT = {
