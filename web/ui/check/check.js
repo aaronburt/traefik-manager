@@ -98,8 +98,8 @@ test('a background update leaves an open menu alone', async p => {
 });
 test('tabs, question and search', async p => {
   await p.locator('#tabs-traefik').focus(); await p.keyboard.press('ArrowLeft'); assert.equal(await p.locator('#tabs-failed-p').isVisible(), true);
-  await p.locator('[data-a=ask]').click(); assert.equal(await focused(p), 'Cancel'); await p.keyboard.press('Escape'); assert.equal(await p.locator('dialog').count(), 0); assert.equal(await p.locator('.u-toast').count(), 0);
-  await p.keyboard.press('Control+k'); await p.keyboard.type('vault'); await p.keyboard.press('Enter'); assert.equal(await p.locator('dialog').count(), 0); assert.match(p.url(), /#data$/);
+  await p.locator('[data-a=ask]').click(); assert.equal(await focused(p), 'Cancel'); await p.keyboard.press('Escape'); await p.locator('dialog').waitFor({ state: 'detached' }); assert.equal(await p.locator('.u-toast').count(), 0);
+  await p.keyboard.press('Control+k'); await p.keyboard.type('vault'); await p.keyboard.press('Enter'); await p.locator('dialog').waitFor({ state: 'detached' }); assert.match(p.url(), /#data$/);
 });
 test('zoom moves no button in the time range', async p => { const at = () => p.$$eval('#c4 label', l => l.map(x => x.offsetTop - l[0].offsetTop).join()); for (const z of ['80', '130']) { await p.selectOption('#zoom', z); assert.equal(await at(), '0,0,0,0,0'); } });
 for (const width of [1280, 390, 320]) test(`accessible and no sideways scroll at ${width}`, async p => { for (const z of ['90', '130']) { await p.selectOption('#zoom', z); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'scrolls sideways at zoom ' + z); } await violations(p); }, { axe: true, viewport: { width, height: 800 } });
