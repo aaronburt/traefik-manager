@@ -86,10 +86,10 @@ test('repeating fields', async p => {
   for (const n of [3, 2]) await p.locator(`[aria-label="Remove server ${n}"]`).click(); assert.equal(await p.locator('#servers li').count(), 1); assert.equal(await p.locator('[aria-label="Remove server 1"]').getAttribute('aria-disabled'), 'true');
 });
 test('table: search, sort, choose, pages', async p => {
-  const names = () => p.$$eval('#routes tbody th a', l => l.map(x => x.textContent).join()); await p.locator('#routes [data-sort=hits]').click(); await p.locator('#routes [data-sort=hits]').click();
-  assert.match(await names(), /^media,photos,status/); assert.equal(await p.locator('#routes [aria-sort]').getAttribute('aria-sort'), 'descending');
+  const names = () => p.$$eval('#routes tbody th a', l => l.map(x => x.textContent).join()); assert.match(await names(), /^books,cloud,media,photos,status/); await p.locator('#routes [data-sort=name]').click(); assert.match(await names(), /^books,cloud,feeds,git/); assert.equal(await p.locator('#routes [aria-sort]').getAttribute('aria-sort'), 'ascending');
+  await p.locator('#routes [data-sort=hits]').click(); assert.equal(await p.locator('#routes [aria-sort]').getAttribute('aria-sort'), 'descending');
   await p.locator('#routes [data-all]').check(); await p.locator('#routes [aria-label="Next page"]').click(); assert.match(await p.locator('#routes .u-bulk').innerText(), /6 chosen/);
-  await p.locator('#rq').fill('vault'); assert.equal(await names(), 'vault'); await p.locator('#rq').fill('zzz'); await p.getByText('Clear filters').click(); assert.equal(await p.locator('#rq').inputValue(), '');
+  await p.locator('#rq').fill('vault'); assert.equal(await names(), 'vault'); await p.locator('#rq').fill('zzz'); await p.getByText('Clear filters').click(); assert.equal(await p.locator('#rq').inputValue(), ''); await p.locator('#rl label', { hasText: 'Warning' }).click(); assert.equal(await names(), 'cloud');
 });
 test('a background update leaves an open menu alone', async p => {
   await p.locator('#m-books-b').click(); await p.waitForTimeout(80); const was = await p.locator('#m-books').boundingBox();
@@ -115,7 +115,7 @@ test('rows inside rows, and one picker for an ordered list', async p => {
   const got = await p.evaluate(async () => {
     const u = await import('/ui/ui.js'), box = document.body.appendChild(document.createElement('div')), rows = [['a'], ['b', 'c']], chain = ['x'], heard = [];
     const row = (n, i) => ({ id: String(i), name: 'inner ' + n, body: u.text({ id: 'in-' + n, aria: n, value: n }) });
-    const draw = () => u.patch(box, u.html`${u.list({ id: 'outer', label: 'Outer', move: false, tall: true, add: 'Add outer', items: rows.map((r, i) => ({ id: String(i), name: 'outer ' + i, body: u.list({ id: 'inner-' + i, label: 'Inner', move: false, quiet: true, add: 'Add inner', items: r.map(row) }) })) })}${u.combo({ id: 'mws', label: 'Add', name: 'mws', many: true, quiet: true, options: ['x', 'y'], value: chain })}`);
+    const draw = () => u.patch(box, u.html`${u.list({ id: 'outer', label: 'Outer', move: false, tall: true, add: 'Add outer', items: rows.map((r, i) => ({ id: String(i), name: 'outer ' + i, body: u.list({ id: 'inner-' + i, label: 'Inner', move: false, add: 'Add inner', items: r.map(row) }) })) })}${u.combo({ id: 'mws', label: 'Add', name: 'mws', many: true, quiet: true, options: ['x', 'y'], value: chain })}`);
     box.addEventListener('ui-remove', ev => { heard.push(ev.target.id); ev.target.id === 'outer' ? rows.splice(ev.detail.index, 1) : rows[+ev.target.id.split('-')[1]].splice(ev.detail.index, 1); draw(); });
     draw(); box.querySelector('[aria-label="Remove inner b"]').click(); const first = document.activeElement.getAttribute('aria-label');
     box.querySelector('[aria-label="Remove outer 0"]').click(); const second = document.activeElement.getAttribute('aria-label');
@@ -143,18 +143,16 @@ test('bar chart by keyboard and pointer, kept through updates', async p => {
   await p.keyboard.press('End'); assert.equal(await read.innerText(), 'bar 0');
   const r = await box.locator('[data-row]').boundingBox(); await p.mouse.move(r.x + r.width / 2, r.y + 20); assert.equal(await read.innerText(), 'bar 1');
 });
-test('flow draws its lines, lights a path and follows the page', async p => {
-  const lines = p.locator('#flow>svg path'), hot = p.locator('#flow path.u-hot');
-  await p.locator('#flow').scrollIntoViewIfNeeded(); assert.equal(await lines.count(), 8);
-  await p.locator('#flow [data-line=photos]').hover(); assert.equal(await hot.count(), 3);
-  await p.locator('#flow [data-n=m-a]').hover(); assert.equal(await hot.count(), 6);
-  await p.locator('#flow [data-n=e-websecure]').hover(); assert.equal(await hot.count(), 8);
-  const first = () => lines.first().getAttribute('d'), was = await first(); await p.setViewportSize({ width: 700, height: 900 });
-  await p.waitForFunction(d => document.querySelector('#flow>svg path').getAttribute('d') !== d, was); assert.equal(await lines.count(), 6);
+test('the traffic map draws, lights a route, picks it and turns into a list when narrow', async p => {
+  const box = p.locator('#map'), lit = p.locator('#map path.u-on'); await box.scrollIntoViewIfNeeded();
+  const names = () => p.$$eval('#map .u-pickable', l => l.map(x => x.dataset.r).join()); assert.equal(await names(), 'photos,media,cloud,books,printer');
+  await box.locator('.u-pickable[data-r=photos]').hover(); assert.ok(await lit.count() > 0);
+  await box.locator('.u-pickable[data-r=photos]').click(); assert.equal(await p.locator('#map .u-pickable[data-r=photos]').getAttribute('aria-pressed'), 'true');
+  await p.setViewportSize({ width: 390, height: 900 }); await p.waitForSelector('#map .u-ranking'); assert.match(await p.locator('#map li').first().innerText(), /^books/);
 });
 test('panel: opens beside its button, closes from a link', async p => {
-  await p.locator('[popovertarget=p-demo]').first().click(); assert.equal(await p.locator('#p-demo').getAttribute('aria-label'), 'Notifications'); assert.equal(await p.locator('#p-demo').isVisible(), true);
-  await p.locator('#p-demo').getByText('Open cloud').click(); assert.equal(await p.locator('#p-demo').isVisible(), false); assert.match(p.url(), /#data$/);
+  await p.locator('[popovertarget=p-demo]').first().click(); assert.equal(await p.locator('#p-demo').getAttribute('aria-label'), 'Filters'); assert.equal(await p.locator('#p-demo').isVisible(), true);
+  await p.locator('#p-demo').getByText('Open the table').click(); assert.equal(await p.locator('#p-demo').isVisible(), false); assert.match(p.url(), /#data$/);
   await p.locator('#acc-b').focus(); await p.keyboard.press('ArrowDown'); await p.waitForTimeout(80); assert.equal(await focused(p), 'People and sign-in'); await p.keyboard.press('Escape'); assert.equal(await p.evaluate(() => document.activeElement.id), 'acc-b');
 });
 test('sidebar: a drawer on a phone that an update leaves open', async p => {
@@ -172,13 +170,14 @@ test('sidebar: a drawer on a phone that an update leaves open', async p => {
 }, { viewport: { width: 390, height: 800 } });
 test('accessible with stronger contrast and open pickers', async p => { await p.locator('#contrast').check(); await p.locator('#c2').click(); await violations(p); }, { axe: true });
 
-const layouts = ['overview', 'list', 'log', 'edit', 'index', 'setting', 'menu', 'gate', 'loading', 'empty'];
+const layouts = ['overview', 'list', 'log', 'notices', 'visitors', 'edit', 'review', 'index', 'setting', 'menu', 'gate', 'loading', 'empty'];
 const open = async (p, name, look = '') => { await p.goto(`${address}screen.html${look}#${name}`); await p.waitForSelector(`[data-layout=${name}] h1`, { state: 'attached' }); };
 for (const width of [1280, 390, 320]) test(`layouts are accessible and never scroll sideways at ${width}`, async p => {
   for (const name of layouts) for (const zoom of ['90', '130']) {
     await open(p, name, '?zoom=' + zoom);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} scrolls sideways at zoom ${zoom}`);
     assert.equal(await p.locator('h1').count(), 1, name + ' needs one heading');
+    if (await p.locator('.u-add').count()) await p.evaluate(() => scrollTo(0, 1e6));
     if (zoom === '90') await violations(p).catch(x => { throw new Error(name + ': ' + x.message); });
   }
 }, { axe: true, viewport: { width, height: 800 } });
@@ -187,15 +186,22 @@ test('the frame swaps its sidebar for a bottom bar', async p => {
   await open(p, 'edit'); assert.deepEqual([await p.locator('.u-side').isVisible(), await p.locator('.l-tabs').isVisible()], [true, false]);
   await p.setViewportSize({ width: 390, height: 800 }); assert.deepEqual([await p.locator('.u-side').isVisible(), await p.locator('.l-tabs').isVisible()], [false, true]);
   const save = await p.locator('.u-save').boundingBox(), bar = await p.locator('.l-tabs').boundingBox(); assert.ok(save.y + save.height <= bar.y + 1, 'the save bar sits under the bottom bar');
-  await p.locator('.l-tabs a', { hasText: 'Menu' }).click(); await p.waitForSelector('[data-layout=menu]'); assert.equal(await p.locator('.l-tabs [aria-current]').innerText(), 'Menu\n, 2 notifications');
+  await p.locator('.l-tabs a', { hasText: 'Menu' }).click(); await p.waitForSelector('[data-layout=menu]'); assert.equal(await p.locator('.l-tabs [aria-current]').innerText(), 'Menu\n, 4 notifications');
 });
+for (const [width, height] of [[1280, 500], [390, 800]]) test(`the add button stays in its corner at ${width}`, async p => {
+  await open(p, 'list'); const add = p.locator('.u-add'), corner = async () => { const b = await add.boundingBox(), low = width < 800 ? (await p.locator('.l-tabs').boundingBox()).y : height; return [Math.round(low - b.y - b.height), Math.round(width - b.x - b.width)]; };
+  assert.equal(await add.getAttribute('aria-label'), 'Add route'); const before = await corner(); assert.ok(before[0] >= 8 && before[0] <= 32 && before[1] <= 40, String(before));
+  await p.evaluate(() => scrollTo(0, 1e6)); const after = await corner(); assert.ok(Math.abs(after[0] - before[0]) <= 2 && after[1] === before[1], `${before} then ${after}`);
+  const row = await p.locator('.u-table tbody tr').last().boundingBox(), b = await add.boundingBox(); assert.ok(row.y + row.height <= b.y, 'the last row ends above the button');
+  await open(p, 'empty'); assert.ok(Math.abs((await corner())[0] - before[0]) <= 2);
+}, { viewport: { width, height } });
 test('the gallery shows each layout on both screens', async p => {
-  await p.selectOption('#layout', 'edit'); await p.frameLocator('.show iframe').locator('h1', { hasText: 'Edit api' }).waitFor();
+  await p.selectOption('#layout', 'edit'); await p.frameLocator('.show iframe').locator('h1', { hasText: 'api' }).waitFor({ state: 'attached' });
   await p.locator('#device label', { hasText: 'Phone' }).click(); assert.ok(await p.frameLocator('.show iframe').locator('.l-tabs').isVisible());
 });
 test('a stop in the path ends the passed stages', async p => {
-  const got = await p.evaluate(async () => { const l = await import('/ui/layout.js'), box = document.createElement('div'); box.innerHTML = l.stages({ label: 'Path', items: [{ id: 'a', title: 'A', icon: 'door', passed: true }, { id: 'b', title: 'B', icon: 'route', passed: true, stop: '<no match>' }, { id: 'c', title: 'C', icon: 'serv', passed: true }] }); return [...box.querySelectorAll('ol>li')].map(x => x.className + '|' + (x.querySelector('.u-error')?.textContent || '')); });
-  assert.deepEqual(got, ['l-passed|', 'l-stop|<no match>', '|']);
+  const got = await p.evaluate(async () => { const l = await import('/ui/layout.js'), box = document.createElement('div'); box.innerHTML = l.stages({ label: 'Path', items: [{ id: 'a', title: 'A', icon: 'door', passed: true }, { id: 'b', title: 'B', icon: 'route', passed: true, stop: true }, { id: 'c', title: 'C', icon: 'serv', passed: true }] }); return [...box.querySelectorAll('ol>li')].map(x => x.className); });
+  assert.deepEqual(got, ['l-passed', 'l-stop', '']);
 });
 
 const queue = tests.filter(t => t[0].includes(process.argv[2] || ''));

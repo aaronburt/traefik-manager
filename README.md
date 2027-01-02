@@ -174,7 +174,8 @@ and the only thing it can do is restart the container named in
 ## Request counts
 
 The Routes page can show how often each web route was hit in the last 1 hour, 24
-hours, 72 hours, 7 days and 30 days. An admin turns this on there. The manager
+hours, 72 hours, 7 days and 30 days. An admin turns this on there, or under
+Settings, Request counts. The manager
 shows the lines it will add to `traefik.yml`, writes them, and restarts Traefik.
 If Traefik doesn't come back, the old file is put back and Traefik is restarted
 again.
@@ -187,10 +188,10 @@ set `TRAEFIK_METRICS_URL` if yours are elsewhere. No visitor addresses are
 stored.
 
 Once on, the overview shows totals and a chart over time above the map, and the
-map puts problem routes first, then the busiest, with their requests over the
-period you pick. Routes with no requests fold away once a day of counting has
-passed. On a phone the overview shows the totals and the busiest routes instead
-of the map.
+map puts problem routes first, then the busiest, with thicker lines for more
+requests. Click a route to see its figures, and again to open it. Quiet routes
+fold away once a day of counting has passed. On a phone the overview lists the
+routes instead of the map.
 
 Counting starts when it is turned on. Requests in the few seconds before Traefik
 restarts can be missed.
@@ -231,7 +232,7 @@ them on earlier, adding
 
 An admin can see which addresses and apps requested each domain over the last
 hour, day or week, with the paths they asked for. Open a route and press
-**Who's requesting**, or tap a busy route on the phone overview.
+**Who's requesting**.
 
 The first time, the panel shows the lines it will add to `traefik.yml` to turn on
 Traefik's access log, then restarts Traefik. It needs:
@@ -347,13 +348,13 @@ After 5 wrong tries an address has to wait, up to 15 minutes. One IPv6 network
 has its own tries, so somebody else's guesses don't lock it out. After 50 wrong
 passwords for one person, browsers that are new to them have to wait too, wherever
 they are. Passkeys are not affected by any of this. An admin can change these
-rules under Settings, People and sign-in.
+rules under Settings, Sign-in rules.
 
-**Failed sign-ins**, for admins, lists the time, address and username of each
+**Failed sign-ins**, for admins on the same page, lists the time, address and username of each
 one. It shows what was typed as the username, which can be a password typed in
 the wrong box. It is kept for 30 days, and can be shorter, longer or off.
 
-Under **Sessions** everyone sees the browsers they are signed in on, and can end
+Under **Settings, Sessions** everyone sees the browsers they are signed in on, and can end
 one or all of them, or change their password, which signs out their other
 browsers. Phones stay paired unless you choose to remove them too.
 

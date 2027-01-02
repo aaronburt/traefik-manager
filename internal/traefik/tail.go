@@ -28,6 +28,8 @@ type Line struct {
 	Text   string    `json:"text"`
 	Error  string    `json:"error,omitempty"`
 	Fields []Field   `json:"fields,omitempty"`
+	Times  int       `json:"times,omitempty"`
+	Since  time.Time `json:"since,omitzero"`
 }
 
 var (
@@ -103,35 +105,34 @@ func parseLine(s string) (Line, bool) {
 	return l, true
 }
 
-func Tail(path string, least int, query string, limit int) ([]Line, bool, error) {
+func each(path, query string, use func(Line) bool) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, false, err
+		return err
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil {
-		return nil, false, err
+		return err
 	}
 	if !st.Mode().IsRegular() {
-		return nil, false, fmt.Errorf("%s is not an ordinary file", path)
+		return fmt.Errorf("%s is not an ordinary file", path)
 	}
 	cut := st.Size() > tailSize
 	if cut {
 		if _, err := f.Seek(-tailSize, io.SeekEnd); err != nil {
-			return nil, false, err
+			return err
 		}
 	}
 	b, err := io.ReadAll(io.LimitReader(f, tailSize))
 	if err != nil {
-		return nil, false, err
+		return err
 	}
 	raw := strings.Split(ansi.ReplaceAllString(strings.ToValidUTF8(string(b), ""), ""), "\n")
 	if cut {
 		raw = raw[1:]
 	}
 	query = strings.ToLower(query)
-	out := []Line{}
 	var more []string
 	for _, s := range slices.Backward(raw) {
 		s = strings.TrimRight(s, "\r")
@@ -155,13 +156,56 @@ func Tail(path string, least int, query string, limit int) ([]Line, bool, error)
 			whole += "\n" + strings.Join(more, "\n")
 			more = nil
 		}
-		if LogLevels[l.Level] < least || !strings.Contains(strings.ToLower(whole), query) {
-			continue
+		if strings.Contains(strings.ToLower(whole), query) && !use(l) {
+			return nil
+		}
+	}
+	return nil
+}
+
+func Tail(path string, least int, query string, limit int) ([]Line, bool, error) {
+	out, more := []Line{}, false
+	err := each(path, query, func(l Line) bool {
+		if LogLevels[l.Level] < least {
+			return true
 		}
 		if len(out) == limit {
-			return out, true, nil
+			more = true
+			return false
 		}
 		out = append(out, l)
-	}
-	return out, false, nil
+		return true
+	})
+	return out, more, err
+}
+
+func Summary(path, only, query string, limit int) ([]Line, map[string]int, bool, error) {
+	out, counts, more := []Line{}, map[string]int{}, false
+	type same struct{ level, text, error string }
+	seen := map[same]int{}
+	err := each(path, query, func(l Line) bool {
+		k := same{l.Level, l.Text, l.Error}
+		i, again := seen[k]
+		if again && i >= 0 {
+			out[i].Times++
+			out[i].Since = l.Time
+		}
+		if again {
+			return true
+		}
+		counts[l.Level]++
+		seen[k] = -1
+		if only != "" && l.Level != only {
+			return true
+		}
+		if len(out) == limit {
+			more = true
+			return true
+		}
+		l.Times = 1
+		seen[k] = len(out)
+		out = append(out, l)
+		return true
+	})
+	return out, counts, more, err
 }

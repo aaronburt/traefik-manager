@@ -1,7 +1,8 @@
 import { TYPES, condition, conditionsFor, isKeyed, newAddress, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, codes, showAddr, PAGE_HTML } from './model.js';
-import { S, V, many, all, find, id, form, screen, screenOf, shell, gate, gerr, ssoFailed, pluginId, pluginPage, shortText, visitsOf, routeFlow, tryUrl, tryAs, tryResult, breachList, asYaml, tlsRules, isAdmin, navList, logRows, AI_MODEL } from './views.js';
+import { S, V, many, all, find, id, form, screen, screenOf, shell, gate, gerr, ssoFailed, pluginId, pluginPage, shortText, visitsOf, pastOf, pastPage, ruleBox, tryUrl, tryAs, tryResult, breachList, asYaml, tlsRules, asRoute, isAdmin, navList, settingsList, AI_MODEL } from './views.js';
 
-import { html, patch, toast as show, say, drawer, finder, banner, button, buttons, editors } from './ui/ui.js';
+import * as past from './history.js';
+import { html, patch, toast as show, say, finder, banner, button, buttons, editors } from './ui/ui.js';
 
 const $ = s => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -116,13 +117,13 @@ const poll = wait => {
     if (S.D) poll();
   }, wait ?? 3000);
 };
-const redraw = () => { patch($('#main'), visitsOf(S.view) != null ? V.visitors(visitsOf(S.view)) : V[S.view]()); };
-const relist = change => { const l = S.lists[S.view]; Object.assign(l, { page: 1 }, change); redraw(); say(many(l.found, S.view.slice(0, -1)) + ' shown'); };
+const redraw = () => { patch($('#main'), visitsOf(S.view) != null ? V.visitors(visitsOf(S.view)) : pastOf(S.view) ? pastPage(pastOf(S.view)) : V[S.view]()); };
+const relist = change => { const l = S.lists[S.view]; Object.assign(l, { page: 1 }, change); redraw(); say(many(l.found, 'result') + ' shown'); };
 const update = () => {
   if (running && S.D.version !== running) return location.reload();
   running = S.D.version;
   frame();
-  if (screenOf(S.view) || pluginId(S.view) || ['access', 'alerts', 'phones', 'passkeys', 'sessions', 'failed-sign-ins', 'plugins', 'assist', 'updates', 'restart', 'request-counts', 'preferences', 'logs'].includes(S.view) || visitsOf(S.view) != null) return;
+  if (screenOf(S.view) || pluginId(S.view) || ['access', 'alerts', 'phones', 'passkeys', 'sessions', 'sign-in-rules', 'plugins', 'assist', 'updates', 'restart', 'request-counts', 'display', 'history', 'logs'].includes(S.view) || visitsOf(S.view) != null) return;
   redraw();
 };
 
@@ -130,6 +131,11 @@ let running = '', gone = null;
 const hush = () => { gone?.(); gone = null; };
 const toast = (msg, label, run) => { hush(); gone = show(msg, { label, run }); };
 let busy = false;
+past.start({
+  state: () => S.D,
+  render: () => { if (!S.D || S.gate || !$('#app')) return; if (screenOf(S.view)) render(); else if (!pluginId(S.view)) redraw(); },
+  toast: (text, tone) => { hush(); gone = show(text, { tone }); },
+});
 const bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 const text64 = b => btoa(Array.from(new Uint8Array(b), c => String.fromCharCode(c)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const PASSKEY_FAILED = { NotAllowedError: 'No passkey was used. Try again.', InvalidStateError: 'There is already a passkey for this account there.', SecurityError: "Passkeys only work at the panel's own address." };
@@ -183,12 +189,7 @@ const keepBar = () => {
   if (!offline && left > 0) { $('#secs').textContent = many(left, 'second'); setTimeout(keepBar, 1000); }
 };
 
-const frame = () => {
-  const had = $('#notes')?.contains(document.activeElement);
-  patch($('#root'), shell());
-  if (had && document.activeElement === document.body) $('#notes button').focus();
-  keepBar();
-};
+const frame = () => { patch($('#root'), shell()); keepBar(); };
 let showing = 0;
 const showPage = (wait = 0) => {
   clearTimeout(showing);
@@ -235,14 +236,14 @@ const render = focus => {
     if (focus && $('#main').contains(document.activeElement) && !document.activeElement.matches(focus)) document.activeElement.blur();
     patch($('#main'), screen(sc));
     document.querySelectorAll('#main details:has(.u-error)').forEach(d => { d.open = true; });
-  } else $('#main').innerHTML = sc ? screen(sc) : plug ? pluginPage(plug) : seen != null ? V.visitors(seen) : V[S.view]();
+  } else $('#main').innerHTML = sc ? screen(sc) : plug ? pluginPage(plug) : seen != null ? V.visitors(seen) : pastOf(S.view) ? pastPage(pastOf(S.view)) : V[S.view]();
   if (!again) document.dispatchEvent(new Event('ui-patched'));
   drawn = S.view;
   frame();
   if (sc) { loadFull(sc); loadPage(); if (!again || !$('#shown iframe')) showPage(); }
   if ($('#try')) testAddress();
   if ($('#breaks')) checkPolicy();
-  if (focus) ($(focus) || $('#main h1'))?.focus();
+  if (focus) ($(focus) || focus === '#errs' && $('#main [aria-invalid=true]') || $('#main h1'))?.focus();
   document.title = ($('#main h1')?.textContent || '') + ' | Traefik Manager';
 };
 let fetching = '';
@@ -259,9 +260,9 @@ const loadFull = async sc => {
 };
 const refresh = () => {
   if ($('#breaks')) checkPolicy();
-  const d = form(); if (!$('#flow') || !d) return;
-  $('#flow').innerHTML = routeFlow(d); $('#yml').textContent = routeYaml(d);
-  if ($('#rulep')) $('#rulep').textContent = rule(d);
+  const d = form(); if (!$('#main .l-stages') || !d) return;
+  if ($('#yml')) $('#yml').textContent = routeYaml(d);
+  if ($('#rulep')) patch($('#rulep'), ruleBox(d));
   if ($('#prio')) $('#prio').placeholder = `Automatic (${rule(d).length})`;
   if ($('#try')) {
     const t = tryAs(d);
@@ -299,11 +300,18 @@ const removePolicy = (button, d) => run(button, async () => {
   toast(`${was.name} deleted.`, 'Undo', () => run(null, async () => { await api('POST', '/api/policies', was); await load(); render('#main h1'); }));
 }, formError(d));
 let asked = 0, askTimer = 0;
+const asRead = () => { const c = screenOf(S.view), it = c?.kind === 'routers' && find(c.args[0], 'routers', c.args[1]); return it && asRoute(it); };
 const testAddress = () => {
   clearTimeout(askTimer);
   const n = ++asked;
   askTimer = setTimeout(async () => {
-    const url = $('#try')?.value.trim(), d = form(), show = (r, me) => { if (n === asked && $('#tryout')) { const h = tryResult(r, me); if ($('#tryout').innerHTML !== h) $('#tryout').innerHTML = h; } };
+    const url = $('#try')?.value.trim(), d = form();
+    const show = (r, me) => {
+      const on = d || (S.view && asRead()); if (n !== asked || !$('#tryout') || !on) return;
+      const out = tryResult(r, me, on, url), h = String(out.body);
+      if ($('#tryout').innerHTML !== h) $('#tryout').innerHTML = h;
+      if (d && (d.result?.stop !== out.stop || d.result?.passed !== out.passed)) { d.result = { stop: out.stop, passed: out.passed }; render(); }
+    };
     if (!url) return show(null);
     const me = d ? d.id || d.name || 'this route' : screenOf(S.view)?.args[1];
     const ready = d && (d.custom != null ? d.custom.trim() : d.addr.every(a => a.host.trim()));
@@ -314,6 +322,7 @@ const testAddress = () => {
   }, 300);
 };
 
+const MOVED = { 'add-prometheus': 'history', 'failed-sign-ins': 'sign-in-rules' };
 const go = h => location.hash === '#' + h ? nav() : location.hash = h;
 const back = () => { const c = screenOf(S.view); delete S.forms[S.view]; go(c?.list || 'overview'); };
 const nav = first => {
@@ -321,9 +330,9 @@ const nav = first => {
   if (h === 'main') return;
   if (h.startsWith('setup-')) return startSetup(h.slice(6));
   if (S.gate) return;
-  if (!V[h] && !screenOf(h) && !pluginId(h) && visitsOf(h) == null) h = 'overview';
+  h = MOVED[h] || h;
+  if (!V[h] && !screenOf(h) && !pluginId(h) && !pastOf(h) && visitsOf(h) == null) h = 'overview';
   const old = S.view;
-  if (h === 'changes' && old !== 'changes') S.from = screenOf(old)?.list || old || 'overview';
   if (old && old !== h) {
     S.applyError = null; S.full = null;
     if (pluginId(old)) S.plugin = S.pform = null;
@@ -331,9 +340,11 @@ const nav = first => {
     if (old === 'updates') S.updates = null;
     if (old === 'assist') S.assist = S.aform = null;
     if (old === 'logs') { clearTimeout(logTimer); logAsk++; S.log.data = null; S.log.paused = false; }
+    if (old === 'overview') S.picked = '';
+    past.whole();
     if ((old === 'restart' || old === 'request-counts') && S.restart?.state !== 'restarting') S.restart = null;
     if (old === 'request-counts') S.setup = null;
-    if (visitsOf(old) != null) { clearTimeout(visitTimer); S.visits = S.setup = null; S.vis.domain = ''; if (S.restart?.state !== 'restarting') S.restart = null; }
+    if (visitsOf(old) != null) { clearTimeout(visitTimer); S.visits = S.setup = null; S.vis.domain = S.vis.on = ''; if (S.restart?.state !== 'restarting') S.restart = null; }
     if (S.forms[old]) {
       if (S.forms[old].dirty) { const n = S.forms[old].id; toast(`Your unsaved edits${n ? ' to ' + bare(n) : ''} are kept.`, 'Go back', () => { location.hash = old; }); } else delete S.forms[old];
     }
@@ -341,14 +352,15 @@ const nav = first => {
   }
   document.querySelectorAll('.u-pop:popover-open').forEach(x => x.hidePopover());
   dropPasskey();
-  S.view = h; drawer();
+  S.view = h;
   if (first) render(); else { render('#main h1'); scrollTo(0, 0); }
   if (h === 'access' && isAdmin()) loadPeople(S.link && '#link');
   if (h === 'alerts' && isAdmin()) loadHooks();
   if (h === 'phones') { S.pair = null; S.phones = null; loadPhones(); } else clearInterval(phonePoll);
   if (h === 'passkeys') { S.passkeys = null; loadPasskeys(); }
   if (h === 'sessions') { S.sessions = null; loadSessions(); }
-  if (h === 'failed-sign-ins' && isAdmin()) { S.failed = null; loadFailed(); }
+  if (h === 'sign-in-rules' && isAdmin()) { S.failed = null; loadFailed(); }
+  if (h === 'preferences') loadIndex();
   if (h === 'plugins' && isAdmin()) loadPlugins();
   if (h === 'assist' && isAdmin()) loadAssist();
   if (pluginId(h) && isAdmin()) loadPlugin(pluginId(h));
@@ -359,7 +371,7 @@ const nav = first => {
   if (visitsOf(h) != null && isAdmin()) { loadVisits(true); watchRestart(); }
 };
 const loadPeople = async focus => {
-  try { [S.people, S.settings] = await Promise.all([api('GET', '/api/people'), api('GET', '/api/settings')]); if (S.view === 'access') render(focus || '#main h1'); }
+  try { S.people = await api('GET', '/api/people'); if (S.view === 'access') render(focus || '#main h1'); }
   catch (x) { if (S.D) toast(x.message); }
 };
 
@@ -378,8 +390,13 @@ const loadSessions = async focus => {
   catch (x) { if (S.D) toast(x.message); }
 };
 const loadFailed = async focus => {
-  try { [S.failed, S.settings] = await Promise.all([api('GET', '/api/sign-ins'), api('GET', '/api/settings')]); if (S.view === 'failed-sign-ins') render(focus || '#main h1'); }
+  try { [S.failed, S.settings] = await Promise.all([api('GET', '/api/sign-ins'), api('GET', '/api/settings')]); if (S.view === 'sign-in-rules') render(focus || '#main h1'); }
   catch (x) { if (S.D) toast(x.message); }
+};
+
+const loadIndex = () => {
+  const parts = { passkeys: '/api/passkeys', phones: '/api/devices', sessions: '/api/sessions', ...(isAdmin() ? { people: '/api/people', failed: '/api/sign-ins', plugins: '/api/plugins', hooks: '/api/webhooks', assist: '/api/settings/assist', ...(S.D.canUpdate ? { updates: '/api/updates' } : {}) } : {}) };
+  for (const [k, path] of Object.entries(parts)) api('GET', path, null, true).then(x => { S.index[k] = x; if (S.view === 'preferences') redraw(); }, () => {});
 };
 
 let phonePoll = 0;
@@ -424,14 +441,14 @@ const loadVisits = async first => {
 };
 
 let logTimer = 0, logAsk = 0, logTyping = 0;
-const showLog = () => { if (S.view === 'logs') patch($('#lines'), logRows()); };
+const showLog = () => { if (S.view === 'logs') redraw(); };
 const reading = () => S.log.paused || document.hidden || scrollY > 200 || !!$('#lines details[open]') || !!$('#lines')?.contains(getSelection().anchorNode) && !getSelection().isCollapsed;
 const loadLog = async tick => {
   clearTimeout(logTimer);
   if (S.view !== 'logs' || !isAdmin()) return;
   const n = ++logAsk, l = S.log;
   if (tick !== 'tick' || !reading()) try {
-    const d = await api('GET', `/api/logs/${l.view}?` + new URLSearchParams({ level: l.level[l.view], q: l.q.trim() }), null, true);
+    const d = await api('GET', `/api/logs/${l.view}?` + new URLSearchParams({ only: l.only, q: l.q.trim() }), null, true);
     if (n !== logAsk || S.view !== 'logs') return;
     if (tick !== 'tick' || !reading()) { l.data = d; showLog(); }
     if (tick === 'filter') say(many((d.lines || d.requests || []).length, 'entry', 'entries') + ' shown');
@@ -465,7 +482,7 @@ const loadPlugin = async id => {
 const toGate = async (g = {}) => {
   dropPasskey();
   clearTimeout(timer);
-  Object.assign(S, { D: null, view: '', forms: {}, full: null, people: null, hooks: null, settings: null, passkeys: null, sessions: null, failed: null, plugins: null, plugin: null, assist: null, aform: null, answers: new Map(), updates: null, pform: null, link: null, restart: null, gate: { step: 'password', ...g } });
+  Object.assign(S, { D: null, view: '', forms: {}, index: {}, picked: '', full: null, people: null, hooks: null, settings: null, passkeys: null, sessions: null, failed: null, plugins: null, plugin: null, assist: null, aform: null, answers: new Map(), updates: null, pform: null, link: null, restart: null, gate: { step: 'password', ...g } });
   stream?.end(); offline = false; hush(); $('.u-finder')?.close();
   const mine = S.gate;
   render();
@@ -571,7 +588,8 @@ const hashUsers = async d => {
 };
 const formError = d => x => { d.err = { all: { message: x.message, problems: x.problems } }; render('#errs'); };
 const review = () => go('changes');
-const saved = what => toast(S.D.changes.length ? `${what} saved. Apply it when you are ready.` : `${what} is the same as before.`, S.D.changes.length ? 'Review' : '', review);
+const NOUN = { routers: 'Route', services: 'Service', middlewares: 'Middleware', options: 'TLS rules', certificates: 'Certificate' };
+const saved = (kind, name) => toast(S.D.changes.length ? `${NOUN[kind]} ${name} saved` : `${NOUN[kind]} ${name} is the same as before`, S.D.changes.length ? 'Review changes' : '', review);
 
 const saveForm = button => {
   const c = screenOf(S.view), d = form();
@@ -591,7 +609,7 @@ const saveForm = button => {
     const name = d.id || d.name, view = S.view;
     await hashUsers(d); await storePage(d);
     await api(d.isNew || d.unset ? 'POST' : 'PUT', at(kindOf(c, d), name), payload(c.kind, d));
-    d.dirty = false; await load(); delete S.forms[view]; go(c.list); saved(name);
+    d.dirty = false; await load(); delete S.forms[view]; go(c.list); saved(c.kind, name);
   }, formError(d));
 };
 const saveCert = (button, d) => {
@@ -599,7 +617,7 @@ const saveCert = (button, d) => {
   if (!cert || !key) { d.err = { ...(!cert && { cc: 'Choose a certificate file.' }), ...(!key && { ck: 'Choose a private key file.' }) }; return render('#errs'); }
   const body = new FormData();
   body.set('certificate', cert); body.set('key', key); if (d.id) body.set('replace', d.id);
-  run(button, async () => { const r = await api('POST', '/api/certificates', body); await load(); back(); saved(r.domains[0] || 'Certificate'); }, formError(d));
+  run(button, async () => { const r = await api('POST', '/api/certificates', body); await load(); back(); saved('certificates', r.domains[0] || ''); }, formError(d));
 };
 const savePerson = (button, d) => run(button, async () => {
   const r = await api('POST', '/api/people', { name: d.name, email: d.email, role: d.role });
@@ -619,11 +637,7 @@ const removeItem = (button, kind, it, done, failed) => run(button, async () => {
     const again = it.yaml && (() => run(null, async () => { await api('POST', at(kind, name), { yaml: it.yaml }); await load(); render('#main h1'); }));
     return toast(`${name} deleted.`, again ? 'Undo' : '', again);
   }
-  toast(`${name} will be deleted when you apply.`, 'Undo', () => run(null, async () => {
-    await api('DELETE', '/api/changes/' + kind + '/' + enc(name));
-    if (it.change && it.yaml) await api('PUT', at(kind, name), { yaml: it.yaml });
-    await load(); render('#main h1');
-  }));
+  toast(`${NOUN[kind.split('/')[1]]} ${it.domains?.[0] || name} will be deleted`, 'Review changes', review);
 }, failed);
 const remove = button => {
   if (screenOf(S.view).list === 'policies') return removePolicy(button, form());
@@ -638,7 +652,7 @@ const watchRestart = async () => {
   catch (x) { if (x.status === 401 || x.status === 403 || S.restart?.state !== 'restarting') return; }
   if (S.view !== 'restart' && S.view !== 'request-counts' && visitsOf(S.view) == null) return;
   const on = S.restart?.state === 'restarting';
-  if (S.restart?.state && $('#rstate') && $('#rstate').dataset.now !== S.restart.state) { render('#main h1'); $('#rstate').dataset.now = S.restart.state; if (visitsOf(S.view) != null && S.restart.state === 'running') loadVisits(); }
+  if (S.restart?.state && $('#rstate') && $('#rstate').dataset.now !== S.restart.state) { render('#main h1'); if ($('#rstate')) $('#rstate').dataset.now = S.restart.state; if (visitsOf(S.view) != null && S.restart.state === 'running') loadVisits(); }
   if (on) setTimeout(watchRestart, 1000);
 };
 
@@ -654,10 +668,12 @@ const startUpdates = (t, path) => run(t, async () => { showUpdates(await api('PO
 
 const edit = (fn, focus) => { const d = form(); fn(d); d.dirty = true; render(focus); };
 const ACT = {
-  leave: () => go(V[S.from] ? S.from : 'overview'), cancel: back,
-  quiet: () => { S.quiet = !S.quiet; redraw(); }, mwmore: t => { const k = t.dataset.id; S.mwOpen[k] = !S.mwOpen[k]; redraw(); },
-  clear: () => { Object.assign(S.lists[S.view], { q: '', page: 1 }, S.lists[S.view].levels ? { levels: [] } : {}); render('#q'); },
-  remove: t => { const [p, w] = t.dataset.kind.split('/'), it = find(p, w, t.dataset.name); if (it) removeItem(null, it.kind, it, () => render('#main h1')); },
+  leave: () => go('overview'), cancel: back,
+  quiet: () => { S.quiet = !S.quiet; redraw(); },
+  visitor: t => { S.vis.on = t.dataset.id; redraw(); },
+  addrow: t => changeRows(t, 'add'), droprow: t => changeRows(t, 'remove'),
+  clear: () => { Object.assign(S.lists[S.view], { q: '', only: '', page: 1 }); render('#q'); },
+  clearlog: () => { Object.assign(S.log, { q: '', only: '' }); redraw(); loadLog('filter'); $('#lq').focus(); },
   custom: () => edit(d => { d.addr.forEach(a => cleanAddress(a, d.proto === 'http')); d.custom = d.addr.some(a => a.host) ? rule(d) : ''; d.err = {}; }, '#custom'),
   simple: () => edit(d => { d.custom = null; d.err = {}; }, '#h0'),
   codemode: t => {
@@ -681,7 +697,7 @@ const ACT = {
   delassist: t => {
     run(t, async () => { await api('DELETE', '/api/settings/assist'); S.answers.clear(); toast('Assist removed.'); await loadAssist(); });
   },
-  logpause: t => { S.log.paused = !S.log.paused; t.setAttribute('aria-pressed', S.log.paused); if (!S.log.paused) loadLog(); },
+  logpause: () => { S.log.paused = !S.log.paused; redraw(); if (!S.log.paused) loadLog(); },
   countson: t => run(t, async () => { S.restart = await api('POST', '/api/counts/setup', { sum: S.setup.sum }); render('#main h1'); setTimeout(watchRestart, 1000); }, x => { toast(x.message); S.setup = null; render('#main h1'); loadSetup(); }),
   visitson: t => run(t, async () => { S.restart = await api('POST', '/api/visits/setup', { sum: S.setup.sum }); render('#main h1'); setTimeout(watchRestart, 1000); }, x => { toast(x.message); S.setup = S.visits = null; render('#main h1'); loadVisits(true); }),
   keep: t => run(t, async () => { await api('POST', `/api/applied/${t.dataset.id}/confirm`); await load(); update(); $('#main').focus(); toast('Changes kept.'); }),
@@ -689,9 +705,8 @@ const ACT = {
   apply: t => run(t, async () => {
     const r = await api('POST', '/api/apply');
     await load(); S.applyError = null; poll();
-    const to = V[S.from] && S.from !== 'changes' ? S.from : 'overview';
     const text = r.landed ? `${many(r.applied, 'change')} applied. Traefik is using ${r.applied === 1 ? 'it' : 'them'} now.` : `${many(r.applied, 'change')} written, but Traefik hasn't picked ${r.applied === 1 ? 'it' : 'them'} up yet.${r.problems?.length ? ' ' + r.problems[0].message : ''}`;
-    go(to); toast(text, 'Undo', () => undo({ dataset: { id: r.id } }));
+    render('#main h1'); toast(text, 'Undo', () => undo({ dataset: { id: r.id } }));
   }, async x => {
     if (x.status && !offline) { S.applyError = x; await load().catch(() => {}); if (S.D) render('#errs'); return; }
     offline = lost = true; keepBar(); poll(1000); toast("The connection dropped while applying. If the panel doesn't come back, the change is undone after 60 seconds.");
@@ -743,7 +758,7 @@ const ACT = {
 const code = () => $('#code').value.replace(/\s/g, '');
 const badCode = () => { if (/^\d{6}$/.test(code())) return false; gateErr('#code')({ message: 'Enter all 6 digits of the code.' }); return true; };
 const SUBMIT = {
-  form: saveForm,
+  form: saveForm, review: b => ACT.apply(b),
   signin: b => {
     const user = $('#user').value.trim(), password = $('#pass').value;
     if (!user || !password) return gateErr(user ? '#pass' : '#user')({ message: 'Enter your username and password.' });
@@ -774,15 +789,13 @@ const SUBMIT = {
   },
 };
 
-const SECTIONS = { access: 'People and sign-in', 'failed-sign-ins': 'Failed sign-ins', policies: 'Route policies', alerts: 'Alerts', plugins: 'Plugins', assist: 'Assist', updates: 'Updates', restart: 'Restart Traefik' };
 const search = () => {
   if (!S.D) return;
-  const to = (label, note, h, icon) => ({ label, note, icon, run: () => go(h) }), pages = { preferences: 'Settings', phones: 'Phones', passkeys: 'Passkeys', sessions: 'Sessions', ...(isAdmin() ? SECTIONS : {}) };
-  if (!S.D.canUpdate) delete pages.updates;
-  const host = r => (r.addresses || r.matches)?.[0]?.host || '';
-  finder({ label: 'Search routes, services and pages', none: 'Nothing matches. Try a route name or a domain.', items: [
-    ...navList().map(([h, label, icon]) => to(label, 'Page', h, icon)), ...Object.entries(pages).map(([h, label]) => to(label, 'Page', h, 'gear')),
-    ...all('routers').map(r => to(`${r.name} ${host(r)}`.trim(), 'Route', id('route', r), 'route')), ...all('services').map(r => to(r.name, 'Service', id('service', r), 'serv')), ...all('middlewares').map(r => to(r.name, 'Middleware', id('middleware', r), 'mw')),
+  const to = (label, note, h, icon) => ({ label, note, icon, run: () => go(h) }), host = r => (r.addresses || r.matches)?.[0]?.host || '';
+  finder({ label: 'Search routes, services, screens and settings', none: 'Nothing found', items: [
+    ...navList().map(([h, label, icon]) => to(label, 'Screen', h, icon)), to('Notifications', 'Screen', 'notifications', 'belli'), to('Settings', 'Screen', 'preferences', 'gear'), ...settingsList().map(x => to(x.label, x.group, x.to, 'gear')),
+    ...all('routers').map(r => to(r.name, host(r) || 'Route', id('route', r), 'route')), ...all('services').map(s => to(s.name, 'Service', id('service', s), 'serv')), ...all('middlewares').map(m => to(m.name, 'Middleware', id('middleware', m), 'mw')),
+    ...S.D.certificates.map(c => to(c.domains[0] || c.id, 'Certificate', c.source === 'file' && !c.readOnly && isAdmin() ? 'replace-certificate/' + enc(c.id) : 'certificates', 'cert')), ...tlsRules().map(o => to(o.name, 'TLS rules', isAdmin() && !o.readOnly ? 'tls-rules/' + enc(o.name) : 'certificates', 'lock')),
     ...(isAdmin() ? [to('Add route', 'Action', 'new-route', 'plus')] : [])] });
 };
 
@@ -803,7 +816,9 @@ document.addEventListener('beforeinput', ev => { if ('fixed' in ev.target.datase
 document.addEventListener('input', ev => {
   const t = ev.target, f = t.dataset.f;
   if (t.dataset.list) return relist({ q: t.value });
-  if (t.closest('#levels')) return relist({ levels: [...document.querySelectorAll('#levels :checked')].map(x => x.value) });
+  if (t.id === 'addmw') { const v = t.value; return v && edit(d => d.mw.push(v)); }
+  if (t.name === 'only') return relist({ only: t.value });
+  if (t.name === 'lonly') { S.log.only = t.value; redraw(); return loadLog('filter'); }
   if (t.id === 'lq') { S.log.q = t.value; clearTimeout(logTyping); logTyping = setTimeout(loadLog, 250, 'filter'); return; }
   if (/^try(m|ip|h)?$/.test(t.id)) { const d = form(); if (d) d[t.id === 'try' ? 'tryv' : t.id] = t.value; return testAddress(); }
   if (t.closest('#plugf')) { if (t.id === 'pon') S.pform.on = t.checked; else S.pform.settings[t.dataset.pf] = t.value; return; }
@@ -824,12 +839,10 @@ document.addEventListener('input', ev => {
 });
 document.addEventListener('change', ev => {
   const t = ev.target;
-  if (t.name === 'vper' || t.name === 'vby') { S.vis[t.name === 'vper' ? 'period' : 'by'] = t.value; redraw(); loadVisits(); }
-  if (t.name === 'lview') { S.log.view = t.value; S.log.data = null; redraw(); loadLog(); }
-  if (t.id === 'llev') { S.log.level[S.log.view] = t.value; loadLog('filter'); }
+  if (t.name === 'vper' || t.name === 'vby') { S.vis[t.name === 'vper' ? 'period' : 'by'] = t.value; S.vis.on = ''; redraw(); loadVisits(); }
+  if (t.name === 'lview') { Object.assign(S.log, { view: t.value, only: '', data: null }); redraw(); loadLog(); }
   if (t.id === 'vdom') { S.vis.domain = t.value; loadVisits(); }
-  if (t.name === 'mper') { S.f.per = t.value; redraw(); }
-  if (t.id === 'fper') { S.f.per = t.value; redraw(); say(shortText() || 'Counts updated'); }
+  if (t.name === 'mper' || t.name === 'fper') { S.f.per = t.value; redraw(); say(shortText() || 'Counts updated'); }
   if (t.name === 'zoom') { S.prefs.zoom = t.value; applyPrefs(); }
   if (t.id === 'contrast' || t.id === 'motion') { S.prefs[t.id] = t.checked ? (t.id === 'contrast' ? 'more' : 'less') : ''; applyPrefs(); }
   if (t.dataset.role) run(t, async () => { await api('PATCH', '/api/people/' + enc(t.dataset.role), { role: t.value }); S.people.find(p => p.id === t.dataset.role).role = t.value; toast('Role changed.'); }, x => { toast(x.message); render('#' + CSS.escape(t.id)); });
@@ -842,15 +855,25 @@ document.addEventListener('change', ev => {
   if (t.id === 'idle') run(t, async () => { await api('PUT', '/api/settings/idle', { minutes: +t.value }); S.settings.idleMinutes = +t.value; toast('Sign-in rules saved.'); });
 });
 const ROWS = {
-  addresses: { add: d => d.addr.push(newAddress()), remove: (d, i) => d.addr.splice(i, 1) },
-  conds: { add: (d, _, n) => d.addr[n].also.push({ type: conditionsFor(d.proto)[0], not: 'is', key: '', value: '' }), remove: (d, i, n) => d.addr[n].also.splice(i, 1) },
-  servers: { add: d => d.servers.push({ url: '', rest: {} }), remove: (d, i) => d.servers.splice(i, 1) },
+  addresses: { add: d => d.addr.push(newAddress()), remove: (d, i) => d.addr.splice(i, 1), at: d => `#h${d.addr.length - 1}`, left: '#addaddress' },
+  conds: { add: (d, _, n) => d.addr[n].also.push({ type: conditionsFor(d.proto)[0], not: 'is', key: '', value: '' }), remove: (d, i, n) => d.addr[n].also.splice(i, 1), at: (d, n) => `#c${n}-${d.addr[n].also.length - 1}t`, left: n => '#addcond-' + n },
+  servers: { add: d => d.servers.push({ url: '', rest: {} }), remove: (d, i) => d.servers.splice(i, 1), at: d => `#u${d.servers.length - 1}`, left: '#addserver' },
   chain: { order: (d, ids) => { d.mw = ids; }, remove: (d, i) => d.mw.splice(i, 1) },
 };
-for (const [type, what] of [['ui-add', 'add'], ['ui-remove', 'remove'], ['ui-order', 'order']]) document.addEventListener(type, ev => {
-  const d = form(), [name, n] = ev.target.id.split('-'), change = ROWS[name]?.[what]; if (!d || !change) return;
-  change(d, ev.detail.index ?? ev.detail.ids, +n); d.dirty = true; if (what === 'remove') d.err = {};
+const changeRows = (t, what) => {
+  const [name, n] = t.dataset.id.split('-'), r = ROWS[name];
+  edit(d => { r[what](d, +t.dataset.i, +n); if (what === 'remove') d.err = {}; });
+  $(what === 'add' ? r.at(form(), +n) : typeof r.left === 'function' ? r.left(n) : r.left)?.focus();
+};
+for (const [type, what] of [['ui-remove', 'remove'], ['ui-order', 'order']]) document.addEventListener(type, ev => {
+  const d = form(), change = ROWS[ev.target.id]?.[what]; if (!d || !change) return;
+  change(d, ev.detail.index ?? ev.detail.ids); d.dirty = true; if (what === 'remove') d.err = {};
   render();
+});
+document.addEventListener('ui-pick', ev => {
+  const { id: k } = ev.detail;
+  if (k && k === S.picked) return go(id('route', all('routers', S.D.live).find(r => `${r.kind.split('/')[0]}/${r.name}` === k)));
+  S.picked = k; redraw();
 });
 document.addEventListener('ui-sort', ev => { if (S.lists[ev.target.id]) { S.lists[ev.target.id].sort = ev.detail; relist(); } });
 document.addEventListener('ui-page', ev => { if (S.lists[ev.target.id]) { S.lists[ev.target.id].page = ev.detail.page; redraw(); scrollTo(0, 0); } });

@@ -21,6 +21,7 @@ type logState struct {
 	Error    string           `json:"error,omitempty"`
 	Quiet    bool             `json:"quiet,omitempty"`
 	More     bool             `json:"more"`
+	Counts   map[string]int   `json:"counts,omitempty"`
 	Assist   string           `json:"assist,omitempty"`
 	Lines    []logLine        `json:"lines,omitempty"`
 	Requests []visits.Request `json:"requests,omitempty"`
@@ -58,7 +59,15 @@ func (s *Server) traefikLog(w http.ResponseWriter, r *http.Request, _ store.Pers
 		return
 	}
 	q := r.URL.Query()
-	l, more, err := traefik.Tail(s.LogFile, traefik.LogLevels[q.Get("level")], q.Get("q"), logRows)
+	var l []traefik.Line
+	var counted map[string]int
+	var more bool
+	var err error
+	if q.Has("only") {
+		l, counted, more, err = traefik.Summary(s.LogFile, q.Get("only"), q.Get("q"), logRows)
+	} else {
+		l, more, err = traefik.Tail(s.LogFile, traefik.LogLevels[q.Get("level")], q.Get("q"), logRows)
+	}
 	if err != nil {
 		slog.Debug("could not read Traefik's log", "error", err)
 		why := "The manager can't read Traefik's log file, " + s.LogFile + "."
@@ -69,7 +78,7 @@ func (s *Server) traefikLog(w http.ResponseWriter, r *http.Request, _ store.Pers
 		return
 	}
 	lines, who := s.askable(l)
-	reply(w, http.StatusOK, logState{State: "on", Quiet: s.onlyErrors(), More: more, Assist: who, Lines: lines})
+	reply(w, http.StatusOK, logState{State: "on", Quiet: s.onlyErrors(), More: more, Counts: counted, Assist: who, Lines: lines})
 }
 
 func (s *Server) requestLog(w http.ResponseWriter, r *http.Request, _ store.Person) {
@@ -83,10 +92,18 @@ func (s *Server) requestLog(w http.ResponseWriter, r *http.Request, _ store.Pers
 		return
 	}
 	q := r.URL.Query()
-	l, more, broken := s.Visits.Recent(map[string]int{"error": 400, "server": 500}[q.Get("level")], q.Get("q"), logRows)
+	var l []visits.Request
+	var counted map[string]int
+	var more bool
+	var broken string
+	if q.Has("only") {
+		l, counted, more, broken = s.Visits.Summary(q.Get("only"), q.Get("q"), logRows)
+	} else {
+		l, more, broken = s.Visits.Recent(map[string]int{"error": 400, "server": 500}[q.Get("level")], q.Get("q"), logRows)
+	}
 	if broken != "" {
 		reply(w, http.StatusOK, logState{State: "broken", Error: sentence(errorText(broken))})
 		return
 	}
-	reply(w, http.StatusOK, logState{State: "on", More: more, Requests: l})
+	reply(w, http.StatusOK, logState{State: "on", More: more, Counts: counted, Requests: l})
 }
