@@ -99,7 +99,7 @@ last one, so it reports the older version and does not need restarting.
 Put `UPDATES=true` in `.env` and run `docker compose up -d`. Settings then has
 **Updates**, for admins only. **Check for updates** downloads the newest images
 for the tags in your compose file, and changes nothing that is running.
-**Update** replaces Traefik or the manager with a container on the new image,
+**Update** replaces Traefik, the manager or Prometheus with a container on the new image,
 keeping its networks, volumes and settings. If the new one does not stay up, the
 old one is started again.
 
@@ -169,7 +169,7 @@ Access to the Docker socket is control of the whole machine, so the manager
 does not have it. A second container, `restarter`, does. It has no network,
 and the only thing it can do is restart the container named in
 `TRAEFIK_CONTAINER`, and with `UPDATES` on, replace it,
-`MANAGER_CONTAINER` and itself with newer images of the same tags.
+`MANAGER_CONTAINER`, `PROMETHEUS_CONTAINER` and itself with newer images of the same tags.
 
 ## Request counts
 
@@ -195,6 +195,38 @@ routes instead of the map.
 
 Counting starts when it is turned on. Requests in the few seconds before Traefik
 restarts can be missed.
+
+## History and uptime
+
+With a Prometheus container next to the manager, the panel keeps history for as
+long as you choose. It draws requests, server errors and response times as
+graphs, for everything or for one route, from the last hour to the last year.
+Services with a health check get their uptime over 90 days, with every outage.
+
+The setup in `example/` has it. To add it to another one, open **Settings,
+History**, copy the lines into your compose file, and run `docker compose up -d`.
+It needs Docker Engine 26 or newer, because the container reads its config from
+the `prometheus` folder inside the manager's data volume. If your data is in a
+bind mount, mount that folder instead, as `./data/prometheus:/config:ro`.
+
+- [Request counts](#request-counts) have to be on. Without the container, they
+  carry on as before.
+- History starts when the container does. Earlier counts are not carried over.
+- **Settings, History** sets how long to keep it and how much space it may use.
+  It starts at 1 year and 5 GB. The oldest goes first when the space is full.
+- The manager writes Prometheus's config, so don't edit it. Nothing else should
+  reach the container, because Prometheus has no password. Keep it on the
+  private network, without `ports`.
+- The manager looks for it at `http://prometheus:9090`. Set `PROMETHEUS_URL` if
+  yours has another name.
+- Set `PROMETHEUS_CONTAINER` on the restarter to its `container_name` to update
+  it [from the panel](#from-the-panel).
+
+Response times come from Traefik's duration buckets, so they are estimates.
+When the panel turns on request counts it adds finer buckets. If you turned
+them on earlier, adding
+`buckets: [0.01, 0.03, 0.1, 0.3, 1, 3, 10]` under `metrics.prometheus` in
+`traefik.yml` makes them closer.
 
 ## Who's requesting
 

@@ -1,6 +1,6 @@
 # Traefik reads its configuration and can't write it. The manager writes the
 # dynamic folder only. The restarter can restart Traefik and, if you turn updates on,
-# replace Traefik, the manager and itself with newer images.
+# replace Traefik, the manager, Prometheus and itself with newer images.
 services:
   traefik:
     image: traefik:v3.8
@@ -40,6 +40,28 @@ services:
       - restarter:/run/restarter:ro
     networks: [control]
 
+  # Optional. Keeps request history and uptime for the graphs. Only the manager
+  # talks to it, and the manager writes its config, in the data volume.
+  prometheus:
+    image: prom/prometheus:v3
+    container_name: prometheus
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    command:
+      - --config.file=/config/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-lifecycle
+      - --enable-feature=created-timestamp-zero-ingestion
+    volumes:
+      - history:/prometheus
+      - {type: volume, source: data, target: /config, read_only: true, volume: {subpath: prometheus}}
+    networks: [control]
+    depends_on:
+      manager: {condition: service_healthy}
+
   # Optional. Leave it out, with RESTARTER_SOCKET above, to do without restarts.
   restarter:
     image: ghcr.io/aaronburt/traefik-manager:latest
@@ -56,6 +78,7 @@ services:
       # Put UPDATES=true in .env to get "Check for updates" under Settings.
       UPDATES: "${UPDATES:-false}"
       MANAGER_CONTAINER: traefik-manager
+      PROMETHEUS_CONTAINER: prometheus
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - restarter:/run/restarter
@@ -67,6 +90,7 @@ volumes:
   acme:
   logs:
   data:
+  history:
   restarter:
 
 networks:

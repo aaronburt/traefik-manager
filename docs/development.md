@@ -53,6 +53,9 @@ button, field or other element of its own.
 - `layout.js` and `layout.css` have the page frame and one layout for each kind
   of page. `app.css` only has the few things that one screen needs.
 
+`web/history.js` draws the graphs and uptime that come from Prometheus, and loads
+their data itself. `internal/history` asks Prometheus and writes its config.
+
 [DESIGN.md](../DESIGN.md) says which layout a screen uses and when to use each
 colour and size.
 

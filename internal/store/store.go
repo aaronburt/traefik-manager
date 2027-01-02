@@ -113,6 +113,12 @@ type Assist struct {
 	Key      string `json:"key,omitempty"`
 }
 
+type History struct {
+	Days int  `json:"days"`
+	GB   int  `json:"gb"`
+	Seen bool `json:"seen,omitempty"`
+}
+
 type Draft struct {
 	Kind  string         `json:"kind"`
 	Name  string         `json:"name"`
@@ -147,6 +153,14 @@ type Data struct {
 	Policies    []Policy           `json:"policies,omitempty"`
 	PoliciesOff bool               `json:"policiesOff,omitempty"`
 	Assist      *Assist            `json:"assist,omitempty"`
+	History     *History           `json:"history,omitempty"`
+}
+
+func (d *Data) KeepHistory() History {
+	if d.History != nil {
+		return *d.History
+	}
+	return History{Days: 365, GB: 5}
 }
 
 func (d *Data) ActivePolicies() []Policy {

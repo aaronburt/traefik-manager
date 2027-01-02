@@ -22,6 +22,7 @@ import (
 	"github.com/aaronburt/traefik-manager/internal/auth"
 	"github.com/aaronburt/traefik-manager/internal/config"
 	"github.com/aaronburt/traefik-manager/internal/counts"
+	"github.com/aaronburt/traefik-manager/internal/history"
 	"github.com/aaronburt/traefik-manager/internal/plugin"
 	"github.com/aaronburt/traefik-manager/internal/signins"
 	"github.com/aaronburt/traefik-manager/internal/store"
@@ -44,6 +45,7 @@ type Server struct {
 	Backup        string
 	Alerts        *alerts.Monitor
 	SignIns       *signins.Recorder
+	History       *history.Reader
 	Now           func() time.Time
 
 	limit *auth.Limiter
@@ -57,6 +59,8 @@ type Server struct {
 	ceremonies map[string]ceremony
 
 	again restartState
+
+	keeping sync.Mutex
 
 	updates      bool
 	updatesAsked time.Time
@@ -177,6 +181,9 @@ func (s *Server) Handler() http.Handler {
 	as(store.Viewer, "GET /api/config/{proto}/{kind}/{name}", s.get)
 	as(store.Viewer, "POST /api/test-address", s.testAddress)
 	as(store.Viewer, "GET /api/changes", s.changes)
+	as(store.Viewer, "GET /api/history", s.graph)
+	as(store.Viewer, "GET /api/uptime", s.uptimes)
+	as(store.Viewer, "GET /api/uptime/{name}", s.outages)
 
 	as(store.Viewer, "GET /api/passkeys", s.listPasskeys)
 	as(store.Viewer, "POST /api/passkeys/start", s.addPasskeyStart)
@@ -242,6 +249,8 @@ func (s *Server) Handler() http.Handler {
 	as(store.Admin, "GET /api/settings/assist", s.getAssist)
 	as(store.Admin, "PUT /api/settings/assist", s.setAssist)
 	as(store.Admin, "DELETE /api/settings/assist", s.forgetAssist)
+	as(store.Admin, "GET /api/settings/history", s.getHistory)
+	as(store.Admin, "PUT /api/settings/history", s.setHistory)
 	as(store.Admin, "GET /api/visits", s.listVisits)
 	as(store.Admin, "GET /api/visits/setup", s.visitsPlan)
 	as(store.Admin, "POST /api/visits/setup", s.visitsOn)

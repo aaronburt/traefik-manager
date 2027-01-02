@@ -51,6 +51,13 @@ func (s *Server) updatable(w http.ResponseWriter, r *http.Request) bool {
 func (s *Server) listUpdates(w http.ResponseWriter, r *http.Request, _ store.Person) {
 	if s.updatable(w, r) {
 		out, err := restart.Updates(r.Context(), s.RestartSocket)
+		if err == nil && s.History != nil {
+			for i, it := range out.Items {
+				if it.ID == "prometheus" && it.Version == "" {
+					out.Items[i].Version = s.History.Version()
+				}
+			}
+		}
 		s.relay(w, 200, out, err)
 	}
 }
