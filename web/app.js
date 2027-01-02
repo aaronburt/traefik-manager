@@ -1,6 +1,7 @@
 import { TYPES, condition, conditionsFor, isKeyed, newAddress, bare, rule, routeDef, routeYaml, serviceDef, middlewareDef, middlewareForm, middlewareCode, tlsDef, lines, codes, showAddr, PAGE_HTML } from './model.js';
-import { S, V, many, all, find, id, form, screen, screenOf, shell, gate, gerr, ssoFailed, pluginId, pluginPage, shortText, visitsOf, ruleBox, tryUrl, tryAs, tryResult, breachList, asYaml, tlsRules, asRoute, isAdmin, navList, settingsList, AI_MODEL } from './views.js';
+import { S, V, many, all, find, id, form, screen, screenOf, shell, gate, gerr, ssoFailed, pluginId, pluginPage, shortText, visitsOf, pastOf, pastPage, ruleBox, tryUrl, tryAs, tryResult, breachList, asYaml, tlsRules, asRoute, isAdmin, navList, settingsList, AI_MODEL } from './views.js';
 
+import * as past from './history.js';
 import { html, patch, toast as show, say, finder, banner, button, buttons, editors } from './ui/ui.js';
 
 const $ = s => document.querySelector(s);
@@ -116,13 +117,13 @@ const poll = wait => {
     if (S.D) poll();
   }, wait ?? 3000);
 };
-const redraw = () => { patch($('#main'), visitsOf(S.view) != null ? V.visitors(visitsOf(S.view)) : V[S.view]()); };
+const redraw = () => { patch($('#main'), visitsOf(S.view) != null ? V.visitors(visitsOf(S.view)) : pastOf(S.view) ? pastPage(pastOf(S.view)) : V[S.view]()); };
 const relist = change => { const l = S.lists[S.view]; Object.assign(l, { page: 1 }, change); redraw(); say(many(l.found, 'result') + ' shown'); };
 const update = () => {
   if (running && S.D.version !== running) return location.reload();
   running = S.D.version;
   frame();
-  if (screenOf(S.view) || pluginId(S.view) || ['access', 'alerts', 'phones', 'passkeys', 'sessions', 'sign-in-rules', 'plugins', 'assist', 'updates', 'restart', 'request-counts', 'display', 'logs'].includes(S.view) || visitsOf(S.view) != null) return;
+  if (screenOf(S.view) || pluginId(S.view) || ['access', 'alerts', 'phones', 'passkeys', 'sessions', 'sign-in-rules', 'plugins', 'assist', 'updates', 'restart', 'request-counts', 'display', 'history', 'logs'].includes(S.view) || visitsOf(S.view) != null) return;
   redraw();
 };
 
@@ -130,6 +131,11 @@ let running = '', gone = null;
 const hush = () => { gone?.(); gone = null; };
 const toast = (msg, label, run) => { hush(); gone = show(msg, { label, run }); };
 let busy = false;
+past.start({
+  state: () => S.D,
+  render: () => { if (!S.D || S.gate || !$('#app')) return; if (screenOf(S.view)) render(); else if (!pluginId(S.view)) redraw(); },
+  toast: (text, tone) => { hush(); gone = show(text, { tone }); },
+});
 const bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 const text64 = b => btoa(Array.from(new Uint8Array(b), c => String.fromCharCode(c)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const PASSKEY_FAILED = { NotAllowedError: 'No passkey was used. Try again.', InvalidStateError: 'There is already a passkey for this account there.', SecurityError: "Passkeys only work at the panel's own address." };
@@ -230,7 +236,7 @@ const render = focus => {
     if (focus && $('#main').contains(document.activeElement) && !document.activeElement.matches(focus)) document.activeElement.blur();
     patch($('#main'), screen(sc));
     document.querySelectorAll('#main details:has(.u-error)').forEach(d => { d.open = true; });
-  } else $('#main').innerHTML = sc ? screen(sc) : plug ? pluginPage(plug) : seen != null ? V.visitors(seen) : V[S.view]();
+  } else $('#main').innerHTML = sc ? screen(sc) : plug ? pluginPage(plug) : seen != null ? V.visitors(seen) : pastOf(S.view) ? pastPage(pastOf(S.view)) : V[S.view]();
   if (!again) document.dispatchEvent(new Event('ui-patched'));
   drawn = S.view;
   frame();
@@ -316,7 +322,7 @@ const testAddress = () => {
   }, 300);
 };
 
-const MOVED = { 'failed-sign-ins': 'sign-in-rules' };
+const MOVED = { 'add-prometheus': 'history', 'failed-sign-ins': 'sign-in-rules' };
 const go = h => location.hash === '#' + h ? nav() : location.hash = h;
 const back = () => { const c = screenOf(S.view); delete S.forms[S.view]; go(c?.list || 'overview'); };
 const nav = first => {
@@ -325,7 +331,7 @@ const nav = first => {
   if (h.startsWith('setup-')) return startSetup(h.slice(6));
   if (S.gate) return;
   h = MOVED[h] || h;
-  if (!V[h] && !screenOf(h) && !pluginId(h) && visitsOf(h) == null) h = 'overview';
+  if (!V[h] && !screenOf(h) && !pluginId(h) && !pastOf(h) && visitsOf(h) == null) h = 'overview';
   const old = S.view;
   if (old && old !== h) {
     S.applyError = null; S.full = null;
@@ -335,6 +341,7 @@ const nav = first => {
     if (old === 'assist') S.assist = S.aform = null;
     if (old === 'logs') { clearTimeout(logTimer); logAsk++; S.log.data = null; S.log.paused = false; }
     if (old === 'overview') S.picked = '';
+    past.whole();
     if ((old === 'restart' || old === 'request-counts') && S.restart?.state !== 'restarting') S.restart = null;
     if (old === 'request-counts') S.setup = null;
     if (visitsOf(old) != null) { clearTimeout(visitTimer); S.visits = S.setup = null; S.vis.domain = S.vis.on = ''; if (S.restart?.state !== 'restarting') S.restart = null; }

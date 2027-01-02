@@ -3,6 +3,7 @@ import { TYPES, MATCH, CONDITIONS, conditionsFor, condition, isKeyed, newAddress
 import * as u from './ui/parts.js';
 import { columns, fields, condition as conditionLine, sides, stages, quietButton, panelFrame, overviewPage, listPage, editPage, indexPage, menuPage, settingPage, gatePage } from './ui/layout.js';
 import { html, raw } from './ui/html.js';
+import * as past from './history.js';
 
 export const S = {
   vis: { period: '24h', by: 'address', domain: '', on: '' }, visits: null,
@@ -40,7 +41,7 @@ export const blankRoute = () => {
   return { isNew: true, name: '', proto: 'http', addr: [newAddress()], custom: null, ep: ep ? [ep.name] : [], svc: '', mw: [], tls: ep?.tls ? 'off' : r ? 'r:' + r.name : ep?.port === 443 ? 'file' : 'off', tlsRest: {}, opt: 'default', prio: '', extra: '', err: {} };
 };
 
-const PAGE = { overview: 'Overview', routes: 'Routes', services: 'Services', middlewares: 'Middlewares', certificates: 'Certificates', logs: 'Logs', notifications: 'Notifications', changes: 'Review changes', preferences: 'Settings', access: 'People', passkeys: 'Passkeys', phones: 'Phones', sessions: 'Sessions', 'sign-in-rules': 'Sign-in rules', policies: 'Route policies', plugins: 'Plugins', 'request-counts': 'Request counts', restart: 'Restart Traefik', display: 'Display', alerts: 'Alerts', assist: 'Assist', updates: 'Updates' };
+const PAGE = { overview: 'Overview', routes: 'Routes', services: 'Services', middlewares: 'Middlewares', certificates: 'Certificates', logs: 'Logs', notifications: 'Notifications', changes: 'Review changes', preferences: 'Settings', access: 'People', passkeys: 'Passkeys', phones: 'Phones', sessions: 'Sessions', 'sign-in-rules': 'Sign-in rules', policies: 'Route policies', plugins: 'Plugins', 'request-counts': 'Request counts', restart: 'Restart Traefik', display: 'Display', alerts: 'Alerts', history: 'History', assist: 'Assist', updates: 'Updates' };
 const trailTo = (...l) => l.map(x => typeof x === 'string' ? { to: x, label: PAGE[x] } : x);
 const changed = c => c ? u.tag(c === 'added' ? 'New, not applied' : 'Edited, not applied', { tone: 'new' }) : '';
 const protoTag = it => u.tag(protoOf(it).toUpperCase());
@@ -78,7 +79,7 @@ const epsOf = it => { const l = get(it.definition, 'entryPoints'); return l?.len
 
 const RANK = { bad: 0, warn: 1, wait: 2, ok: 3 };
 const ill = l => l === 'bad' || l === 'warn' ? l : '';
-const hits = r => counting() && hitsOf(r, +S.f.per) || 0;
+const hits = r => counting() && hitsNow(r) || 0;
 const RANGE = ['1h', '24h', '72h', '7d', '30d'];
 const share = x => x ? x < .001 ? '<0.1%' : (x * 100).toFixed(1) + '%' : '0%';
 const ranges = id => u.segments({ id, label: 'Count requests over', value: S.f.per, options: PERIODS.map(([l], i) => ({ value: i, label: RANGE[i], long: 'Last ' + l })) });
@@ -90,20 +91,31 @@ const chart = i => {
   return u.bars({ id: 'chart-' + i, label: 'Requests per ' + each, ends: [agoText(list.length * hours), 'now'], items: list.map((n, k) => ({ value: n, text: barText(n, (list.length - 1 - k) * hours, each) })) });
 };
 const failedShare = (r, i) => { const n = hitsOf(r, i); return n ? (S.D.counts.failed[r.name]?.[i] ?? 0) / n : 0; };
+const recording = () => counting() && past.ready();
+const period = () => recording() ? RANGE.indexOf(past.range()) : +S.f.per;
+const hitsNow = r => {
+  const sums = recording() && past.sums();
+  return hitsOf(r, 0) == null ? null : sums ? Math.round(sums[r.name]?.requests || 0) : period() < 0 ? 0 : hitsOf(r, period());
+};
+const shareNow = r => {
+  const sums = recording() && past.sums(), sum = sums && sums[r.name];
+  return sums ? sum?.requests ? sum.errors / sum.requests : 0 : period() < 0 ? 0 : failedShare(r, period());
+};
+const picked = () => S.picked && all('routers', S.D.live).find(r => routeKey(r) === S.picked);
 const figures = () => {
-  const i = +S.f.per, c = S.D.counts, r = S.picked && all('routers', S.D.live).find(r => routeKey(r) === S.picked), n = r && hitsOf(r, i);
+  const i = Math.max(0, period()), c = S.D.counts, r = picked(), n = r && hitsOf(r, i);
   const total = r ? n : c.series[i].reduce((a, n) => a + Math.max(0, n), 0), bad = r ? failedShare(r, i) : c.errors[i];
   return u.stats([{ label: 'Requests', value: total == null ? 'Not counted' : num(total) }, { label: 'Server errors', value: total == null ? '–' : share(bad), tone: bad > .01 ? 'bad' : '' }, ...(r ? [] : [{ label: 'Average response', value: c.ms[i] < 0 ? 'No data' : num(c.ms[i]), unit: c.ms[i] < 0 ? '' : 'ms' }])]);
 };
 const why = r => { const s = find(protoOf(r), 'services', svcOf(r), S.D.live), down = s ? serversOf(s).filter(x => s.serverStatus?.[x] && s.serverStatus[x] !== 'UP').length : 0; return !s && !builtIn(svcOf(r)) ? `${svcOf(r)} missing` : down ? `${down} of ${serversOf(s).length} servers down` : r.status.text; };
 const trafficMap = (routes, hidden) => {
-  const i = +S.f.per, set = S.D.live, list = routes.filter(r => !hidden.includes(r)), known = S.D.overview.entryPoints.map(p => ({ id: p.name, port: p.port }));
+  const set = S.D.live, list = routes.filter(r => !hidden.includes(r)), known = S.D.overview.entryPoints.map(p => ({ id: p.name, port: p.port }));
   const taken = new Set(list.filter(r => protoOf(r) === 'http').flatMap(r => [svcOf(r), ...mwOf(r)])), plain = (r, n) => protoOf(r) !== 'http' && taken.has(n) ? `${n} (${protoOf(r)})` : n;
   const entry = r => epsOf(r)[0] || known[0]?.id || '', target = r => svcOf(r) && plain(r, svcOf(r));
   return u.map({
     id: 'traffic', label: 'Where traffic goes', selected: S.picked, figure: counting() ? 'Requests' : '', entries: known,
     routes: list.map(r => {
-      const n = counting() ? hitsOf(r, i) : 0, bad = n ? failedShare(r, i) : 0, t = ill(r.status.level);
+      const n = counting() ? hitsNow(r) : 0, bad = n ? shareNow(r) : 0, t = ill(r.status.level);
       return { id: routeKey(r), label: bare(r.name), address: brief(shown(r)), entry: entry(r), middlewares: mwOf(r).map(m => plain(r, m)), service: target(r), requests: n, text: n == null ? protoOf(r).toUpperCase() : counting() ? num(n) : '', tone: t, why: t === 'bad' ? 'Not working' : bad > .01 ? share(bad) + ' errors' : '', ...(t ? { note: why(r) } : {}), to: id('route', r) };
     }),
     services: [...new Map(list.filter(svcOf).map(r => [target(r), r]))].map(([sid, r]) => {
@@ -117,10 +129,11 @@ V.overview = () => {
   const routes = all('routers', S.D.live).sort((a, b) => RANK[a.status.level] - RANK[b.status.level] || (protoOf(a) !== 'http') - (protoOf(b) !== 'http') || hits(b) - hits(a));
   if (!routes.length) return String(listPage({ title: 'Overview', body: u.empty({ title: 'No routes yet' }), add: adding('new-route', 'Add route') }));
   const still = counting() && age() >= 24 ? routes.filter(r => protoOf(r) === 'http' && !ill(r.status.level) && hitsOf(r, 1) <= 10) : [], quiet = still.length < routes.length ? still : [];
+  const one = picked(), web = !one || protoOf(one) === 'http', of = one && web ? [one.name, svcOf(one)] : [];
   return String(overviewPage({
-    notice: counting() ? '' : countsNote(), figures: counting() ? figures() : '', quiet: quiet.length ? quietButton({ count: quiet.length, open: S.quiet, act: 'quiet' }) : '',
-    range: counting() ? ranges('mper') : '',
-    graph: counting() ? chart(+S.f.per) : '', map: trafficMap(routes, S.quiet ? [] : quiet),
+    notice: counting() ? '' : countsNote(), figures: !counting() ? '' : recording() && web ? past.figures(...of) : figures(), quiet: quiet.length ? quietButton({ count: quiet.length, open: S.quiet, act: 'quiet' }) : '',
+    range: recording() ? past.ranges() : counting() ? ranges('mper') : '', zoom: recording() ? past.zoom() : '',
+    graph: recording() ? html`${past.overviewGraph(...of)}${past.follow()}` : counting() ? chart(+S.f.per) : '', map: trafficMap(routes, S.quiet ? [] : quiet),
   }));
 };
 
@@ -134,7 +147,7 @@ const began = () => { const h = age(); return h < 1 ? 'less than an hour' : h < 
 export const shortText = () => short(+S.f.per) ? `Counting began ${began()} ago, so this is less than ${PERIODS[+S.f.per][0]}.` : '';
 const countsNote = () => {
   const c = S.D.counts;
-  if (c.state === 'on') return shortText() ? html`<p class="u-soft">${shortText()}</p>` : '';
+  if (c.state === 'on') return !recording() && shortText() ? html`<p class="u-soft">${shortText()}</p>` : '';
   if (c.state === 'broken') return u.note({ tone: 'warn', title: "Request counts can't be read.", body: c.error });
   return isAdmin() ? u.note({ title: 'Request counts are off.', act: u.button({ label: 'Turn on', to: 'request-counts' }) }) : '';
 };
@@ -161,14 +174,14 @@ const nothing = what => u.empty({ title: `No ${what} match.`, act: u.button({ la
 const noHttps = r => !get(r.definition, 'tls') && !entryTls(S.D.overview.entryPoints, get(r.definition, 'entryPoints'));
 const address = r => addrOf(r)?.length ? addrOf(r).map(a => html`<div>${protoOf(r) === 'http' && a.host !== '*' ? html`<span class="u-soft">${noHttps(r) ? 'http://' : 'https://'}</span>` : ''}${brief(showAddr(a, protoOf(r)))}${protoOf(r) === 'http' ? '' : html` ${protoTag(r)}`}</div>`) : html`<code>${shown(r)}</code>${protoOf(r) === 'http' ? '' : html` ${protoTag(r)}`}`;
 V.routes = () => {
-  const i = +S.f.per, routes = all('routers'), on = counting(), top = Math.max(1, ...routes.map(hits));
+  const routes = all('routers'), on = counting(), top = Math.max(1, ...routes.map(hits));
   return listing({
-    key: 'routes', one: 'route', screen: 'route', items: routes, add: adding('new-route', 'Add route'), level: r => ill(r.status.level), range: on ? ranges('fper') : '', notice: countsNote(),
+    key: 'routes', one: 'route', screen: 'route', items: routes, add: adding('new-route', 'Add route'), level: r => ill(r.status.level), range: recording() ? html`${past.ranges()}${past.follow()}` : on ? ranges('fper') : '', notice: countsNote(),
     columns: [{ id: 'name', label: 'Route', sort: true }, { id: 'addr', label: 'Address', sort: true, phone: 'bare' }, { id: 'mw', label: 'Middlewares', sort: true, wide: true }, { id: 'svc', label: 'Service', sort: true, phone: 'sub' }, ...(on ? [{ id: 'err', label: 'Server errors', sort: -1, num: true, wide: true }, { id: 'hits', label: 'Requests', sort: -1, num: true, phone: 'side' }] : [])],
     text: r => `${r.name} ${shown(r)} ${get(r.definition, 'rule') ?? ''} ${svcOf(r)} ${mwOf(r).join(' ')}`,
-    value: (r, k) => ({ addr: shown, svc: svcOf, mw: r => mwOf(r).join(), err: r => failedShare(r, i), hits: r => hitsOf(r, i) ?? -1 })[k](r),
+    value: (r, k) => ({ addr: shown, svc: svcOf, mw: r => mwOf(r).join(), err: shareNow, hits: r => hitsNow(r) ?? -1 })[k](r),
     row: r => {
-      const n = on ? hitsOf(r, i) : 0, bad = failedShare(r, i), t = ill(r.status.level);
+      const n = on ? hitsNow(r) : 0, bad = on ? shareNow(r) : 0, t = ill(r.status.level);
       return [r.name, address(r), soft(mwOf(r).join(', ')), t ? u.status(t, why(r)) : svcOf(r), ...(on ? [n ? html`<span class="${bad > .01 ? 'u-bad' : 'u-soft'}">${(bad * 100).toFixed(1)}%</span>` : '', n == null ? soft('Not counted') : u.load({ value: n, max: top, text: num(n), tone: t })] : [])];
     },
   });
@@ -181,11 +194,12 @@ const health = s => {
   if (down) return { down, level, html: u.status(level, `${down} of ${l.length} down`) };
   return { down, level, html: !l.length ? soft('No servers') : !wait ? u.status('ok', 'Up') : wait[1] === 'Not checked' && protoOf(s) === 'http' && isAdmin() && !s.readOnly ? html`<span class="u-soft"><a href="#${id('service', s)}">Add health check</a></span>` : soft(wait[1]) };
 };
+const checks = s => !!get(get(s.definition, 'loadBalancer'), 'healthCheck');
 V.services = () => listing({
   key: 'services', one: 'service', screen: 'service', items: all('services').filter(s => s.source !== 'internal'), add: adding('new-service', 'Add service'), level: s => ill(health(s).level),
-  columns: [{ id: 'name', label: 'Service', sort: true }, { id: 'servers', label: 'Servers' }, { id: 'health', label: 'Now' }, { id: 'used', label: 'Used by', wide: true }],
-  text: s => `${s.name} ${serversOf(s).join(' ')} ${s.usedBy.join(' ')}`,
-  row: s => [s.name, get(s.definition, 'loadBalancer') ? u.addresses(serversOf(s).map(x => ({ url: x, bad: serverState(s, x)[0] === 'bad' }))) : soft(cap(Object.keys(s.definition)[0] || 'Empty')), health(s).html, someRoutes(s.usedBy)],
+  columns: [{ id: 'name', label: 'Service', sort: true }, { id: 'servers', label: 'Servers' }, ...(past.ready() ? [{ id: 'month', label: 'Last 30 days', sort: true }] : []), { id: 'health', label: 'Now' }, { id: 'used', label: 'Used by', wide: true }],
+  text: s => `${s.name} ${serversOf(s).join(' ')} ${s.usedBy.join(' ')}`, value: s => checks(s) ? parseFloat(past.percent(s.name)) || 0 : 101,
+  row: s => [s.name, get(s.definition, 'loadBalancer') ? u.addresses(serversOf(s).map(x => ({ url: x, bad: serverState(s, x)[0] === 'bad' }))) : soft(cap(Object.keys(s.definition)[0] || 'Empty')), ...(past.ready() ? [checks(s) ? html`<div data-h="uptime">${past.lastMonth(s.name)}</div>` : ''] : []), health(s).html, someRoutes(s.usedBy)],
 });
 
 const mwSum = it => {
@@ -335,12 +349,13 @@ const routeBody = d => ({
   body: html`${nameAndType(d, 'Route name', PROTO)}${routeSteps(d)}${u.text({ id: 'prio', name: 'prio', label: 'Priority', number: true, short: true, value: d.prio, placeholder: `Automatic (${rule(d).length})`, error: d.err.prio })}${extraBox(d)}`,
 });
 
+const monthPart = s => past.ready() && checks(s) ? u.section({ title: 'Last 30 days', body: html`<div data-h="uptime">${past.beats(s.name)}</div><p class="ends"><span>${past.percent(s.name)} up</span><a href="#uptime/${protoOf(s)}/${encodeURIComponent(s.name)}">See outages</a></p>` }) : '';
 const serviceBody = d => {
   const E = d.err, http = d.proto === 'http', known = STRATEGIES[d.strategy] ? STRATEGIES : { ...STRATEGIES, [d.strategy]: d.strategy }, one = d.it && get(get(d.it.definition, 'loadBalancer'), 'healthCheck');
   const servers = () => html`<fieldset class="servers"><legend>Servers</legend><ul>${d.servers.map((s, i) => { const [t, l] = one && s.url ? serverState(d.it, s.url) : []; return html`<li data-key="server-${i}">${u.text({ id: 'u' + i, name: `servers.${i}.url`, aria: `Server ${i + 1}`, mono: true, value: s.url, placeholder: http ? 'http://10.0.0.5:8080' : '10.0.0.5:5432', error: E['u' + i] })}${t && t !== 'wait' ? u.status(t, l) : ''}${dropRow('servers', i, `Remove server ${i + 1}`, d.servers.length < 2 ? 'At least one is needed' : false)}</li>`; })}</ul>${u.buttons(u.button({ id: 'addserver', label: 'Add server', icon: 'plus', small: true, kind: 'quiet', act: 'addrow', data: { id: 'servers' } }))}</fieldset>`;
   return {
     save: 'Save service', remove: 'Delete service', sideLabel: 'About this service',
-    side: d.isNew ? '' : u.section({ title: 'Used by', body: routeRows(d.it?.usedBy || []) }),
+    side: d.isNew ? '' : html`${d.it ? monthPart(d.it) : ''}${u.section({ title: 'Used by', body: routeRows(d.it?.usedBy || []) })}`,
     body: html`${nameAndType(d, 'Service name', PROTO)}${d.yaml != null ? u.code({ id: 'yaml', name: 'yaml', label: 'Service settings', value: d.yaml, error: E.yaml }) : html`${servers()}
  ${http ? html`${u.text({ id: 'sc', name: 'check', label: 'Health check path', value: d.check, placeholder: '/healthz', error: E.sc, hint: d.check ? '' : 'Needed for uptime and for alerts when a server goes down.' })}${d.servers.length > 1 || d.sticky ? html`${u.select({ id: 'ss', name: 'strategy', label: 'Share requests by', options: from(known), value: d.strategy })}${u.toggle({ id: 'sk', name: 'sticky', label: 'Keep each visitor on the same server', on: d.sticky })}` : ''}` : ''}
  ${extraBox(d)}${d.isNew ? u.buttons(u.button({ label: 'Write by hand', act: 'asyaml', small: true, kind: 'quiet' })) : ''}`}`,
@@ -432,18 +447,31 @@ export const SCREENS = [
 export const screenOf = v => { for (const c of SCREENS) { const m = (v || '').match(c.re); if (m) return { ...c, args: m.slice(1).map(x => { try { return decodeURIComponent(x); } catch { return x; } }) }; } return null; };
 export const form = () => S.forms[S.view];
 const routeTabs = (proto, name, on) => {
-  const n = encodeURIComponent(name), items = [{ to: `route/${proto}/${n}`, label: 'Settings' }, ...(isAdmin() && proto === 'http' ? [{ to: 'visitors/' + n, label: "Who's requesting" }] : [])];
+  const n = encodeURIComponent(name), items = [{ to: `route/${proto}/${n}`, label: 'Settings' }, ...(past.ready() && proto === 'http' ? [{ to: `history/http/${n}`, label: 'History' }] : []), ...(isAdmin() && proto === 'http' ? [{ to: 'visitors/' + n, label: "Who's requesting" }] : [])];
   return items.length > 1 ? { label: 'Route ' + name, on, items } : null;
 };
+const serviceTabs = (proto, name, on) => {
+  const n = encodeURIComponent(name);
+  return past.ready() ? { label: 'Service ' + name, on, items: [{ to: `service/${proto}/${n}`, label: 'Settings' }, { to: `uptime/${proto}/${n}`, label: 'Uptime' }] } : null;
+};
+export const pastOf = v => { const m = (v || '').match(/^(history|uptime)\/(\w+)\/(.+)$/); if (!m) return null; try { return { tab: m[1], proto: m[2], name: decodeURIComponent(m[3]) }; } catch { return null; } };
+export const pastPage = ({ tab, proto, name }) => {
+  const route = tab === 'history', list = route ? 'routes' : 'services', it = find(proto, route ? 'routers' : 'services', name);
+  const show = (here, body, tabs) => String(listPage({ trail: trailTo(list), here, title: here, tabs, body }));
+  if (!it) return show('Not found', soft('It may have been deleted or renamed.'));
+  const body = !past.ready() ? u.empty({ title: 'Prometheus is not recording.', act: isAdmin() ? u.button({ label: 'History settings', to: 'history' }) : '' })
+    : route ? past.routeHistory(it.name, svcOf(it)) : past.uptimeTab(it.name, { checks: checks(it), to: isAdmin() && !it.readOnly && proto === 'http' ? id('service', it) : '' });
+  return show(bare(it.name), body, (route ? routeTabs : serviceTabs)(proto, it.name, S.view));
+};
 export const screen = c => {
-  const trail = trailTo(...(['access', 'alerts', 'policies'].includes(c.list) ? ['preferences', c.list] : [c.list])), web = c.kind === 'routers' && c.args.length > 1;
-  const show = (here, x) => String(editPage({ id: 'form', trail, here, title: here, tabs: web ? routeTabs(c.args[0], c.args[1], S.view) : null, ...x }));
+  const trail = trailTo(...(['access', 'alerts', 'policies'].includes(c.list) ? ['preferences', c.list] : [c.list])), tabsOf = c.args.length > 1 && { routers: routeTabs, services: serviceTabs }[c.kind];
+  const show = (here, x) => String(editPage({ id: 'form', trail, here, title: here, tabs: tabsOf ? tabsOf(c.args[0], c.args[1], S.view) : null, ...x }));
   const plain = (here, body, side = '', sideLabel) => show(here, { body, side, sideLabel });
   const allowed = !(c.admin && !isAdmin()), d = allowed && (S.forms[S.view] ||= c.make(...c.args)), route = c.kind === 'routers';
   if (!d) { delete S.forms[S.view]; return show('Not found', { tabs: null, body: soft(allowed ? 'It may have been deleted or renamed.' : 'Your role does not allow this.') }); }
   if (d.loading) { delete S.forms[S.view]; return plain(bare(d.loading.name), waiting()); }
   const broken = route && d.it ? breaksNote(find(protoOf(d.it), 'routers', d.it.name)) : '';
-  if (d.readOnly) { delete S.forms[S.view]; return plain(bare(d.it.name), html`${broken}${readOnly(d.it)}`, route && protoOf(d.it) === 'http' ? side(asRoute(d.it)) : '', 'Test and YAML'); }
+  if (d.readOnly) { delete S.forms[S.view]; return plain(bare(d.it.name), html`${broken}${readOnly(d.it)}`, route && protoOf(d.it) === 'http' ? side(asRoute(d.it)) : c.kind === 'services' ? monthPart(d.it) : '', route ? 'Test and YAML' : 'About this service'); }
   const { body, side: aside, sideLabel, save, remove, end, under, wide } = c.body(d), own = route && d.id && d.id === S.D.overview.self;
   return show(bare(c.title(d)), {
     body, side: aside, sideLabel, end, under, wide, save: u.saveBar({ save, remove: d.isNew ? '' : remove, sure: 'Confirm' }),
@@ -465,7 +493,7 @@ const settingsGroups = () => {
   return [
     { title: 'Sign-in', icon: 'lock', items: [...(admin ? [['access', n(x.people, 'person', 'people')]] : []), ['passkeys', n(x.passkeys?.passkeys, 'passkey')], ['phones', n(x.phones, 'phone')], ['sessions', x.sessions ? x.sessions.sessions.length + ' signed in' : ''], ...(admin ? [['sign-in-rules', x.failed ? x.failed.reduce((a, f) => a + f.n, 0) + ' failed sign-ins' : '']] : [])] },
     ...(admin ? [{ title: 'Traefik', icon: 'route', items: [['policies', S.D.policies.on ? many(S.D.policies.rules.length, 'policy', 'policies') : 'Off'], ['plugins', x.plugins ? x.plugins.filter(p => p.on).length + ' on' : ''], ['request-counts', S.D.counts.state === 'broken' ? "Can't be read" : onOff(counting())], ['restart', S.D.overview.connected ? 'Running' : "Can't be reached"]] }] : []),
-    { title: 'Manager', icon: 'gear', items: [['display', S.prefs.zoom + '%'], ...(admin ? [['alerts', n(x.hooks, 'webhook')], ['assist', onOff(x.assist?.on)], ...(S.D.canUpdate ? [['updates', x.updates?.items ? many(x.updates.items.filter(u => u.state === 'available').length, 'update') : '']] : [])] : [])] },
+    { title: 'Manager', icon: 'gear', items: [['display', S.prefs.zoom + '%'], ...(admin ? [['alerts', n(x.hooks, 'webhook')], ['history', S.D.history?.state === 'off' ? 'Off' : past.historyValue()], ['assist', onOff(x.assist?.on)], ...(S.D.canUpdate ? [['updates', x.updates?.items ? many(x.updates.items.filter(u => u.state === 'available').length, 'update') : '']] : [])] : [])] },
   ].map(g => ({ ...g, items: g.items.map(([to, value]) => ({ to, label: PAGE[to], value })) }));
 };
 export const settingsList = () => settingsGroups().flatMap(g => g.items.map(x => ({ ...x, group: g.title + ' settings' })));
@@ -591,6 +619,7 @@ const turnOn = (act, { note, done, back } = {}) => {
   return html`<div id="rstate" role="status" data-now="${r.state}">${now ? u.status(...now) : ''}</div>${r.state === 'failed' ? failed(r.error, r.problems) : ''}${now ? u.buttons(u.button({ label: `Back to ${PAGE[back].toLowerCase()}`, to: back }))
     : !p ? waiting() : p.error ? failed(p.error, p.problems) : html`${note ? html`<p>${note}</p>` : ''}${u.section({ title: "Changes to Traefik's main config file", body: u.diff(diff(p.before, p.after)) })}<p>Traefik restarts, so your sites stop answering for a few seconds.</p>${u.buttons(u.button({ label: 'Apply and restart Traefik', kind: 'main', act }), u.button({ label: 'Cancel', to: back }))}`}`;
 };
+V.history = () => isAdmin() ? inSettings('history', past.historySettings({ counts: 'request-counts' }), null, S.D.history?.state === 'off' ? { title: 'Add Prometheus' } : {}) : adminOnly('history', 'see this');
 V['request-counts'] = () => {
   const c = S.D.counts;
   if (!isAdmin()) return adminOnly('request-counts', 'see this');
@@ -696,7 +725,7 @@ V.logs = () => {
   }));
 };
 const failed = (title, list = []) => u.problems({ title, items: list.map(p => ({ text: (p.file ? p.file + ': ' : '') + p.message })) });
-const UPDATE_OF = { traefik: 'Traefik', manager: 'Traefik Manager', restarter: 'Restarter' };
+const UPDATE_OF = { traefik: 'Traefik', manager: 'Traefik Manager', restarter: 'Restarter', prometheus: 'Prometheus' };
 const updateState = (it, x) => x.busy === 'updating' && x.which === it.id ? ['wait', 'Updating'] : { available: ['warn', it.latest && it.latest !== it.version ? `${it.latest} is available` : 'A newer image is available'], current: ['ok', 'Up to date'], updated: ['ok', 'Updated'], failed: ['bad', 'Failed'], pinned: ['ok', 'Pinned to one image'] }[it.state];
 V.updates = () => {
   if (!isAdmin()) return adminOnly('updates', 'do this');
@@ -716,8 +745,8 @@ V.restart = () => {
 
 export const NAV = [['overview', 'Overview', 'home'], ['routes', 'Routes', 'route'], ['services', 'Services', 'serv'], ['middlewares', 'Middlewares', 'mw'], ['certificates', 'Certificates', 'cert'], ['logs', 'Logs', 'logs']];
 export const navList = () => NAV.filter(n => n[0] !== 'logs' || isAdmin());
-const SETTINGS = ['access', 'passkeys', 'phones', 'sessions', 'sign-in-rules', 'policies', 'plugins', 'request-counts', 'restart', 'display', 'alerts', 'assist', 'updates'];
-const placeOf = v => { const at = screenOf(v)?.list || (pluginId(v) ? 'plugins' : visitsOf(v) != null ? 'routes' : v); return SETTINGS.includes(at) ? 'preferences' : at === 'changes' ? 'notifications' : at; };
+const SETTINGS = ['access', 'passkeys', 'phones', 'sessions', 'sign-in-rules', 'policies', 'plugins', 'request-counts', 'restart', 'display', 'alerts', 'history', 'assist', 'updates'];
+const placeOf = v => { const at = screenOf(v)?.list || (pluginId(v) ? 'plugins' : visitsOf(v) != null ? 'routes' : pastOf(v) ? { history: 'routes', uptime: 'services' }[pastOf(v).tab] : v); return SETTINGS.includes(at) ? 'preferences' : at === 'changes' ? 'notifications' : at; };
 const notices = () => {
   const go = x => x.kind === 'file' || x.kind === 'overview' ? '' : linkTo(x.kind, x.name), n = S.D.changes.length;
   return [...(n ? [{ id: 'changes', tone: '', icon: 'edit', title: `${many(n, 'change')} to review`, body: 'Not live until you apply', to: 'changes' }] : []), ...S.D.notifications.map(x => ({ id: `${x.kind}/${x.name}/${x.title}`, tone: x.level, title: x.title, body: x.text, to: go(x) }))];

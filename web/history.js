@@ -54,6 +54,8 @@ export const start = given => { host = given; };
 export const ready = () => host.state()?.history?.state === 'on';
 export const range = () => H.range;
 export const sums = () => history().data?.routes || null;
+export const follow = () => html`<i hidden data-h="${history().key}"></i>`;
+export const whole = () => { H.view = null; at = null; };
 
 const zoomButton = (way, label, face, off) => button({ label, icon: face, only: true, off, data: { zoom: way }, id: 'h-zoom-' + way });
 export const ranges = () => segments({ id: 'h-range', label: 'Time shown', options: Object.keys(RANGES), value: H.range, fit: true });
