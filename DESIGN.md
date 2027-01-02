@@ -93,8 +93,8 @@ Grey, with one blue.
   button.
 - **Yellow and red** (`warn`, `bad`): something is wrong with this row. The
   whole row is tinted, and a few words say why. Working things get no colour,
-  so "Up" is in the normal text colour. Green is only for the new value in
-  Review changes.
+  so "Up" is in the normal text colour. Green is only for new values in
+  Review changes, versions and suggested changes.
 - **Traffic** (`wire`, `load`): the lines of the map and the bars that show how
   busy something is.
 
@@ -222,6 +222,10 @@ works from the keyboard. The full set is in the gallery.
 - **Review changes (`changes`):** the old value in red, an arrow and the new
   value in green, named the way the form names them. Versions use it too, and can switch to the
   lines of YAML (`lines`), which also show edits that no field covers.
+- **Suggested changes (`suggestions`, `review`):** what Assist suggests, with Merge
+  and Skip for each change. It sits in a grey block (`slab`) under the field it is
+  about, and the field can't be edited until the suggestion is merged or skipped. A
+  merge only fills in the form.
 - **Waiting and empty:** `loading` keeps the page's shape, and `empty` says
   there is nothing yet.
 

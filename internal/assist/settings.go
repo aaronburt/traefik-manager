@@ -215,7 +215,7 @@ func (m *Masker) spans(src string, p plan) (string, bool) {
 			if n.Value == "" {
 				out.WriteString(body)
 			} else {
-				out.WriteString(m.hide(body))
+				out.WriteString(m.whole(body))
 			}
 		case quoted && body[1:len(body)-1] == n.Value:
 			out.WriteString(body[:1] + m.treat(x.how, n.Value) + body[len(body)-1:])
@@ -224,7 +224,7 @@ func (m *Masker) spans(src string, p plan) (string, bool) {
 		case (&Masker{}).render((&Masker{}).treat(x.how, n.Value)) == n.Value:
 			out.WriteString(body)
 		default:
-			out.WriteString(m.hide(body))
+			out.WriteString(m.whole(body))
 		}
 		at = to
 	}
@@ -307,13 +307,13 @@ func (m *Masker) lines(src string) string {
 		if p == nil {
 			q := item.FindStringSubmatch(l)
 			if !simple.MatchString(q[2]) {
-				q[2] = m.hide(q[2])
+				q[2] = m.whole(q[2])
 			}
 			out[i] = q[1] + q[2]
 			continue
 		}
 		if !simple.MatchString(p[5]) {
-			p[5] = m.hide(p[5])
+			p[5] = m.whole(p[5])
 		}
 		out[i] = p[1] + m.clean(p[2]) + p[3] + p[4] + p[5]
 	}

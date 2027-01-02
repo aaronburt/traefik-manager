@@ -91,7 +91,7 @@ func TestSuggest(t *testing.T) {
 		{"broken rule", rule, "<note>x</note><result>Host(</result>", 422, "", "wouldn't work"},
 		{"unknown matcher", rule, "<note>x</note><result>Domain(`a.example`)</result>", 422, "", "wouldn't work"},
 		{"made up mark", rule, "<note>x</note><result>Host(`[domain 7]`)</result>", 422, "", "hidden"},
-		{"settings", headers, "<note>ok</note><result>\ncustomRequestHeaders:\n  X-Backend-Key: \"[hidden 1]\"\nframeDeny: true\n</result>", 200, "customRequestHeaders:\n  X-Backend-Key: \"s3cr3t-7hQ2\"\nframeDeny: true", "ok"},
+		{"settings", headers, "<note>ok</note><result>\ncustomRequestHeaders:\n  X-Backend-Key: \"[hidden 1]\"\nframeDeny: true\n</result>", 200, "customRequestHeaders:\n  X-Backend-Key: s3cr3t-7hQ2\nframeDeny: true", "ok"},
 		{"unknown setting", headers, "<note>x</note><result>noSuchThing: true</result>", 422, "", "noSuchThing"},
 		{"set by a field", headers, "<note>x</note><result>stsSeconds: 5</result>", 422, "", "stsSeconds"},
 		{"template", headers, "<note>x</note><result>frameDeny: '{{ env \"HOME\" }}'</result>", 422, "", "template"},

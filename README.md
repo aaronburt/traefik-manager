@@ -293,20 +293,35 @@ an entry open.
 
 ### Assist
 
-Assist asks an AI what a warning or error in Traefik's log means and what to do
-about it. It is off until an admin turns it on under **Settings, Assist**, with
-their own API key for one of:
+Assist asks an AI for help in three places, which an admin can turn on or off
+separately under **Settings, Assist**:
+
+- **Logs:** what a warning or error in Traefik's log means and what to do about it
+- **Route rules:** say in words what a route should match, such as "only my home
+  network, but leave /status open to everyone"
+- **YAML editors:** say what to change, ask what the settings do, or have a mistake
+  fixed
+
+In rules and YAML it only suggests changes. Each one has **Merge** and **Skip**, and
+merging only fills in the form, so you still save, review and apply as always. A
+suggestion that Traefik couldn't read is not shown. Assist can be wrong, so check
+what you merge.
+
+It is off until an admin turns it on with their own API key for one of:
 
 - **Anthropic**
 - **Google Gemini**, through its OpenAI compatible API
 - **Other**, any address that speaks OpenAI's chat completions API, such as
   `https://api.openai.com/v1` or a local Ollama at `http://ollama:11434/v1`
 
-Nothing is sent until you press **Ask Assist** on an entry. Then that one entry
-and Traefik's version go to the provider. Domains, IP addresses, emails, web
-address paths and anything that looks like a password, key or token are masked
-first. **What gets sent** shows the exact text, so check it if an entry holds
-something unusual. Names of routes and services are not masked.
+Nothing is sent until you press **Ask Assist**. Then only that log entry, rule or
+YAML goes to the provider, with your question and Traefik's version. Domains, IP
+addresses, emails, web address paths and anything that looks like a password, key or
+token are masked first. In YAML, so are custom header values, passwords, plugin
+settings, comments and settings Traefik doesn't know. The manager puts the real
+values back in the answer. **What gets sent** shows the exact text, so check it if it
+holds something unusual. Names of routes and services, and the paths in rules, are not
+masked.
 
 The key is kept in `manager.json` in the data folder, and the page never gets it
 back. The manager needs to reach the provider over the internet, unless it is on

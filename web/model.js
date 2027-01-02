@@ -207,6 +207,7 @@ export const facts = (kind, v, addresses, resolver, full = true, eps = []) => {
 };
 export const tlsName = v => ({ VersionTLS10: 'TLS 1.0', VersionTLS11: 'TLS 1.1', VersionTLS13: 'TLS 1.3' })[v] || 'TLS 1.2';
 export const tlsForm = (name, v) => ({ id: name, min: get(v, 'minVersion') || 'VersionTLS12', sni: on(get(v, 'sniStrict')), extra: yaml(without(v, ['minVersion', 'sniStrict'])).trimEnd(), err: {} });
+export const formKeys = d => d.addr ? ROUTE : d.servers ? lbKeys(d.proto) : d.min ? ['minVersion', 'sniStrict'] : TYPES[d.type] ? fieldsOf(d.type) : [];
 export const tlsDef = d => ({ minVersion: d.min, ...(d.sni ? { sniStrict: true } : {}) });
 
 export const diff = (x, y) => {
