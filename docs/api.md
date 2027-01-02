@@ -41,6 +41,10 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `POST /api/applied/{id}/confirm`, `/undo` | |
 | `POST`, `GET /api/restart` | Start a restart, then ask how it went |
 | `GET`, `POST /api/counts/setup` | See the change that turns on request counts, then apply it |
+| `GET /api/history?from=&to=&route=&service=` | Requests, errors and response times over time. `from` and `to` are seconds ago. With `service`, also how many of its servers were down |
+| `GET /api/uptime?zone=` | Uptime in percent, and the seconds down on each of the last 90 days, per service with a health check |
+| `GET /api/uptime/{name}` | A service's outages in the last 90 days. `to` is missing while one lasts |
+| `GET`, `PUT /api/settings/history` | How long history is kept (`days`, `gb`) and the space used. Admins only |
 | `GET /api/visits?period=&domain=&route=` | Who requested a domain. `period` is `1h`, `24h` or `7d`. Admins only |
 | `GET`, `POST /api/visits/setup` | See the change that turns on visitor details, then apply it |
 | `GET /api/logs/traefik?level=&only=&q=` | The newest 300 lines of Traefik's log. `level` is `debug`, `info`, `warn` or `error`, and lines below it are left out. With `only=` instead, it answers just that level (or all when empty), repeated lines as one with `times` and `since`, and `counts` per level. Admins only |

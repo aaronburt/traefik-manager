@@ -8,10 +8,10 @@ import (
 	"strings"
 )
 
-//go:embed index.html app.css app.js model.js views.js overpass.woff2 overpass-mono.woff2 ui/ui.css ui/ui.js ui/html.js ui/icons.js ui/parts.js ui/layout.js ui/layout.css ui/live.js ui/code.js ui/draw.js
+//go:embed index.html app.css app.js history.css history.js model.js views.js overpass.woff2 overpass-mono.woff2 ui/ui.css ui/ui.js ui/html.js ui/icons.js ui/parts.js ui/layout.js ui/layout.css ui/live.js ui/code.js ui/draw.js
 var Files embed.FS
 
-var Names = []string{"{$}", "app.css", "app.js", "model.js", "views.js", "overpass.woff2", "overpass-mono.woff2", "ui/ui.css", "ui/ui.js", "ui/html.js", "ui/icons.js", "ui/parts.js", "ui/layout.js", "ui/layout.css", "ui/live.js", "ui/code.js", "ui/draw.js"}
+var Names = []string{"{$}", "app.css", "app.js", "history.css", "history.js", "model.js", "views.js", "overpass.woff2", "overpass-mono.woff2", "ui/ui.css", "ui/ui.js", "ui/html.js", "ui/icons.js", "ui/parts.js", "ui/layout.js", "ui/layout.css", "ui/live.js", "ui/code.js", "ui/draw.js"}
 
 //go:embed all:editor/dist
 var dist embed.FS
