@@ -166,8 +166,6 @@ Menu, and Menu lists the rest. There is no top bar.
   the part where it stops.
 - **Beside the form:** `editPage` has a 19.5rem column for what helps while
   editing. It moves below the form in a narrow window.
-- **Below the form:** `under` holds what belongs to the thing but is not saved
-  with it, such as the routes that use a service.
 
 `stack`, `row` and `columns` arrange things inside a slot, with a gap from the
 scale.
