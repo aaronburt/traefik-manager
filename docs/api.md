@@ -56,6 +56,7 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `GET /api/logs/traefik?level=&only=&q=` | The newest 300 lines of Traefik's log. `level` is `debug`, `info`, `warn` or `error`, and lines below it are left out. With `only=` instead, it answers just that level (or all when empty), repeated lines as one with `times` and `since`, and `counts` per level. Admins only |
 | `GET /api/logs/requests?level=&only=&q=` | The newest 300 requests. `level` is `error` (400 and up) or `server` (500 and up). With `only=` instead, it answers just `failed` (5xx), `refused` (4xx) or `ok` (or all when empty), and `counts` of each. Admins only |
 | `POST /api/logs/explain` | `{text}`, the `ask` text of a log line, answers `{answer, model}`. It goes to the AI provider, masked again first. Admins only |
+| `POST /api/assist/suggest` | `{kind, part, type, ask, now, problem, set}` answers `{note, result, addresses, model}`. `part` is `rule`, `yaml` for a whole definition, or `extra` for a form's extra settings, where `type` is the middleware's type and `set` names the settings in the form. `now` is the current text and `result` the whole new one, already checked, or missing when nothing should change. `addresses` is a rule's simple form. With `preview`, it sends nothing and answers the exact text as `{question, masked}`. Nothing is saved. Admins only |
 | `GET /api/policies` | `{on, rules}` |
 | `PUT /api/policies` | `{on}` |
 | `POST /api/policies`, `PUT`, `DELETE /api/policies/{id}` | `{name, all, routes, middlewares, local}`. `routes` are like `http/app`, and are the exceptions when `all` is true |
@@ -66,7 +67,7 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `POST /api/people/{id}/reset` | A new setup link. It signs them out everywhere |
 | `GET /api/settings`, `PUT /api/settings/idle` | |
 | `PUT /api/settings/sign-in` | Any of `{tries, waitMinutes, remember, limitPerson, keepDays, alertAfter}`. `0` turns off `keepDays` and `alertAfter` |
-| `GET`, `PUT`, `DELETE /api/settings/assist` | `{on, provider, address, model, key}`, with `provider` `anthropic`, `gemini` or `openai`. `address` is for `openai` only. An empty `key` keeps the saved one for the same provider and address. `hasKey` comes back in its place. Admins only |
+| `GET`, `PUT`, `DELETE /api/settings/assist` | `{on, provider, address, model, key, places}`, with `provider` `anthropic`, `gemini` or `openai`. `address` is for `openai` only. An empty `key` keeps the saved one for the same provider and address. `hasKey` comes back in its place. `places` is any of `logs`, `rules` and `yaml`, and stays as it was when left out. Admins only |
 | `GET`, `DELETE /api/sign-ins` | Failed sign-ins, newest first, or clear them. `why` is `password`, `code`, `passkey`, `pairing`, `account` or `blocked`. Admins only |
 | `GET`, `POST /api/webhooks` | `POST` takes `{name, format, url, token}`, with `format` `discord`, `ntfy` or `json`. Addresses are not given back in full |
 | `POST /api/webhooks/{id}/test`, `DELETE /api/webhooks/{id}` | |

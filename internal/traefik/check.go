@@ -56,9 +56,7 @@ func NewerSettings(root *yaml.Node, minor int) []string {
 }
 
 func walk(n *yaml.Node, t reflect.Type, minor int, out *[]string) {
-	for t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
+	t = bare(t)
 	if n == nil {
 		return
 	}
@@ -104,6 +102,37 @@ func field(t reflect.Type, name string) (reflect.StructField, reflect.Type, stri
 		}
 	}
 	return reflect.StructField{}, nil, "", false
+}
+
+func SettingsType(kind string, sub ...string) (reflect.Type, bool) {
+	t := reflect.TypeFor[dynamic.Configuration]()
+	top := strings.Split(kind, "/")
+	for i, name := range append(top, sub...) {
+		f, ok := Setting(t, name)
+		if !ok {
+			return nil, false
+		}
+		t = bare(f.Type)
+		if i == len(top)-1 && t.Kind() == reflect.Map {
+			t = bare(t.Elem())
+		}
+	}
+	return t, true
+}
+
+func Setting(t reflect.Type, name string) (reflect.StructField, bool) {
+	if t = bare(t); t.Kind() != reflect.Struct {
+		return reflect.StructField{}, false
+	}
+	f, _, _, ok := field(t, name)
+	return f, ok
+}
+
+func bare(t reflect.Type) reflect.Type {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return t
 }
 
 var parser = func() httpmuxer.SyntaxParser {

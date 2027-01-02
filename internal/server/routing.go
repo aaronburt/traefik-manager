@@ -911,6 +911,7 @@ func (s *Server) snapshot(r *http.Request, p store.Person) (map[string]any, erro
 	return map[string]any{
 		"me": map[string]string{"id": p.ID, "name": p.Name, "role": p.Role}, "overview": s.summary(v), "live": live, "draft": draft,
 		"certificates": s.certs(v, p), "counts": s.countState(), "history": s.historyState(), "changes": ch.Changes, "lastApplied": ch.Last, "notifications": s.notes(v, p), "policies": s.policies(), "canRestart": s.RestartSocket != "", "canUpdate": p.Role == store.Admin && s.canUpdate(r.Context()),
+		"assist":  s.assistState(p),
 		"version": version.Version, "source": version.Source(),
 	}, nil
 }

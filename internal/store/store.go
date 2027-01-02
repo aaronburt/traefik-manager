@@ -111,6 +111,8 @@ type Assist struct {
 	Address  string `json:"address,omitempty"`
 	Model    string `json:"model"`
 	Key      string `json:"key,omitempty"`
+
+	Skip []string `json:"skip,omitempty"`
 }
 
 type History struct {
