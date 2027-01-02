@@ -122,7 +122,7 @@ export const slice = (rows, { q = '', text: t, sort, value, first, page = 1, siz
 };
 
 export const facts = items => html`<dl class="u-facts">${items.map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>`;
-export const stats = (items, { flat } = {}) => html`<div class="u-stats${flat ? ' u-flat' : ''}">${items.map(x => {
+export const stats = items => html`<div class="u-stats">${items.map(x => {
   const body = html`<span>${x.label}</span><b>${x.value}${x.unit ? html` <small>${x.unit}</small>` : ''}</b>${x.note ? html`<small${attrs({ class: x.tone ? 'u-t-' + x.tone : null })}>${x.note}</small>` : ''}`;
   return x.act ? html`<button type="button" class="u-stat"${attrs({ 'data-a': x.act, ...data(x.data), 'aria-pressed': !!x.on })}>${body}</button>` : html`<div class="u-stat">${body}</div>`;
 })}</div>`;
@@ -147,13 +147,6 @@ export const used = (list, { most = 3, none = 'Nothing' } = {}) => list.length ?
 export const pairs = (items, { ruled, none } = {}) => items.length ? html`<ul class="${cls('u-pairs', ruled && 'u-ruled')}">${items.map(x => html`<li>${x.to ? html`<a href="#${x.to}">${x.label}</a>` : html`<span>${x.label}</span>`}<span class="u-soft">${x.note}</span></li>`)}</ul>` : html`<p class="u-soft">${none}</p>`;
 export const rule = text => html`<code class="u-rule">${text}</code>`;
 export const lines = items => html`<ul class="u-lines">${items.map(([text, mid, end]) => html`<li><code>${text}</code><span>${mid}</span><span>${end}</span></li>`)}</ul>`;
-export const node = ({ label, note, mono, under, end, to, tone, missing, name, line, from, via, into, body }) => {
-  const all = { class: cls('u-node', tone && 'u-t-' + tone, missing && 'u-missing'), 'data-n': name, 'data-line': line, 'data-from': from && JSON.stringify(from), 'data-via': via, 'data-to': into, 'data-tone': line ? tone : null };
-  const face = body || html`<span class="u-grow"><b>${label}</b>${note ? html`<small class="${mono ? 'u-mono' : ''}">${note}</small>` : ''}${under || ''}</span>${end == null ? '' : html`<span class="u-num">${end}</span>`}`;
-  return to ? html`<a${attrs({ ...all, href: '#' + to })}>${face}</a>` : html`<div${attrs(all)}>${face}</div>`;
-};
-export const flow = ({ id, columns, lanes }) => html`<div class="u-flow" id="${id}"><svg aria-hidden="true" data-keep></svg><div class="u-lane u-lanes" aria-hidden="true">${columns.map(c => html`<div class="${c.fold ? 'u-fold' : ''}"><b>${c.label}</b>${c.end ? html`<span>${c.end}</span>` : ''}</div>`)}</div>${lanes.map(l => html`<div class="u-lane" data-key="lane-${l.id}">${l.cells.map((x, i) => html`<div class="${columns[i].fold ? 'u-fold' : ''}">${x}</div>`)}</div>`)}</div>`;
-export const path = ({ label, steps }) => html`<ol class="u-path" aria-label="${label}">${steps.map(x => html`<li class="${x.bad ? 'u-bad' : ''}"><span>${x.note}</span><b class="${x.mono ? 'u-mono' : ''}">${x.bad ? hidden('Problem: ') : ''}${x.label}</b></li>`)}</ol>`;
 const words = (v, name) => { const t = [].concat(v ?? []).filter(x => x !== '').join('\n'); return t ? html`<${raw(name)}>${hidden(name === 'del' ? 'Was: ' : 'Now: ')}${t}</${raw(name)}>` : ''; };
 const changed = ({ label, before, after, mono }) => { const was = words(before, 'del'), now = words(after, 'ins'); return html`<div${attrs({ class: mono ? 'u-mono' : null })}><dt>${label}</dt><dd>${was}${was && now ? icon('right') : ''}${now}</dd></div>`; };
 export const changes = ({ title, note: n, end, rows, id, notice }) => html`<section class="u-changes"${attrs({ 'data-key': id })}><div class="u-bar"><h2>${title}${n ? html` <span class="u-soft">${n}</span>` : ''}</h2>${end || ''}</div>${notice || ''}${rows.length ? html`<dl>${rows.map(changed)}</dl>` : ''}</section>`;
@@ -163,7 +156,6 @@ export const copyRow = ({ id, value, label = 'Copy' }) => html`<div class="u-bes
 export const block = ({ id, body, label, copies }) => html`<div class="u-block"><pre id="${id}" tabindex="0" aria-label="${label}"${attrs({ 'data-text': copies })}>${body}</pre>${button({ label: 'Copy', icon: 'copy', only: true, data: { copy: id } })}</div>`;
 
 export const crumbs = (trail, here) => html`<nav class="${cls('u-crumbs', trail.length > 2 && 'u-deep')}" aria-label="Breadcrumb"><ol>${trail.map(x => html`<li><a href="#${x.to}">${x.label}</a>${icon('chev', 's')}</li>`)}<li><b aria-current="page">${here}</b></li></ol></nav>`;
-export const heading = ({ title, end, under }) => html`<div class="u-head"><div><h1 tabindex="-1">${title}</h1>${under ? html`<p class="u-soft">${under}</p>` : ''}</div>${end ? html`<div class="u-row">${end}</div>` : ''}</div>`;
 export const links = (list, on) => html`<ul class="u-links">${list.map(x => html`<li><a href="#${x.to}"${attrs({ 'aria-current': x.to === on ? 'page' : null })}>${x.icon ? icon(x.icon) : ''}<span>${x.label}</span>${x.count == null ? '' : count(x.count, x.of)}</a></li>`)}</ul>`;
 export const nav = ({ label, items: list, on, across }) => html`<nav class="u-nav${across ? ' u-across' : ''}" aria-label="${label}">${links(list, on)}</nav>`;
 export const tabs = ({ id, label, items, on = items[0].id }) => html`<div class="u-tabs" id="${id}"><div role="tablist" aria-label="${label}">${items.map(x => html`<button type="button" role="tab" id="${id}-${x.id}" data-tab="${x.id}" aria-controls="${id}-${x.id}-p" aria-selected="${String(x.id === on)}" tabindex="${x.id === on ? 0 : -1}">${x.label}${x.count == null ? '' : count(x.count)}</button>`)}</div>${items.map(x => html`<div role="tabpanel" id="${id}-${x.id}-p" aria-labelledby="${id}-${x.id}" tabindex="0"${attrs({ hidden: x.id !== on })}>${x.body}</div>`)}</div>`;
