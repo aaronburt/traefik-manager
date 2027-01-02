@@ -42,13 +42,11 @@ export const blankRoute = () => {
 };
 
 const stOf = it => [it.status.level, it.status.text];
-const plain = 'autocomplete="off" autocapitalize="none" spellcheck="false"';
 const PAGE = { 'request-counts': 'Turn on request counts', overview: 'Overview', routes: 'Routes', services: 'Services', middlewares: 'Middlewares', certificates: 'Certificates', preferences: 'Settings', access: 'People and sign-in', alerts: 'Alerts', phones: 'Phones', passkeys: 'Passkeys', sessions: 'Sessions', 'failed-sign-ins': 'Failed sign-ins', policies: 'Route policies', plugins: 'Plugins', assist: 'Assist', updates: 'Updates', restart: 'Restart Traefik' };
 const changed = c => c ? u.tag(c === 'added' ? 'New, not applied' : 'Edited, not applied', { tone: 'new' }) : '';
 const marks = it => [it.readOnly ? u.tag('Read-only', { icon: 'lock' }) : '', protoOf(it) === 'http' ? '' : u.tag(protoOf(it).toUpperCase()), changed(it.change)];
 const usedBy = it => it.usedBy.length ? it.usedBy.slice(0, it.usedBy.length > 6 ? 5 : 6).map(bare).join(', ') + (it.usedBy.length > 6 ? ` and ${it.usedBy.length - 5} more` : '') : html`<span class="u-soft">No routes</span>`;
 const addButton = (to, label) => isAdmin() ? u.button({ label, icon: 'plus', kind: 'main', to }) : '';
-const problems = (title, list) => String(failed(title, list));
 const errors = d => {
   const l = Object.entries(d.err || {}).filter(([k]) => k !== 'all').map(([field, text]) => ({ field, text })).sort((a, b) => (b.field === 'name') - (a.field === 'name'));
   return d.err?.all ? failed(d.err.all.message, d.err.all.problems) : l.length ? u.problems({ title: many(l.length, 'field needs', 'fields need') + ' fixing', items: l }) : '';
@@ -704,6 +702,8 @@ V.logs = () => {
   return String(html`<div class="listing"><div class="listbar logbar"><h1 tabindex="-1">Logs</h1>${u.segments({ id: 'lview', label: 'Log', value: l.view, options: [{ value: 'traefik', label: 'Traefik' }, { value: 'requests', label: 'Requests' }] })}<div class="finds" role="search">${u.search({ id: 'lq', label: 'Search the log', value: l.q })}${u.select({ id: 'llev', label: l.view === 'requests' ? 'Status' : 'Level', bare: true, options: Object.entries(LOG_PICK[l.view]).map(([value, label]) => ({ value, label })), value: l.level[l.view] })}${u.button({ id: 'lpause', label: 'Pause', act: 'logpause', pressed: !!l.paused })}</div></div><div id="lines">${logRows()}</div></div>`);
 };
 const failed = (title, list = []) => u.problems({ title, items: list.map(p => ({ text: (p.file ? p.file + ': ' : '') + p.message })) });
+const UPDATE_OF = { traefik: 'Traefik', manager: 'Traefik Manager', restarter: 'Restarter' };
+const updateState = (it, x) => x.busy === 'updating' && x.which === it.id ? ['wait', 'Updating'] : { available: ['warn', it.latest && it.latest !== it.version ? `${it.latest} is available` : 'A newer image is available'], current: ['ok', 'Up to date'], updated: ['ok', 'Updated'], failed: ['bad', 'Failed'], pinned: ['ok', 'Pinned to one image'] }[it.state];
 V.updates = () => {
   if (!isAdmin()) return adminOnly('updates', 'do this');
   if (!S.D.canUpdate) return inSettings('updates', html`<p>Updates are not turned on. The README explains how.</p>`);
