@@ -6,7 +6,8 @@ export const stack = (body, { gap = 4 } = {}) => html`<div class="l-stack l-gap-
 export const row = (body, { gap = 2, ends } = {}) => html`<div class="${cls('l-row', `l-gap-${gap}`, ends && 'l-ends')}">${body}</div>`;
 export const columns = (body, { min = 'm', gap = 5 } = {}) => html`<div class="l-columns l-min-${min} l-gap-${gap}">${body}</div>`;
 
-const name = to => brand({ label: 'Traefik Manager', to, mark: html`<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="7"/><path d="M18 30V7M18 10h8l3 3-3 3h-8M18 18h-8l-3 3 3 3h8"/></svg>` });
+export const mark = html`<svg class="l-mark" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="7"/><path d="M18 30V7M18 10h8l3 3-3 3h-8M18 18h-8l-3 3 3 3h8"/></svg>`;
+const name = to => brand({ label: 'Traefik Manager', to, mark });
 const tabBar = (tabs, on) => html`<nav class="l-tabs" aria-label="Main, phone"><ul>${tabs.map(x => html`<li><a href="#${x.to}"${attrs({ 'aria-current': [].concat(x.covers || x.to).includes(on) ? 'page' : null })}>${icon(x.icon)}<span>${x.label}</span>${x.alert ? html`<i class="l-dot" aria-hidden="true"></i><span class="u-hide">, ${x.alert}</span>` : ''}</a></li>`)}</ul></nav>`;
 export const panelFrame = ({ on, items, end = [], tabs = [], find, me, bar, body }) => frame({
   id: 'app', main: 'main', bar, body, foot: tabs.length ? tabBar(tabs, on) : '',
