@@ -652,7 +652,7 @@ const watchRestart = async () => {
   catch (x) { if (x.status === 401 || x.status === 403 || S.restart?.state !== 'restarting') return; }
   if (S.view !== 'restart' && S.view !== 'request-counts' && visitsOf(S.view) == null) return;
   const on = S.restart?.state === 'restarting';
-  if (S.restart?.state && $('#rstate') && $('#rstate').dataset.now !== S.restart.state) { render('#main h1'); $('#rstate').dataset.now = S.restart.state; if (visitsOf(S.view) != null && S.restart.state === 'running') loadVisits(); }
+  if (S.restart?.state && $('#rstate') && $('#rstate').dataset.now !== S.restart.state) { render('#main h1'); if ($('#rstate')) $('#rstate').dataset.now = S.restart.state; if (visitsOf(S.view) != null && S.restart.state === 'running') loadVisits(); }
   if (on) setTimeout(watchRestart, 1000);
 };
 

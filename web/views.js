@@ -493,7 +493,7 @@ const settingsGroups = () => {
   return [
     { title: 'Sign-in', icon: 'lock', items: [...(admin ? [['access', n(x.people, 'person', 'people')]] : []), ['passkeys', n(x.passkeys?.passkeys, 'passkey')], ['phones', n(x.phones, 'phone')], ['sessions', x.sessions ? x.sessions.sessions.length + ' signed in' : ''], ...(admin ? [['sign-in-rules', x.failed ? x.failed.reduce((a, f) => a + f.n, 0) + ' failed sign-ins' : '']] : [])] },
     ...(admin ? [{ title: 'Traefik', icon: 'route', items: [['policies', S.D.policies.on ? many(S.D.policies.rules.length, 'policy', 'policies') : 'Off'], ['plugins', x.plugins ? x.plugins.filter(p => p.on).length + ' on' : ''], ['request-counts', S.D.counts.state === 'broken' ? "Can't be read" : onOff(counting())], ['restart', S.D.overview.connected ? 'Running' : "Can't be reached"]] }] : []),
-    { title: 'Manager', icon: 'gear', items: [['display', S.prefs.zoom + '%'], ...(admin ? [['alerts', n(x.hooks, 'webhook')], ['history', S.D.history?.state === 'off' ? 'Off' : past.historyValue()], ['assist', onOff(x.assist?.on)], ...(S.D.canUpdate ? [['updates', x.updates?.items ? many(x.updates.items.filter(u => u.state === 'available').length, 'update') : '']] : [])] : [])] },
+    { title: 'Manager', icon: 'gear', items: [['display', S.prefs.zoom + '%'], ...(admin ? [['alerts', n(x.hooks, 'webhook')], ['history', past.missing() ? 'Off' : past.historyValue()], ['assist', onOff(x.assist?.on)], ...(S.D.canUpdate ? [['updates', x.updates?.items ? many(x.updates.items.filter(u => u.state === 'available').length, 'update') : '']] : [])] : [])] },
   ].map(g => ({ ...g, items: g.items.map(([to, value]) => ({ to, label: PAGE[to], value })) }));
 };
 export const settingsList = () => settingsGroups().flatMap(g => g.items.map(x => ({ ...x, group: g.title + ' settings' })));
@@ -619,7 +619,7 @@ const turnOn = (act, { note, done, back } = {}) => {
   return html`<div id="rstate" role="status" data-now="${r.state}">${now ? u.status(...now) : ''}</div>${r.state === 'failed' ? failed(r.error, r.problems) : ''}${now ? u.buttons(u.button({ label: `Back to ${PAGE[back].toLowerCase()}`, to: back }))
     : !p ? waiting() : p.error ? failed(p.error, p.problems) : html`${note ? html`<p>${note}</p>` : ''}${u.section({ title: "Changes to Traefik's main config file", body: u.diff(diff(p.before, p.after)) })}<p>Traefik restarts, so your sites stop answering for a few seconds.</p>${u.buttons(u.button({ label: 'Apply and restart Traefik', kind: 'main', act }), u.button({ label: 'Cancel', to: back }))}`}`;
 };
-V.history = () => isAdmin() ? inSettings('history', past.historySettings({ counts: 'request-counts' }), null, S.D.history?.state === 'off' ? { title: 'Add Prometheus' } : {}) : adminOnly('history', 'see this');
+V.history = () => isAdmin() ? inSettings('history', past.historySettings({ counts: 'request-counts' }), null, past.missing() ? { title: 'Add Prometheus' } : {}) : adminOnly('history', 'see this');
 V['request-counts'] = () => {
   const c = S.D.counts;
   if (!isAdmin()) return adminOnly('request-counts', 'see this');

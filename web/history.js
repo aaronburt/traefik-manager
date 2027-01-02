@@ -121,6 +121,7 @@ ${section({ title: 'Outages', body: list.length ? table({
 const DAYS = [[30, '30 days'], [90, '90 days'], [365, '1 year'], [730, '2 years']], SIZES = [5, 10, 20];
 const size = b => b < 1e9 ? `${Math.max(1, Math.round(b / 2 ** 20))} MB` : `${(b / 2 ** 30).toFixed(1)} GB`;
 const settings = (force, quiet) => { if (!H.keeping && Date.now() - (H.keptAt || 0) > 60000 || force) { H.keeping = true; H.keptAt = Date.now(); return ask('GET', '/api/settings/history', null, quiet).then(x => { H.keep = x; }, x => { H.keep = { ...H.keep, state: 'failed', error: x.message }; }).then(() => { H.keeping = false; host.render(); }); } };
+export const missing = () => (H.keep || host.state()?.history)?.state === 'off';
 export const historyValue = () => { settings(); return H.keep?.state === 'on' ? DAYS.find(x => x[0] === H.keep.days)?.[1] || '' : ''; };
 const save = async next => {
   try { H.keep = await ask('PUT', '/api/settings/history', { days: next.days, gb: next.gb }); host.toast('Saved'); } catch (x) { host.toast(x.message, 'bad'); }
