@@ -1,9 +1,10 @@
 import * as u from '../ui.js';
+import { LAYOUTS } from './layouts.js';
 const { html, button, status, tag } = u;
 
 const APPS = ['photos', 'git', 'vault', 'media', 'wiki', 'cloud', 'mail', 'feeds', 'books', 'music', 'notes', 'status'];
 const ROUTES = APPS.map((n, i) => ({ id: n, host: `${n}.example.com`, service: ['immich', 'forgejo', 'vaultwarden', 'jellyfin', 'wikijs', 'nextcloud', 'stalwart', 'miniflux', 'kavita', 'navidrome', 'memos', 'gatus'][i], hits: [18204, 9120, 2210, 41833, 812, 6050, 1544, 377, 96, 2904, 0, 15210][i], level: n === 'cloud' ? 'warn' : n === 'books' ? 'bad' : 'ok', why: n === 'cloud' ? '1 of 2 servers down' : 'The service does not exist' }));
-const S = { q: '', levels: [], sort: { by: 'name', dir: 1 }, page: 1, chosen: [], chain: ['sign-in', 'security-headers', 'compress'], servers: [{ id: 's1', url: 'http://10.0.0.5:8080' }, { id: 's2', url: 'http://10.0.0.6:8080' }], stat: 'requests', n: 3, look: { zoom: '90', contrast: '', motion: '' } };
+const S = { q: '', levels: [], sort: { by: 'name', dir: 1 }, page: 1, chosen: [], chain: ['sign-in', 'security-headers', 'compress'], servers: [{ id: 's1', url: 'http://10.0.0.5:8080' }, { id: 's2', url: 'http://10.0.0.6:8080' }], stat: 'requests', n: 3, look: { zoom: '90', contrast: '', motion: '' }, layout: 'overview', device: 'desktop' };
 const NOTES = { 'sign-in': 'Password', 'security-headers': 'Security headers', compress: 'Compress', 'rate-limit': 'Rate limit' };
 const LEVELS = { ok: 'Working', warn: 'Warning', bad: 'Not working' };
 
@@ -26,7 +27,35 @@ const flow = () => u.flow({ id: 'flow', columns: [{ label: 'Entry point' }, { la
 ] });
 
 const demo = (title, body, all) => html`<div class="demo${all ? ' whole' : ''}"><h3>${title}</h3>${body}</div>`;
+const COLOURS = [['bg', 'Page'], ['nav', 'Sidebar and fields'], ['panel', 'Raised surface'], ['raise', 'Hover and selected'], ['line', 'Divider'], ['edge', 'Control border'], ['soft', 'Second text'], ['ink', 'Text'], ['key', 'Main action, selection'], ['warn', 'Warning'], ['bad', 'Not working'], ['add', 'Added, in Review']];
+const SPACES = [['s-1', '0.25rem', 'Icon to its label'], ['s-2', '0.5rem', 'Buttons in a row'], ['s-3', '0.75rem', 'Inside a control'], ['s-4', '1rem', 'Fields in a form'], ['s-5', '1.5rem', 'Blocks on a page'], ['s-6', '2rem', 'Groups of blocks'], ['s-7', '3rem', 'Columns side by side']];
+const WIDTHS = [['w-side', '14rem', 'Sidebar'], ['w-aside', '19.5rem', 'Column beside an editor'], ['w-reading', '42rem', 'A single setting'], ['w-page', '96rem', 'The widest a page gets']];
+const ruler = (list, of) => html`<div class="scale">${list.map(([name, size, use]) => html`<code>${name}</code><span>${use}</span><i style="width:${of ? parseFloat(size) / of * 100 + '%' : size}"></i>`)}</div>`;
+const SCREENS = [
+  ['Overview', 'Overview', 'stats, segments, bars, flow, ranking'],
+  ['List', 'Routes, Services, Middlewares, Certificates', 'search, chips, table, menu'],
+  ['List, as a log', "Logs, Who's requesting", 'search, segments, entries, ranking'],
+  ['Editor', 'Route, service, middleware, certificate and TLS rules, Review changes', 'stages, fields, list, code, save bar'],
+  ['Index', 'Settings, and Menu on a phone', 'links'],
+  ['Single setting', 'People, Passkeys, Phones, Sessions, Failed sign-ins, Policies, Plugins, Restart, Display, Alerts, Assist, Updates', 'toggles, fields, table, note'],
+  ['Sign-in', 'Sign-in, code, account setup', 'fields, buttons'],
+];
+const device = () => { const phone = S.device === 'phone'; return html`<div class="show" data-on="${S.device}"><iframe title="${LAYOUTS[S.layout].title} layout on a ${S.device}" src="screen.html#${S.layout}" width="${phone ? 390 : 1280}" height="${phone ? 780 : 800}"></iframe></div>`; };
+const fit = () => { const box = document.querySelector('.show'), frame = box?.firstElementChild; if (!frame) return; const k = S.device === 'phone' ? Math.min(1, box.clientWidth / 390) : box.clientWidth / 1280; frame.style.transform = `scale(${k})`; box.style.height = frame.height * k + 2 + 'px'; };
+const SYSTEM = [
+  ['layouts', 'Layouts', () => [
+    html`<div class="whole u-stack"><div class="filters">${u.select({ id: 'layout', label: 'Layout', bare: true, value: S.layout, options: Object.entries(LAYOUTS).map(([value, x]) => ({ value, label: `${x.title}: ${x.use}` })) })}${u.segments({ id: 'device', label: 'Screen', value: S.device, options: [{ value: 'desktop', label: 'Desktop' }, { value: 'phone', label: 'Phone' }] })}</div><div id="showbox">${device()}</div></div>`,
+    demo('Every screen uses one of these', u.table({ id: 'screens', label: 'Screens and their layouts', columns: [{ id: 'l', label: 'Layout' }, { id: 's', label: 'Screens' }, { id: 'c', label: 'Made of' }], rows: SCREENS.map(cells => ({ id: cells[0], cells })) }), true),
+  ]],
+  ['base', 'Colour, size and type', () => [
+    demo('Colours', html`<div class="swatches">${COLOURS.map(([name, use]) => html`<div><i style="background:var(--${name})"></i><b>${name}</b><span class="u-hint">${use}</span></div>`)}</div>`, true),
+    demo('Space', ruler(SPACES)), demo('Widths', ruler(WIDTHS, 96)),
+    demo('Type', html`<div class="types">${[['font-size:1.6rem;font-weight:800;line-height:1.12', 'Page heading', '1.6'], ['font-size:1.2rem;font-weight:700', 'Section heading', '1.2'], ['', 'Body text and values', '1'], ['font-weight:600', 'Labels and buttons', '1'], ['font-size:.94rem;color:var(--soft)', 'Hints', '0.94'], ['font-family:var(--mono);font-size:.92rem', 'http://10.0.0.5:8080', '0.92']].map(([style, text, size]) => html`<div><span style="${style}">${text}</span><span class="u-soft u-num">${size}rem</span></div>`)}</div>`),
+    demo('Corners and height', u.facts([['Controls, rows', '6px'], ['Menus, panels', '10px'], ['Control height', '2.75rem, and never under 44px on touch'], ['Small control', '2.1rem, and never under 36px on touch']])),
+  ]],
+];
 const SECTIONS = [
+  ...SYSTEM,
   ['actions', 'Actions', () => [
     demo('Buttons', u.buttons(button({ label: 'Save route', kind: 'main' }), button({ label: 'Cancel' }), button({ label: 'Add route', icon: 'plus' }), button({ label: 'More options', kind: 'quiet' }))),
     demo('Two presses to delete, without moving', u.buttons(button({ label: 'Delete route', kind: 'danger', sure: 'Press to confirm', act: 'said', data: { say: 'Route deleted' } }), button({ label: 'Remove phone', icon: 'x', sure: 'Remove?', act: 'said', data: { say: 'Phone removed' } }))),
@@ -90,8 +119,8 @@ const SECTIONS = [
   ]],
 ];
 
-const side = () => html`<aside id="side" aria-label="Page"><b>Traefik Manager components</b>${u.nav({ label: 'Sections', on: S.at, items: SECTIONS.map(([to, label]) => ({ to, label })) })}<div class="look">${u.select({ id: 'zoom', label: 'Zoom', value: S.look.zoom, options: ['80', '90', '100', '115', '130'].map(v => ({ value: v, label: v + '%' })) })}<div>${u.toggle({ id: 'contrast', label: 'Stronger contrast' })}${u.toggle({ id: 'motion', label: 'Less motion' })}</div></div></aside>`;
-document.getElementById('page').innerHTML = html`${side()}<main tabindex="-1"><h1 class="u-hide">Traefik Manager components</h1>${SECTIONS.map(([id, title, body]) => html`<section id="${id}" aria-labelledby="${id}-h"><h2 id="${id}-h">${title}</h2><div class="set">${body()}</div></section>`)}</main>`;
+const side = () => html`<aside id="side" aria-label="Page"><b>Traefik Manager design system</b>${u.nav({ label: 'Sections', on: S.at, items: SECTIONS.map(([to, label]) => ({ to, label })) })}<div class="look">${u.select({ id: 'zoom', label: 'Zoom', value: S.look.zoom, options: ['80', '90', '100', '115', '130'].map(v => ({ value: v, label: v + '%' })) })}<div>${u.toggle({ id: 'contrast', label: 'Stronger contrast' })}${u.toggle({ id: 'motion', label: 'Less motion' })}</div></div></aside>`;
+document.getElementById('page').innerHTML = html`${side()}<main tabindex="-1"><h1 class="u-hide">Traefik Manager design system</h1>${SECTIONS.map(([id, title, body]) => html`<section id="${id}" aria-labelledby="${id}-h"><h2 id="${id}-h">${title}</h2><div class="set">${body()}</div></section>`)}</main>`;
 
 const draw = (id, view) => u.patch(document.getElementById(id), view());
 const redraw = () => draw('routebox', routes);
@@ -111,6 +140,8 @@ on('click', ev => { const b = ev.target.closest('[data-a]'); if (b) ACT[b.datase
 on('submit', ev => ev.preventDefault());
 on('input', ev => {
   const t = ev.target;
+  if (t.id === 'layout') { S.layout = t.value; draw('showbox', device); fit(); }
+  if (t.name === 'device') { S.device = t.value; draw('showbox', device); fit(); }
   if (t.id === 'rq') { S.q = t.value; S.page = 1; redraw(); }
   if (t.id.startsWith('rl-')) { S.levels = [...document.querySelectorAll('[id^=rl-]:checked')].map(x => x.value); S.page = 1; redraw(); }
   if (t.dataset.server) S.servers.find(s => s.id === t.dataset.server).url = t.value;
@@ -123,6 +154,7 @@ on('ui-order', ev => { S.chain = ev.detail.ids; draw('chainbox', chain); });
 on('ui-remove', ev => { const id = ev.detail.id; if (ev.target.id === 'chain') { S.chain = S.chain.filter(x => x !== id); draw('chainbox', chain); } else { S.servers = S.servers.filter(s => s.id !== id); draw('serverbox', servers); } });
 on('ui-add', ev => { if (ev.target.id === 'chain') { S.chain.push(Object.keys(NOTES).find(n => !S.chain.includes(n))); draw('chainbox', chain); } else { S.servers.push({ id: 's' + S.n++, url: '' }); draw('serverbox', servers); } });
 on('keydown', ev => { if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') { ev.preventDefault(); ACT.find(); } });
+new ResizeObserver(fit).observe(document.getElementById('showbox'));
 const spy = new IntersectionObserver(l => { const hit = l.find(x => x.isIntersecting); if (hit) document.querySelectorAll('#side .u-nav a').forEach(a => a.hash === '#' + hit.target.id ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')); }, { rootMargin: '0px 0px -75% 0px' });
 document.querySelectorAll('main>section').forEach(s => spy.observe(s));
 if (location.hash.length > 1) document.getElementById(location.hash.slice(1))?.scrollIntoView();

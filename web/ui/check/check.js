@@ -7,7 +7,7 @@ import { chromium } from 'playwright-core';
 const web = new URL('../../', import.meta.url), types = { html: 'text/html', js: 'text/javascript', css: 'text/css', woff2: 'font/woff2' };
 const server = createServer(async (q, r) => {
   const path = new URL(q.url, 'http://x').pathname.slice(1);
-  try { const body = await readFile(new URL(path.endsWith('/') ? path + 'index.html' : path, web)); r.writeHead(200, { 'Content-Type': types[path.split('.').pop()] || 'text/html', 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'" }); r.end(body); }
+  try { const body = await readFile(new URL(path.endsWith('/') ? path + 'index.html' : path, web)); r.writeHead(200, { 'Content-Type': types[path.split('.').pop()] || 'text/html', 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'" }); r.end(body); }
   catch { r.writeHead(404); r.end(); }
 }).listen(0);
 await new Promise(ok => server.once('listening', ok));
@@ -44,13 +44,13 @@ test('patch keeps focus, typing, order and open details', async p => {
   assert.deepEqual(r, [true, 'typed', '2', true, 'newsybcA', true]);
 });
 test('delete asks twice, in place, and forgets', async p => {
-  const b = p.locator('#actions button', { hasText: 'Delete route' }), was = await b.boundingBox();
+  const b = p.locator('#actions button', { hasText: 'Delete route' }); await b.scrollIntoViewIfNeeded(); const was = await b.boundingBox();
   await b.click(); assert.deepEqual(await b.boundingBox(), was); assert.equal(await p.locator('.u-toast').count(), 0);
   await p.keyboard.press('Tab'); assert.equal(await b.getAttribute('data-asked'), null);
   await b.click(); await b.click(); assert.match(await p.locator('.u-toast').innerText(), /Route deleted/);
 });
 test('busy and unavailable buttons', async p => {
-  const slow = p.locator('[data-a=slow]'), was = await slow.boundingBox(); await slow.click();
+  const slow = p.locator('[data-a=slow]'); await slow.scrollIntoViewIfNeeded(); const was = await slow.boundingBox(); await slow.click();
   assert.equal(await slow.getAttribute('aria-busy'), 'true'); assert.deepEqual(await slow.boundingBox(), was);
   await p.locator('.u-toast').waitFor(); assert.equal(await slow.getAttribute('aria-busy'), null);
   await p.locator('#actions button', { hasText: 'Restart Traefik' }).focus(); await p.keyboard.press('Shift+Tab'); await p.keyboard.press('Tab');
@@ -153,6 +153,32 @@ test('flow draws its lines, lights a path and follows the page', async p => {
   await p.waitForFunction(d => document.querySelector('#flow>svg path').getAttribute('d') !== d, was); assert.equal(await lines.count(), 6);
 });
 test('accessible with stronger contrast and open pickers', async p => { await p.locator('#contrast').check(); await p.locator('#c2').click(); await violations(p); }, { axe: true });
+
+const layouts = ['overview', 'list', 'log', 'edit', 'index', 'setting', 'menu', 'gate', 'loading', 'empty'];
+const open = async (p, name, look = '') => { await p.goto(`${address}screen.html${look}#${name}`); await p.waitForSelector(`[data-layout=${name}] h1`, { state: 'attached' }); };
+for (const width of [1280, 390, 320]) test(`layouts are accessible and never scroll sideways at ${width}`, async p => {
+  for (const name of layouts) for (const zoom of ['90', '130']) {
+    await open(p, name, '?zoom=' + zoom);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} scrolls sideways at zoom ${zoom}`);
+    assert.equal(await p.locator('h1').count(), 1, name + ' needs one heading');
+    if (zoom === '90') await violations(p).catch(x => { throw new Error(name + ': ' + x.message); });
+  }
+}, { axe: true, viewport: { width, height: 800 } });
+test('layouts are accessible with stronger contrast', async p => { for (const name of layouts) { await open(p, name, '?contrast=more'); await violations(p); } }, { axe: true });
+test('the frame swaps its sidebar for a bottom bar', async p => {
+  await open(p, 'edit'); assert.deepEqual([await p.locator('.l-side').isVisible(), await p.locator('.l-tabs').isVisible()], [true, false]);
+  await p.setViewportSize({ width: 390, height: 800 }); assert.deepEqual([await p.locator('.l-side').isVisible(), await p.locator('.l-tabs').isVisible()], [false, true]);
+  const save = await p.locator('.u-save').boundingBox(), bar = await p.locator('.l-tabs').boundingBox(); assert.ok(save.y + save.height <= bar.y + 1, 'the save bar sits under the bottom bar');
+  await p.locator('.l-tabs a', { hasText: 'Menu' }).click(); await p.waitForSelector('[data-layout=menu]'); assert.equal(await p.locator('.l-tabs [aria-current]').innerText(), 'Menu\n, 2 notifications');
+});
+test('the gallery shows each layout on both screens', async p => {
+  await p.selectOption('#layout', 'edit'); await p.frameLocator('.show iframe').locator('h1', { hasText: 'Edit api' }).waitFor();
+  await p.locator('#device label', { hasText: 'Phone' }).click(); assert.ok(await p.frameLocator('.show iframe').locator('.l-tabs').isVisible());
+});
+test('a stop in the path ends the passed stages', async p => {
+  const got = await p.evaluate(async () => { const l = await import('/ui/layout.js'), box = document.createElement('div'); box.innerHTML = l.stages({ label: 'Path', items: [{ id: 'a', title: 'A', icon: 'door', passed: true }, { id: 'b', title: 'B', icon: 'route', passed: true, stop: '<no match>' }, { id: 'c', title: 'C', icon: 'serv', passed: true }] }); return [...box.querySelectorAll('ol>li')].map(x => x.className + '|' + (x.querySelector('.u-error')?.textContent || '')); });
+  assert.deepEqual(got, ['l-passed|', 'l-stop|<no match>', '|']);
+});
 
 const queue = tests.filter(t => t[0].includes(process.argv[2] || ''));
 await Promise.all(Array.from({ length: 4 }, async () => { while (queue.length) await run(queue.shift()); }));
