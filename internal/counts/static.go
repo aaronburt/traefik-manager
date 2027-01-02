@@ -9,7 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const block = "metrics:\n  prometheus:\n    addRoutersLabels: true\n"
+const block = "metrics:\n  prometheus:\n    addRoutersLabels: true\n    buckets: [0.01, 0.03, 0.1, 0.3, 1, 3, 10]\n"
 
 func read(b []byte) (map[string]any, error) {
 	out := map[string]any{}

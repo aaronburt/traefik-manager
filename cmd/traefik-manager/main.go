@@ -21,6 +21,7 @@ import (
 	"github.com/aaronburt/traefik-manager/internal/auth"
 	"github.com/aaronburt/traefik-manager/internal/config"
 	"github.com/aaronburt/traefik-manager/internal/counts"
+	"github.com/aaronburt/traefik-manager/internal/history"
 	"github.com/aaronburt/traefik-manager/internal/plugin"
 	"github.com/aaronburt/traefik-manager/internal/restart"
 	"github.com/aaronburt/traefik-manager/internal/server"
@@ -47,7 +48,7 @@ func main() {
 	case "restarter":
 		err = restart.Serve(env("LISTEN_SOCKET", "/run/restarter/restarter.sock"), restart.Options{
 			Docker: env("DOCKER_SOCKET", "/var/run/docker.sock"), Traefik: os.Getenv("TRAEFIK_CONTAINER"),
-			Manager: os.Getenv("MANAGER_CONTAINER"), Updates: os.Getenv("UPDATES") == "true",
+			Manager: os.Getenv("MANAGER_CONTAINER"), History: os.Getenv("PROMETHEUS_CONTAINER"), Updates: os.Getenv("UPDATES") == "true",
 			Log: env("ACCESS_LOG", "/traefik/logs/"+counts.LogName),
 		})
 	case "reset-access":
@@ -134,6 +135,7 @@ func serve() error {
 	if s.SignIns, err = signins.Open(filepath.Join(data, "signins.json")); err != nil {
 		return err
 	}
+	s.History = history.New(env("PROMETHEUS_URL", "http://prometheus:9090"), metrics, filepath.Join(data, "prometheus"), &http.Client{Timeout: 20 * time.Second})
 	s.Backup = filepath.Join(data, "traefik.yml.before")
 	if s.Alerts, err = alerts.Open(filepath.Join(data, "alerts.json"), public.String(), s.Hooks); err != nil {
 		return err
@@ -156,6 +158,7 @@ func serve() error {
 		defer close(watched)
 		s.Watch(ctx)
 	}()
+	go s.KeepHistory(ctx)
 	done := make(chan error, 1)
 	go func() { done <- h.ListenAndServe() }()
 	slog.Info("listening", "version", version.Version, "address", h.Addr, "traefik", redactedURL(m.Traefik.Base))

@@ -29,6 +29,7 @@ type Options struct {
 	Docker  string
 	Traefik string
 	Manager string
+	History string
 	Updates bool
 	Log     string
 }
@@ -53,6 +54,9 @@ func newHelper(o Options) *helper {
 	h.items = []Item{{ID: "traefik", Container: o.Traefik}}
 	if o.Manager != "" {
 		h.items = append(h.items, Item{ID: "manager", Container: o.Manager})
+	}
+	if o.History != "" {
+		h.items = append(h.items, Item{ID: "prometheus", Container: o.History})
 	}
 	return h
 }
