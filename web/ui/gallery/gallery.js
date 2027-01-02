@@ -25,8 +25,8 @@ const map = () => u.map({ id: 'map', selected: S.route, entries: [{ id: 'websecu
 const demo = (title, body, all) => html`<div class="demo${all ? ' whole' : ''}"><h3>${title}</h3>${body}</div>`;
 const COLOURS = [['bg', 'Page'], ['nav', 'Sidebar and fields'], ['panel', 'Cards and trays'], ['raise', 'Hover'], ['tray', 'The chosen filter or tab'], ['act', 'Main action'], ['line', 'Divider'], ['edge', 'Control border'], ['soft', 'Second text'], ['ink', 'Text'], ['key', 'Links, focus, selection'], ['warn', 'Warning'], ['bad', 'Not working']];
 const SPACES = [['s-1', '0.25rem', 'Icon to its label'], ['s-2', '0.6rem', 'Buttons in a row'], ['s-3', '0.75rem', 'Inside a control'], ['s-4', '1rem', 'Fields in a form'], ['s-5', '1.5rem', 'Blocks on a page'], ['s-6', '2rem', 'Groups of blocks'], ['s-7', '3rem', 'Columns side by side']];
-const WIDTHS = [['w-side', '13.5rem', 'Sidebar'], ['w-aside', '19.5rem', 'Column beside an editor'], ['w-reading', '44rem', 'A form'], ['w-page', '96rem', 'The widest a page gets']];
-const ruler = (list, of) => html`<div class="scale">${list.map(([name, size, use]) => html`<code>${name}</code><span>${use}</span><i style="width:${of ? parseFloat(size) / of * 100 + '%' : size}"></i>`)}</div>`;
+const WIDTHS = [['w-side', '13.5rem', 'Sidebar'], ['w-aside', '19.5rem', 'Column beside an editor'], ['w-reading', '44rem', 'A form']];
+const ruler = list => html`<div class="scale">${list.map(([name, size, use]) => html`<code>${name}</code><span>${use}</span><i style="width:${size}"></i>`)}</div>`;
 const SCREENS = [
   ['Overview', 'Overview', 'stats, segments, map'],
   ['List', 'Routes, Services, Middlewares, Certificates', 'search, filter, segments, table, load'],
@@ -49,7 +49,7 @@ const SYSTEM = [
   ]],
   ['base', 'Colour, size and type', () => [
     demo('Colours', html`<div class="swatches">${COLOURS.map(([name, use]) => html`<div><i style="background:var(--${name})"></i><b>${name}</b><span class="u-hint">${use}</span></div>`)}</div>`, true),
-    demo('Space', ruler(SPACES)), demo('Widths', ruler(WIDTHS, 96)),
+    demo('Space', ruler(SPACES)), demo('Widths', ruler(WIDTHS)),
     demo('Type', html`<div class="types">${[['font-size:1.2rem;font-weight:700', 'Section heading', '1.2'], ['', 'Body text and values', '1'], ['font-weight:600', 'Labels and buttons', '1'], ['font-size:.94rem;color:var(--soft)', 'Hints', '0.94'], ['font-family:var(--mono);font-size:.92rem', 'http://10.0.0.5:8080', '0.92']].map(([style, text, size]) => html`<div><span style="${style}">${text}</span><span class="u-soft u-num">${size}rem</span></div>`)}</div>`),
     demo('Corners and height', u.facts([['Controls, rows', '6px'], ['Menus, panels', '10px'], ['Control height', '2.75rem, and never under 44px on touch'], ['Small control', '2.2rem']])),
   ]],

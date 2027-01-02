@@ -172,6 +172,9 @@ scale.
 
 ### Breakpoints
 
+A page fills the window, however wide it is. Only what is read line by line,
+such as a form or a paragraph, has a widest size.
+
 The frame changes at a window width of 800px. Everything inside a page follows
 the width of the page (`@container main`) or of the component itself, so it
 also holds at every zoom.
