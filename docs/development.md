@@ -56,6 +56,10 @@ button, field or other element of its own.
 `web/history.js` draws the graphs and uptime that come from Prometheus, and loads
 their data itself. `internal/history` asks Prometheus and writes its config.
 
+`web/versions.js` has the Versions screens. `internal/versions` keeps the Git
+repository, and `internal/config/versions.go` decides when to save one, compares
+them and restores them.
+
 [DESIGN.md](../DESIGN.md) says which layout a screen uses and when to use each
 colour and size.
 

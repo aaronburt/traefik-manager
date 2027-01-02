@@ -12,6 +12,8 @@ hand.
   route answers it.
 - **Review before anything changes.** Traefik's own code checks each change,
   and you can undo the last apply.
+- **Go back to any version.** Every change is saved in a Git repository on your
+  own server, and never sent anywhere.
 - **Keep your files.** It edits Traefik's dynamic YAML files, and your comments
   and layout stay.
 - **Sign in safely.** A passkey, or a password and a code from an
@@ -132,6 +134,29 @@ manager to update it too.
 
 Read-only in the manager: entry points, TOML files, files
 with Go templates (`{{`), and entries that share values through YAML anchors.
+
+## Versions
+
+Every change to the config files is saved as a version: an apply, an undo, a
+restore, and edits made outside the panel, which it looks for once a minute and
+before it changes anything. Versions are in Settings, and on the Versions tab of
+each route, service and middleware. Only admins see them.
+
+- **Undo** or **Restore** on one entry saves the old value as a change for you to
+  review and apply.
+- **Restore this version** writes whole files back as they were, comments
+  included. It is checked like an apply, and can be undone like one. Changes you
+  haven't applied yet stay.
+
+It covers the YAML and TOML files in the dynamic folder, and `traefik.yml` if the
+manager has it. That one is shown but never restored. Certificates and private
+keys are not saved, so a version that needs a deleted certificate file can't be
+restored.
+
+They are kept in `versions.git` in the data folder, an ordinary Git repository
+with no remote. Old versions keep what you have since removed, such as a password
+in a file. In Settings, Versions, Options you can leave a file out, turn versions
+off, or delete them all.
 
 ## Routes from elsewhere
 
@@ -384,8 +409,7 @@ docker compose start manager
 ```
 
 The data folder holds TOTP secrets, webhook addresses and plugin settings, with
-their secrets. Protect its
-backups.
+their secrets, and old versions of the config files. Protect its backups.
 
 ## Plugins
 
@@ -425,7 +449,7 @@ you must set.
 | `DYNAMIC_DIR` | `/dynamic` | The dynamic folder, as the manager sees it |
 | `TRAEFIK_DYNAMIC_DIR` | `/etc/traefik/dynamic` | The same folder, as Traefik sees it |
 | `DEFAULT_FILE` | `manager.yml` | Where new entries go |
-| `DATA_DIR` | `/data` | People, sessions, failed sign-ins, settings and pending changes |
+| `DATA_DIR` | `/data` | People, sessions, failed sign-ins, settings, pending changes and versions |
 | `TRAEFIK_API_URL` | `http://traefik:8080` | May hold a username and password |
 | `TRAEFIK_STATIC_FILE` | none | `traefik.yml`, to list certificate resolvers and turn on request counts |
 | `TRAEFIK_METRICS_URL` | `/metrics` at the API address | Where the request counts are read from |

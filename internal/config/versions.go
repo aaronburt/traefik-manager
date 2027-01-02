@@ -313,7 +313,10 @@ func (m *Manager) Watch(ctx context.Context) {
 func (m *Manager) look() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.Versions == nil || m.Store.Get().Versions.Off || !m.quiet() {
+	if m.Versions == nil || m.Store.Get().Versions.Off {
+		return
+	}
+	if list, err := m.Versions.List(); err == nil && len(list) > 0 && !m.quiet() {
 		return
 	}
 	m.record(versions.File, "", time.Time{})

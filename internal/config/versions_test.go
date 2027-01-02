@@ -169,6 +169,38 @@ func TestUnconfirmedChangeMakesAVersion(t *testing.T) {
 	expect(t, m.file(t, "a.yml"), commented)
 }
 
+func TestUnconfirmedRestoreIsUndone(t *testing.T) {
+	m := newVersions(t, map[string]string{"a.yml": commented, "b.yml": "http:\n  routers:\n    b: {rule: Host(`b`), service: s}\n"})
+	m.record(versions.First, "", time.Time{})
+	m.ConfirmTime = 50 * time.Millisecond
+	now := strings.Replace(commented, "Host(`a`)", "Host(`a`) && Path(`/x`)", 1)
+	m.put0(t, "a.yml", now)
+	m.put0(t, "c.yml", "http:\n  routers:\n    c: {rule: Host(`c`), service: s}\n")
+	if err := os.Remove(filepath.Join(m.Dir, "b.yml")); err != nil {
+		t.Fatal(err)
+	}
+	m.record(versions.File, "", time.Time{})
+	self, _ := url.Parse("http://a/x")
+	r, err := m.Restore(t.Context(), "Sam", m.at(t, 1), self)
+	if err != nil || r.ConfirmBy == nil {
+		t.Fatal(r, err)
+	}
+	for range 100 {
+		if m.Store.Get().Applied == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	expect(t, m.file(t, "a.yml"), now)
+	expect(t, m.file(t, "b.yml"), "gone")
+	if m.file(t, "c.yml") == "gone" {
+		t.Fatal("c.yml did not come back")
+	}
+	if got := m.tell(t); !strings.HasPrefix(got, "*expired[Sam] ") {
+		t.Fatal(got)
+	}
+}
+
 func TestRestoreBringsBackWholeFiles(t *testing.T) {
 	m := newVersions(t, map[string]string{"a.yml": commented, "t.yml": "http:\n  routers:\n    {{ range $i := until 2 }}\n    r{{ $i }}: {rule: Host(`r{{ $i }}`), service: s}\n    {{ end }}\n"})
 	m.put0(t, "deep/er/b.yml", "http:\n  routers:\n    deep: {rule: Host(`deep`), service: s}\n")

@@ -2,6 +2,7 @@ import { TYPES, condition, conditionsFor, isKeyed, newAddress, bare, rule, route
 import { S, V, many, all, find, id, form, screen, screenOf, shell, gate, gerr, ssoFailed, pluginId, pluginPage, shortText, visitsOf, pastOf, pastPage, ruleBox, tryUrl, tryAs, tryResult, breachList, asYaml, tlsRules, asRoute, isAdmin, navList, settingsList, AI_MODEL } from './views.js';
 
 import * as past from './history.js';
+import { versionsAt, versionsPage, loadVersions, followVersions, startVersions } from './versions.js';
 import { html, patch, toast as show, say, finder, banner, button, buttons, editors } from './ui/ui.js';
 
 const $ = s => document.querySelector(s);
@@ -117,14 +118,15 @@ const poll = wait => {
     if (S.D) poll();
   }, wait ?? 3000);
 };
-const redraw = () => { patch($('#main'), visitsOf(S.view) != null ? V.visitors(visitsOf(S.view)) : pastOf(S.view) ? pastPage(pastOf(S.view)) : V[S.view]()); };
+const pageOf = v => pluginId(v) ? pluginPage(pluginId(v)) : visitsOf(v) != null ? V.visitors(visitsOf(v)) : pastOf(v) ? pastPage(pastOf(v)) : versionsAt(v) ? versionsPage(versionsAt(v)) : V[v]();
+const redraw = () => { patch($('#main'), pageOf(S.view)); };
 const relist = change => { const l = S.lists[S.view]; Object.assign(l, { page: 1 }, change); redraw(); say(many(l.found, 'result') + ' shown'); };
 const update = () => {
   if (running && S.D.version !== running) return location.reload();
   running = S.D.version;
   frame();
   if (screenOf(S.view) || pluginId(S.view) || ['access', 'alerts', 'phones', 'passkeys', 'sessions', 'sign-in-rules', 'plugins', 'assist', 'updates', 'restart', 'request-counts', 'display', 'history', 'logs'].includes(S.view) || visitsOf(S.view) != null) return;
-  redraw();
+  redraw(); followVersions();
 };
 
 let running = '', gone = null;
@@ -229,14 +231,12 @@ const render = focus => {
   if (S.gate) return drawGate(focus);
   if (!$('#app')) { $('#root').innerHTML = shell(); drawn = step = ''; }
   const sc = screenOf(S.view);
-  const plug = pluginId(S.view);
-  const seen = visitsOf(S.view);
   const again = sc && drawn === S.view;
   if (again) {
     if (focus && $('#main').contains(document.activeElement) && !document.activeElement.matches(focus)) document.activeElement.blur();
     patch($('#main'), screen(sc));
     document.querySelectorAll('#main details:has(.u-error)').forEach(d => { d.open = true; });
-  } else $('#main').innerHTML = sc ? screen(sc) : plug ? pluginPage(plug) : seen != null ? V.visitors(seen) : pastOf(S.view) ? pastPage(pastOf(S.view)) : V[S.view]();
+  } else $('#main').innerHTML = sc ? screen(sc) : pageOf(S.view);
   if (!again) document.dispatchEvent(new Event('ui-patched'));
   drawn = S.view;
   frame();
@@ -331,7 +331,7 @@ const nav = first => {
   if (h.startsWith('setup-')) return startSetup(h.slice(6));
   if (S.gate) return;
   h = MOVED[h] || h;
-  if (!V[h] && !screenOf(h) && !pluginId(h) && !pastOf(h) && visitsOf(h) == null) h = 'overview';
+  if (!V[h] && !screenOf(h) && !pluginId(h) && !pastOf(h) && !versionsAt(h) && visitsOf(h) == null) h = 'overview';
   const old = S.view;
   if (old && old !== h) {
     S.applyError = null; S.full = null;
@@ -368,6 +368,7 @@ const nav = first => {
   if (h === 'restart' && isAdmin() && S.D.canRestart) watchRestart();
   if (h === 'request-counts' && isAdmin()) loadSetup();
   if (h === 'logs' && isAdmin()) loadLog();
+  if (versionsAt(h)) loadVersions(true);
   if (visitsOf(h) != null && isAdmin()) { loadVisits(true); watchRestart(); }
 };
 const loadPeople = async focus => {
@@ -395,7 +396,7 @@ const loadFailed = async focus => {
 };
 
 const loadIndex = () => {
-  const parts = { passkeys: '/api/passkeys', phones: '/api/devices', sessions: '/api/sessions', ...(isAdmin() ? { people: '/api/people', failed: '/api/sign-ins', plugins: '/api/plugins', hooks: '/api/webhooks', assist: '/api/settings/assist', ...(S.D.canUpdate ? { updates: '/api/updates' } : {}) } : {}) };
+  const parts = { passkeys: '/api/passkeys', phones: '/api/devices', sessions: '/api/sessions', ...(isAdmin() ? { people: '/api/people', failed: '/api/sign-ins', plugins: '/api/plugins', hooks: '/api/webhooks', assist: '/api/settings/assist', versions: '/api/settings/versions', ...(S.D.canUpdate ? { updates: '/api/updates' } : {}) } : {}) };
   for (const [k, path] of Object.entries(parts)) api('GET', path, null, true).then(x => { S.index[k] = x; if (S.view === 'preferences') redraw(); }, () => {});
 };
 
@@ -588,7 +589,7 @@ const hashUsers = async d => {
 };
 const formError = d => x => { d.err = { all: { message: x.message, problems: x.problems } }; render('#errs'); };
 const review = () => go('changes');
-const NOUN = { routers: 'Route', services: 'Service', middlewares: 'Middleware', options: 'TLS rules', certificates: 'Certificate' };
+const NOUN = { routers: 'Route', services: 'Service', middlewares: 'Middleware', options: 'TLS rules', certificates: 'Certificate', serversTransports: 'Server transport', stores: 'TLS store' };
 const saved = (kind, name) => toast(S.D.changes.length ? `${NOUN[kind]} ${name} saved` : `${NOUN[kind]} ${name} is the same as before`, S.D.changes.length ? 'Review changes' : '', review);
 
 const saveForm = button => {
@@ -645,7 +646,7 @@ const remove = button => {
   const it = c.kind === 'certificates' ? S.D.certificates.find(x => x.id === d.id) : c.kind === 'options' ? tlsRules().find(o => o.name === d.id) : d.it;
   removeItem(button, kind, { ...it, name: d.id }, () => { d.dirty = false; back(); }, formError(d));
 };
-const undo = button => run(button, async () => { await api('POST', `/api/applied/${button.dataset.id}/undo`); await load(); render('#main h1'); toast('Undone. Your files are back to how they were.'); });
+const undo = (id, button) => run(button, async () => { await api('POST', `/api/applied/${id}/undo`); await load(); render('#main h1'); toast('Undone. Your files are back to how they were.'); });
 
 const watchRestart = async () => {
   try { const r = await api('GET', '/api/restart', null, true); if (r.state || S.restart?.state) S.restart = r; }
@@ -666,6 +667,14 @@ const watchUpdates = async () => {
 };
 const startUpdates = (t, path) => run(t, async () => { showUpdates(await api('POST', path)); updateTimer = setTimeout(watchUpdates, 1000); }, x => showUpdates({ error: x.message, problems: x.problems }));
 
+const applied = async (r, text, show) => {
+  await load(); S.applyError = null; poll(); show();
+  toast(r.landed ? text(r) : `${many(r.applied, 'change')} written, but Traefik hasn't picked ${r.applied === 1 ? 'it' : 'them'} up yet.${r.problems?.length ? ' ' + r.problems[0].message : ''}`, 'Undo', () => undo(r.id));
+};
+const notApplied = keep => async x => {
+  if (x.status && !offline) { keep(x); await load().catch(() => {}); if (S.D) render('#errs'); return; }
+  offline = lost = true; keepBar(); poll(1000); toast("The connection dropped while applying. If the panel doesn't come back, the change is undone after 60 seconds.");
+};
 const edit = (fn, focus) => { const d = form(); fn(d); d.dirty = true; render(focus); };
 const ACT = {
   leave: () => go('overview'), cancel: back,
@@ -692,7 +701,7 @@ const ACT = {
     }, x => { d.err = { yaml: x.message }; render('#yaml'); });
   },
   asyaml: () => edit(d => { d.yaml = asYaml(d); d.err = {}; }, '#yaml'),
-  del: remove, undo,
+  del: remove, undo: t => undo(t.dataset.id, t),
   ask: t => askAssist(t),
   delassist: t => {
     run(t, async () => { await api('DELETE', '/api/settings/assist'); S.answers.clear(); toast('Assist removed.'); await loadAssist(); });
@@ -702,15 +711,7 @@ const ACT = {
   visitson: t => run(t, async () => { S.restart = await api('POST', '/api/visits/setup', { sum: S.setup.sum }); render('#main h1'); setTimeout(watchRestart, 1000); }, x => { toast(x.message); S.setup = S.visits = null; render('#main h1'); loadVisits(true); }),
   keep: t => run(t, async () => { await api('POST', `/api/applied/${t.dataset.id}/confirm`); await load(); update(); $('#main').focus(); toast('Changes kept.'); }),
   drop: t => run(t, async () => { await api('DELETE', `/api/changes/${t.dataset.kind}/${enc(t.dataset.id)}`); await load(); S.applyError = null; render('#main h1'); say('Change discarded'); }),
-  apply: t => run(t, async () => {
-    const r = await api('POST', '/api/apply');
-    await load(); S.applyError = null; poll();
-    const text = r.landed ? `${many(r.applied, 'change')} applied. Traefik is using ${r.applied === 1 ? 'it' : 'them'} now.` : `${many(r.applied, 'change')} written, but Traefik hasn't picked ${r.applied === 1 ? 'it' : 'them'} up yet.${r.problems?.length ? ' ' + r.problems[0].message : ''}`;
-    render('#main h1'); toast(text, 'Undo', () => undo({ dataset: { id: r.id } }));
-  }, async x => {
-    if (x.status && !offline) { S.applyError = x; await load().catch(() => {}); if (S.D) render('#errs'); return; }
-    offline = lost = true; keepBar(); poll(1000); toast("The connection dropped while applying. If the panel doesn't come back, the change is undone after 60 seconds.");
-  }),
+  apply: t => run(t, async () => applied(await api('POST', '/api/apply'), r => `${many(r.applied, 'change')} applied. Traefik is using ${r.applied === 1 ? 'it' : 'them'} now.`, () => render('#main h1')), notApplied(x => { S.applyError = x; })),
   out: () => run(null, async () => { stream?.end(); await api('POST', '/api/sign-out'); history.replaceState(null, '', '#overview'); toGate(); }),
   gate: () => toGate(),
   retry: b => run(b, enter, notLoaded),
@@ -788,6 +789,7 @@ const SUBMIT = {
     run(b, async () => { await api('PUT', '/api/plugins/' + enc(id), o); S.plugins = null; toast('Plugin saved.'); go('plugins'); }, x => err(x.message, '#pon'));
   },
 };
+startVersions({ api, run, render, redraw, load, toast, go, applied, notApplied, saved: (kind, name) => saved(kind.split('/')[1], name) }, ACT, SUBMIT);
 
 const search = () => {
   if (!S.D) return;

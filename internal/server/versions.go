@@ -84,7 +84,7 @@ type difference struct {
 	change
 	Label string `json:"label,omitempty"`
 	Lines []line `json:"lines"`
-	Undo  bool   `json:"undo,omitempty"`
+	Undo  bool   `json:"undo"`
 }
 
 func (s *Server) difference(p store.Person, d config.Diff) difference {

@@ -8,8 +8,8 @@ import * as past from './history.js';
 export const S = {
   vis: { period: '24h', by: 'address', domain: '', on: '' }, visits: null,
   log: { view: 'traefik', q: '', only: '', paused: false, data: null }, assist: null, aform: null, answers: new Map(),
-  D: null, view: '', from: '', forms: {}, f: { per: '1' }, lists: { routes: { q: '', only: '', sort: { by: 'hits', dir: -1 }, page: 1 }, services: { q: '', only: '', sort: { by: 'name', dir: 1 }, page: 1 }, middlewares: { q: '', only: '', sort: { by: 'name', dir: 1 }, page: 1 }, certificates: { q: '', only: '', page: 1 }, failed: { page: 1 } }, setup: null, bar: -1,
-  quiet: false, picked: '', index: {}, gate: null, people: null, hooks: null, settings: null, passkeys: null, sessions: null, failed: null, plugins: null, plugin: null, updates: null, link: null, restart: null,
+  D: null, view: '', from: '', forms: {}, f: { per: '1' }, lists: { routes: { q: '', only: '', sort: { by: 'hits', dir: -1 }, page: 1 }, services: { q: '', only: '', sort: { by: 'name', dir: 1 }, page: 1 }, middlewares: { q: '', only: '', sort: { by: 'name', dir: 1 }, page: 1 }, certificates: { q: '', only: '', page: 1 }, versions: { q: '', only: '', page: 1 }, failed: { page: 1 } }, setup: null, bar: -1,
+  versionsAs: '', quiet: false, picked: '', index: {}, gate: null, people: null, hooks: null, settings: null, passkeys: null, sessions: null, failed: null, plugins: null, plugin: null, updates: null, link: null, restart: null,
   prefs: { zoom: '90', contrast: '', motion: '' },
 };
 
@@ -41,8 +41,8 @@ export const blankRoute = () => {
   return { isNew: true, name: '', proto: 'http', addr: [newAddress()], custom: null, ep: ep ? [ep.name] : [], svc: '', mw: [], tls: ep?.tls ? 'off' : r ? 'r:' + r.name : ep?.port === 443 ? 'file' : 'off', tlsRest: {}, opt: 'default', prio: '', extra: '', err: {} };
 };
 
-const PAGE = { overview: 'Overview', routes: 'Routes', services: 'Services', middlewares: 'Middlewares', certificates: 'Certificates', logs: 'Logs', notifications: 'Notifications', changes: 'Review changes', preferences: 'Settings', access: 'People', passkeys: 'Passkeys', phones: 'Phones', sessions: 'Sessions', 'sign-in-rules': 'Sign-in rules', policies: 'Route policies', plugins: 'Plugins', 'request-counts': 'Request counts', restart: 'Restart Traefik', display: 'Display', alerts: 'Alerts', history: 'History', assist: 'Assist', updates: 'Updates' };
-const trailTo = (...l) => l.map(x => typeof x === 'string' ? { to: x, label: PAGE[x] } : x);
+const PAGE = { overview: 'Overview', routes: 'Routes', services: 'Services', middlewares: 'Middlewares', certificates: 'Certificates', logs: 'Logs', notifications: 'Notifications', changes: 'Review changes', preferences: 'Settings', access: 'People', passkeys: 'Passkeys', phones: 'Phones', sessions: 'Sessions', 'sign-in-rules': 'Sign-in rules', policies: 'Route policies', plugins: 'Plugins', 'request-counts': 'Request counts', versions: 'Versions', restart: 'Restart Traefik', display: 'Display', alerts: 'Alerts', history: 'History', assist: 'Assist', updates: 'Updates' };
+export const trailTo = (...l) => l.map(x => typeof x === 'string' ? { to: x, label: PAGE[x] } : x);
 const changed = c => c ? u.tag(c === 'added' ? 'New, not applied' : 'Edited, not applied', { tone: 'new' }) : '';
 const protoTag = it => u.tag(protoOf(it).toUpperCase());
 const marks = it => [it.readOnly ? u.tag('Read-only', { icon: 'lock' }) : '', protoOf(it) === 'http' || it.kind.endsWith('/routers') ? '' : protoTag(it), changed(it.change)];
@@ -63,12 +63,12 @@ const factsOf = (c, side) => {
 const none = v => v == null || v === '' || Array.isArray(v) && !v.length;
 const CODE = new Set(['Hand-written rule', 'Other settings', 'Settings']);
 const factList = f => u.facts(Object.entries(f).filter(([, v]) => !none(v)).map(([k, v]) => [k, [].concat(v).map(x => html`<div class="${CODE.has(k) ? 'u-mono code-line' : ''}">${x}</div>`)]));
-const inRows = c => {
+export const inRows = c => {
   const A = factsOf(c, 'before'), B = factsOf(c, 'after');
-  return [...new Set([...Object.keys(A), ...Object.keys(B)])].filter(f => JSON.stringify(A[f] ?? '') !== JSON.stringify(B[f] ?? '') && !(none(A[f]) && none(B[f]))).map(f => ({ label: f.replace(', in order', ''), before: A[f] === 'Automatic' ? '' : A[f], after: B[f], mono: CODE.has(f) }));
+  return [...new Set([...Object.keys(A), ...Object.keys(B)])].filter(f => JSON.stringify(A[f] ?? '') !== JSON.stringify(B[f] ?? '') && !((none(A[f]) || A[f] === 'Automatic') && none(B[f]))).map(f => ({ label: f.replace(', in order', ''), before: A[f] === 'Automatic' ? '' : A[f], after: B[f], mono: CODE.has(f) }));
 };
 
-const KINDS = { routers: 'Route', services: 'Service', middlewares: 'Middleware', serversTransports: 'Server transport', options: 'TLS rules', stores: 'TLS store', certificates: 'Certificate' };
+export const KINDS = { routers: 'Route', services: 'Service', middlewares: 'Middleware', serversTransports: 'Server transport', options: 'TLS rules', stores: 'TLS store', certificates: 'Certificate' };
 
 export const V = {};
 const routeKey = it => `${protoOf(it)}/${it.name}`;
@@ -152,7 +152,7 @@ const countsNote = () => {
   return isAdmin() ? u.note({ title: 'Request counts are off.', act: u.button({ label: 'Turn on', to: 'request-counts' }) }) : '';
 };
 const LEVELS = { bad: 'Not working', warn: 'Warning' };
-const pick = (id, options, value) => u.filter({ id, label: 'Show', value, options });
+export const pick = (id, options, value) => u.filter({ id, label: 'Show', value, options });
 const listing = ({ key, one, screen, items, columns, text, level, value, row, range = '', notice = '', add, filters }) => {
   const l = S.lists[key], per = new Map(), lvl = level || (() => '');
   if (l.sort && !columns.some(c => c.id === l.sort.by)) l.sort = { by: 'name', dir: 1 };
@@ -170,7 +170,7 @@ const listing = ({ key, one, screen, items, columns, text, level, value, row, ra
     }),
   }));
 };
-const nothing = what => u.empty({ title: `No ${what} match.`, act: u.button({ label: 'Clear filters', act: 'clear' }) });
+export const nothing = what => u.empty({ title: `No ${what} match.`, act: u.button({ label: 'Clear filters', act: 'clear' }) });
 const noHttps = r => !get(r.definition, 'tls') && !entryTls(S.D.overview.entryPoints, get(r.definition, 'entryPoints'));
 const address = r => addrOf(r)?.length ? addrOf(r).map(a => html`<div>${protoOf(r) === 'http' && a.host !== '*' ? html`<span class="u-soft">${noHttps(r) ? 'http://' : 'https://'}</span>` : ''}${brief(showAddr(a, protoOf(r)))}${protoOf(r) === 'http' ? '' : html` ${protoTag(r)}`}</div>`) : html`<code>${shown(r)}</code>${protoOf(r) === 'http' ? '' : html` ${protoTag(r)}`}`;
 V.routes = () => {
@@ -260,7 +260,7 @@ V.changes = () => {
       notice: c.conflict ? u.note({ tone: 'warn', body: c.conflict }) : rows.length ? '' : soft(edit ? 'Only the layout of the file changes.' : 'Only admins can see what changed.') });
   });
   return String(editPage({ id: 'review', trail: trailTo('notifications'), here: 'Review changes', title, errors: S.applyError ? failed(S.applyError.message, S.applyError.problems) : '',
-    body: p.length ? body : html`<p class="u-empty">${title}</p>${u.buttons(last && edit ? html`${u.button({ label: 'Undo last apply', act: 'undo', data: { id: last.id } })}<span class="u-soft">By ${last.by}, ${since(last.at)}</span>` : '', u.button({ label: 'Back to overview', to: 'overview' }))}`,
+    body: p.length ? body : html`<p class="u-empty">${title}</p>${u.buttons(last && edit ? html`${u.button({ label: 'Undo last apply', act: 'undo', data: { id: last.id } })}<span class="u-soft">By ${last.by}, ${since(last.at)}</span>` : '', edit ? u.button({ label: 'Versions', to: 'versions' }) : '', u.button({ label: 'Back to overview', to: 'overview' }))}`,
     save: !p.length ? '' : edit ? u.saveBar({ save: `Apply ${many(p.length, 'change')}`, cancel: 'Keep for later' }) : u.buttons(u.button({ label: 'Keep for later', act: 'leave' })) }));
 };
 V.notifications = () => {
@@ -446,14 +446,20 @@ export const SCREENS = [
 ];
 export const screenOf = v => { for (const c of SCREENS) { const m = (v || '').match(c.re); if (m) return { ...c, args: m.slice(1).map(x => { try { return decodeURIComponent(x); } catch { return x; } }) }; } return null; };
 export const form = () => S.forms[S.view];
+const versionsTab = (screen, proto, name) => isAdmin() && find(proto, Object.keys(SCREEN).find(k => SCREEN[k] === screen), name)?.source === 'file' ? [{ to: `versions/${screen}/${proto}/${encodeURIComponent(name)}`, label: 'Versions' }] : [];
 const routeTabs = (proto, name, on) => {
-  const n = encodeURIComponent(name), items = [{ to: `route/${proto}/${n}`, label: 'Settings' }, ...(past.ready() && proto === 'http' ? [{ to: `history/http/${n}`, label: 'History' }] : []), ...(isAdmin() && proto === 'http' ? [{ to: 'visitors/' + n, label: "Who's requesting" }] : [])];
+  const n = encodeURIComponent(name), items = [{ to: `route/${proto}/${n}`, label: 'Settings' }, ...(past.ready() && proto === 'http' ? [{ to: `history/http/${n}`, label: 'History' }] : []), ...(isAdmin() && proto === 'http' ? [{ to: 'visitors/' + n, label: "Who's requesting" }] : []), ...versionsTab('route', proto, name)];
   return items.length > 1 ? { label: 'Route ' + name, on, items } : null;
 };
 const serviceTabs = (proto, name, on) => {
-  const n = encodeURIComponent(name);
-  return past.ready() ? { label: 'Service ' + name, on, items: [{ to: `service/${proto}/${n}`, label: 'Settings' }, { to: `uptime/${proto}/${n}`, label: 'Uptime' }] } : null;
+  const n = encodeURIComponent(name), items = [{ to: `service/${proto}/${n}`, label: 'Settings' }, ...(past.ready() ? [{ to: `uptime/${proto}/${n}`, label: 'Uptime' }] : []), ...versionsTab('service', proto, name)];
+  return items.length > 1 ? { label: 'Service ' + name, on, items } : null;
 };
+const middlewareTabs = (proto, name, on) => {
+  const items = [{ to: `middleware/${proto}/${encodeURIComponent(name)}`, label: 'Settings' }, ...versionsTab('middleware', proto, name)];
+  return items.length > 1 ? { label: 'Middleware ' + name, on, items } : null;
+};
+export const itemTabs = { route: routeTabs, service: serviceTabs, middleware: middlewareTabs };
 export const pastOf = v => { const m = (v || '').match(/^(history|uptime)\/(\w+)\/(.+)$/); if (!m) return null; try { return { tab: m[1], proto: m[2], name: decodeURIComponent(m[3]) }; } catch { return null; } };
 export const pastPage = ({ tab, proto, name }) => {
   const route = tab === 'history', list = route ? 'routes' : 'services', it = find(proto, route ? 'routers' : 'services', name);
@@ -464,7 +470,7 @@ export const pastPage = ({ tab, proto, name }) => {
   return show(bare(it.name), body, (route ? routeTabs : serviceTabs)(proto, it.name, S.view));
 };
 export const screen = c => {
-  const trail = trailTo(...(['access', 'alerts', 'policies'].includes(c.list) ? ['preferences', c.list] : [c.list])), tabsOf = c.args.length > 1 && { routers: routeTabs, services: serviceTabs }[c.kind];
+  const trail = trailTo(...(['access', 'alerts', 'policies'].includes(c.list) ? ['preferences', c.list] : [c.list])), tabsOf = c.args.length > 1 && { routers: routeTabs, services: serviceTabs, middlewares: middlewareTabs }[c.kind];
   const show = (here, x) => String(editPage({ id: 'form', trail, here, title: here, tabs: tabsOf ? tabsOf(c.args[0], c.args[1], S.view) : null, ...x }));
   const plain = (here, body, side = '', sideLabel) => show(here, { body, side, sideLabel });
   const allowed = !(c.admin && !isAdmin()), d = allowed && (S.forms[S.view] ||= c.make(...c.args)), route = c.kind === 'routers';
@@ -480,8 +486,8 @@ export const screen = c => {
 };
 export const asRoute = it => { const d = routeForm(it); return { ...d, svc: svcOf(it), mw: mwOf(it), id: it.name }; };
 
-const soft = t => html`<span class="u-soft">${t}</span>`;
-const waiting = () => u.loading({ rows: 3 });
+export const soft = t => html`<span class="u-soft">${t}</span>`;
+export const waiting = () => u.loading({ rows: 3 });
 const since = t => {
   const m = Math.round((Date.now() - new Date(t)) / 6e4), f = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
   return m < 1 ? 'just now' : m < 60 ? f.format(-m, 'minute') : m < 1440 ? f.format(-Math.round(m / 60), 'hour') : f.format(-Math.round(m / 1440), 'day');
@@ -492,20 +498,20 @@ const settingsGroups = () => {
   const x = S.index, n = (l, ...w) => l ? many(l.length, ...w) : '', admin = isAdmin();
   return [
     { title: 'Sign-in', icon: 'lock', items: [...(admin ? [['access', n(x.people, 'person', 'people')]] : []), ['passkeys', n(x.passkeys?.passkeys, 'passkey')], ['phones', n(x.phones, 'phone')], ['sessions', x.sessions ? x.sessions.sessions.length + ' signed in' : ''], ...(admin ? [['sign-in-rules', x.failed ? x.failed.reduce((a, f) => a + f.n, 0) + ' failed sign-ins' : '']] : [])] },
-    ...(admin ? [{ title: 'Traefik', icon: 'route', items: [['policies', S.D.policies.on ? many(S.D.policies.rules.length, 'policy', 'policies') : 'Off'], ['plugins', x.plugins ? x.plugins.filter(p => p.on).length + ' on' : ''], ['request-counts', S.D.counts.state === 'broken' ? "Can't be read" : onOff(counting())], ['restart', S.D.overview.connected ? 'Running' : "Can't be reached"]] }] : []),
+    ...(admin ? [{ title: 'Traefik', icon: 'route', items: [['policies', S.D.policies.on ? many(S.D.policies.rules.length, 'policy', 'policies') : 'Off'], ['plugins', x.plugins ? x.plugins.filter(p => p.on).length + ' on' : ''], ['request-counts', S.D.counts.state === 'broken' ? "Can't be read" : onOff(counting())], ['versions', x.versions ? x.versions.on ? many(x.versions.count, 'version') : 'Off' : ''], ['restart', S.D.overview.connected ? 'Running' : "Can't be reached"]] }] : []),
     { title: 'Manager', icon: 'gear', items: [['display', S.prefs.zoom + '%'], ...(admin ? [['alerts', n(x.hooks, 'webhook')], ['history', past.missing() ? 'Off' : past.historyValue()], ['assist', onOff(x.assist?.on)], ...(S.D.canUpdate ? [['updates', x.updates?.items ? many(x.updates.items.filter(u => u.state === 'available').length, 'update') : '']] : [])] : [])] },
   ].map(g => ({ ...g, items: g.items.map(([to, value]) => ({ to, label: PAGE[to], value })) }));
 };
 export const settingsList = () => settingsGroups().flatMap(g => g.items.map(x => ({ ...x, group: g.title + ' settings' })));
 V.preferences = () => String(indexPage({ title: 'Settings', groups: settingsGroups() }));
-const inSettings = (cur, body, add, extra) => String(settingPage({ trail: trailTo('preferences'), title: PAGE[cur], body, add: isAdmin() || cur === 'phones' || cur === 'passkeys' ? add : null, ...extra }));
+export const inSettings = (cur, body, add, extra) => String(settingPage({ trail: trailTo('preferences'), title: PAGE[cur], body, add: isAdmin() || cur === 'phones' || cur === 'passkeys' ? add : null, ...extra }));
 V.display = () => inSettings('display', html`${u.segments({ id: 'zoom', label: 'Zoom', bare: false, options: ['80', '90', '100', '115', '130'].map(value => ({ value, label: value + '%' })), value: S.prefs.zoom })}
  <div>${u.toggle({ id: 'contrast', label: 'Stronger contrast', on: S.prefs.contrast })}${u.toggle({ id: 'motion', label: 'Less motion', on: S.prefs.motion })}</div>
  <p class="u-soft">Traefik Manager ${S.D.version}. <a href="${S.D.source}" target="_blank" rel="noopener">Source code</a>, AGPL-3.0</p>`);
 const seenAt = t => !t ? 'Never' : Date.now() - new Date(t) < 3e5 ? 'Active now' : first(since(t));
 const SHORT = { viewer: 'Viewer', admin: 'Admin' };
 const minutes = n => n % 60 ? many(n, 'minute') : many(n / 60, 'hour');
-const adminOnly = (cur, what) => inSettings(cur, soft(`Only admins can ${what}.`));
+export const adminOnly = (cur, what) => inSettings(cur, soft(`Only admins can ${what}.`));
 const remove = (act, id, what) => u.button({ label: 'Remove', sure: 'Confirm', act, small: true, data: { id }, attrs: { 'aria-label': `Remove ${what}` } });
 const ACTIONS = { id: 'act', label: 'Actions', act: true };
 V.access = () => {
@@ -724,7 +730,7 @@ V.logs = () => {
     body: html`<div id="lines">${logRows()}</div>`,
   }));
 };
-const failed = (title, list = []) => u.problems({ title, items: list.map(p => ({ text: (p.file ? p.file + ': ' : '') + p.message })) });
+export const failed = (title, list = []) => u.problems({ title, items: list.map(p => ({ text: (p.file ? p.file + ': ' : '') + p.message })) });
 const UPDATE_OF = { traefik: 'Traefik', manager: 'Traefik Manager', restarter: 'Restarter', prometheus: 'Prometheus' };
 const updateState = (it, x) => x.busy === 'updating' && x.which === it.id ? ['wait', 'Updating'] : { available: ['warn', it.latest && it.latest !== it.version ? `${it.latest} is available` : 'A newer image is available'], current: ['ok', 'Up to date'], updated: ['ok', 'Updated'], failed: ['bad', 'Failed'], pinned: ['ok', 'Pinned to one image'] }[it.state];
 V.updates = () => {
@@ -745,8 +751,8 @@ V.restart = () => {
 
 export const NAV = [['overview', 'Overview', 'home'], ['routes', 'Routes', 'route'], ['services', 'Services', 'serv'], ['middlewares', 'Middlewares', 'mw'], ['certificates', 'Certificates', 'cert'], ['logs', 'Logs', 'logs']];
 export const navList = () => NAV.filter(n => n[0] !== 'logs' || isAdmin());
-const SETTINGS = ['access', 'passkeys', 'phones', 'sessions', 'sign-in-rules', 'policies', 'plugins', 'request-counts', 'restart', 'display', 'alerts', 'history', 'assist', 'updates'];
-const placeOf = v => { const at = screenOf(v)?.list || (pluginId(v) ? 'plugins' : visitsOf(v) != null ? 'routes' : pastOf(v) ? { history: 'routes', uptime: 'services' }[pastOf(v).tab] : v); return SETTINGS.includes(at) ? 'preferences' : at === 'changes' ? 'notifications' : at; };
+const SETTINGS = ['access', 'passkeys', 'phones', 'sessions', 'sign-in-rules', 'policies', 'plugins', 'request-counts', 'versions', 'version-options', 'restart', 'display', 'alerts', 'history', 'assist', 'updates'];
+const placeOf = v => { const at = screenOf(v)?.list || (pluginId(v) ? 'plugins' : visitsOf(v) != null ? 'routes' : pastOf(v) ? { history: 'routes', uptime: 'services' }[pastOf(v).tab] : /^version\//.test(v) ? 'versions' : /^versions\//.test(v) ? v.split('/')[1] + 's' : v); return SETTINGS.includes(at) ? 'preferences' : at === 'changes' ? 'notifications' : at; };
 const notices = () => {
   const go = x => x.kind === 'file' || x.kind === 'overview' ? '' : linkTo(x.kind, x.name), n = S.D.changes.length;
   return [...(n ? [{ id: 'changes', tone: '', icon: 'edit', title: `${many(n, 'change')} to review`, body: 'Not live until you apply', to: 'changes' }] : []), ...S.D.notifications.map(x => ({ id: `${x.kind}/${x.name}/${x.title}`, tone: x.level, title: x.title, body: x.text, to: go(x) }))];
