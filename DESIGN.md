@@ -108,7 +108,7 @@ layout has to hold at every zoom, and at 320 pixels wide.
 
 | Token | Between |
 |---|---|
-| `s-1` | An icon and its label, a heading and its breadcrumb |
+| `s-1` | An icon and its label |
 | `s-2` | Buttons in a row, items in a list |
 | `s-3` | The parts inside a control |
 | `s-4` | Fields in a form |
@@ -173,9 +173,10 @@ around something a divider can separate.
 Every one has hover, focus, unavailable and, where it waits, busy states, and
 works from the keyboard. The full set is in the gallery.
 
-- **Buttons:** plain with a border, `main` filled grey, `quiet` without a
-  border, `danger` in red text. Deleting takes two presses, in place. An
-  unavailable button says why.
+- **Buttons:** plain with a border, `main` filled grey, `danger` in red text.
+  Every button with words has a border, since words alone don't look like
+  something to press. `quiet` drops it, for icon buttons only. Deleting takes
+  two presses, in place. An unavailable button says why.
 - **Fields:** label above, hint under the label, mistake under the field.
 - **Tables:** the row is the link. On a phone each row becomes a small block,
   and sorting becomes a menu.
