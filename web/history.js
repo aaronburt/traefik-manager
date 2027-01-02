@@ -191,7 +191,7 @@ const draw = box => {
   if (!W) return;
   if (!d) { svg.innerHTML = ''; return; }
   const lines = LINES[kind](d), unit = UNIT[kind], m = rem(), L = 4.1 * m, B = height - 1.6 * m, T = .6 * m, from = d.from, to = d.to, wide = to - from;
-  const top = Math.max(.01, ...lines.flatMap(l => l.list.filter(v => v != null))), p = 10 ** Math.floor(Math.log10(top)), max = [1, 1.5, 2, 3, 4, 5, 6, 8, 10].map(k => k * p).find(k => k >= top * .999);
+  const most = Math.max(0, ...lines.flatMap(l => l.list)), top = most ? Math.max(.01, most) : 1, p = 10 ** Math.floor(Math.log10(top)), max = [1, 1.5, 2, 3, 4, 5, 6, 8, 10].map(k => k * p).find(k => k >= top * .999);
   const mid = i => from + (i + .5) * d.step, x = t => L + (t - from) / wide * (W - L), y = v => B - v / max * (B - T);
   const scale = v => unit === '%' ? +v.toFixed(2) + '%' : unit === 'ms' ? number(v) + ' ms' : (v >= 100 ? number(v) : +v.toPrecision(2)) + (v === max ? '/min' : '');
   const each = ticksBy.find(s => wide / HOUR / s <= (W < 34 * m ? 4 : 8)) || 1460, off = new Date(to * 1000).getTimezoneOffset() * 60, ticks = [];
@@ -199,10 +199,11 @@ const draw = box => {
   const runs = list => list.reduce((all, v, i) => { if (v == null) all.push([]); else all.at(-1).push([x(mid(i)).toFixed(1), y(v).toFixed(1)]); return all; }, [[]]).filter(r => r.length);
   const path = r => 'M' + r.map(q => q.join(' ')).join('L');
   const bands = (d.down || []).reduce((all, n, i) => { const was = all.at(-1); if (n > 0) { if (was?.end === i) { was.end = i + 1; was.most = Math.max(was.most, n); } else all.push({ start: i, end: i + 1, most: n }); } return all; }, []);
-  svg.innerHTML = [max, max / 2].map(v => `<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" class="h-grid"/><text x="${L - .6 * m}" y="${y(v) + .3 * m}" text-anchor="end">${scale(v)}</text>`).join('')
-    + bands.map(b => { const u = x(from + b.start * d.step), v = x(from + b.end * d.step); return `<rect x="${u}" y="${T}" width="${Math.max(2, v - u)}" height="${B - T}" class="h-band"/>${v - u > 6.5 * m ? `<text x="${u + .6 * m}" y="${T + 1.2 * m}" class="h-bandtext">${many(b.most, 'server')} down</text>` : ''}`; }).join('')
+  svg.innerHTML = [max, max / 2].map(v => `<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" class="h-grid"/><text x="${L - .6 * m}" y="${y(v) + .3 * m}" text-anchor="end">${most ? scale(v) : ''}</text>`).join('')
+    + bands.map(b => { const u = x(from + b.start * d.step), v = x(from + b.end * d.step); return `<rect x="${u}" y="${T}" width="${Math.max(2, v - u)}" height="${B - T}" class="h-band"/>`; }).join('')
     + ticks.filter(t => x(t) > L + m && x(t) < W - 1.6 * m).map(t => `<text x="${x(t)}" y="${height - .25 * m}" text-anchor="middle">${stamp(t, wide)}</text>`).join('')
     + lines.map(l => runs(l.list).map(r => r.length === 1 ? `<circle cx="${r[0][0]}" cy="${r[0][1]}" r="2" class="h-dot h-f-${l.color}"/>` : (l.area ? `<path d="${path(r)}L${r.at(-1)[0]} ${B}L${r[0][0]} ${B}Z" class="h-area h-f-${l.color}"/>` : '') + `<path d="${path(r)}" class="h-line h-s-${l.color}"/>`).join('')).join('')
+    + bands.filter(b => (b.end - b.start) * d.step / wide * (W - L) > 6.5 * m).map(b => `<text x="${x(from + b.start * d.step) + .6 * m}" y="${T + 1.2 * m}" class="h-bandtext">${many(b.most, 'server')} down</text>`).join('')
     + `<line x1="${L}" x2="${W}" y1="${B}" y2="${B}" class="h-base"/><rect class="h-pick" y="${T}" height="${B - T}" width="0"/><g></g>`;
   graphs.push({ box, svg, d, lines, unit, x, y, mid, L, W, T, B, wide, time: px => from + (Math.min(W, Math.max(L, px)) - L) / (W - L) * wide });
 };
