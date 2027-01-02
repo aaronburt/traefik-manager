@@ -64,6 +64,42 @@ func (r *Recorder) seed(f *os.File) error {
 	})
 }
 
+func (q Request) matches(query string) bool {
+	return strings.Contains(strings.ToLower(fmt.Sprint(q.Status, " ", q.Method, " ", q.Domain, q.Path, " ", q.Route, " ", q.Address, " ", q.Agent)), query)
+}
+
+func (q Request) outcome() string {
+	switch {
+	case q.Status >= 500:
+		return "failed"
+	case q.Status >= 400:
+		return "refused"
+	}
+	return "ok"
+}
+
+func (r *Recorder) Summary(only, query string, limit int) ([]Request, map[string]int, bool, string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	query = strings.ToLower(query)
+	out, counts, more := []Request{}, map[string]int{}, false
+	for _, q := range slices.Backward(r.recent[max(0, len(r.recent)-remembered):]) {
+		if !q.matches(query) {
+			continue
+		}
+		o := q.outcome()
+		counts[o]++
+		switch {
+		case only != "" && o != only:
+		case len(out) == limit:
+			more = true
+		default:
+			out = append(out, q)
+		}
+	}
+	return out, counts, more, r.broken
+}
+
 func (r *Recorder) Recent(least int, query string, limit int) ([]Request, bool, string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -71,7 +107,7 @@ func (r *Recorder) Recent(least int, query string, limit int) ([]Request, bool, 
 	query = strings.ToLower(query)
 	out := []Request{}
 	for _, q := range slices.Backward(r.recent[max(0, len(r.recent)-remembered):]) {
-		if q.Status < least || !strings.Contains(strings.ToLower(fmt.Sprint(q.Status, " ", q.Method, " ", q.Domain, q.Path, " ", q.Route, " ", q.Address, " ", q.Agent)), query) {
+		if q.Status < least || !q.matches(query) {
 			continue
 		}
 		if len(out) == limit {

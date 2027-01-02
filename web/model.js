@@ -1,7 +1,7 @@
 export const TYPES = {
   headers: ['Response headers', [['stsSeconds', 'Tell browsers to use HTTPS for (seconds)', 'num'], ['frameDeny', 'Block the site from being shown in a frame', 'bool'], ['contentTypeNosniff', 'Stop browsers guessing file types', 'bool']]],
-  compress: ['Compression', []],
   rateLimit: ['Rate limit', [['average', 'Requests allowed per second, for each visitor', 'num'], ['burst', 'Extra requests allowed in a burst', 'num']]],
+  compress: ['Compression', []],
   stripPrefix: ['Remove path prefix', [['prefixes', 'Prefixes to remove, one on each line', 'list']]],
   ipAllowList: ['Allowed IP addresses', [['sourceRange', 'Addresses or CIDR ranges, one on each line', 'list']]],
   redirectScheme: ['Redirect to HTTPS', [['permanent', 'Tell browsers to remember the redirect', 'bool']]],

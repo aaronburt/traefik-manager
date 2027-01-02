@@ -51,8 +51,7 @@ button, field or other element of its own.
   page without losing focus, typing, open menus or open details.
 - `ui.css` has the colours, sizes and styles.
 - `layout.js` and `layout.css` have the page frame and one layout for each kind
-  of page. The panel doesn't load them yet. Its screens still place things with
-  classes in `app.css`.
+  of page. `app.css` only has the few things that one screen needs.
 
 [DESIGN.md](../DESIGN.md) says which layout a screen uses and when to use each
 colour and size.

@@ -43,8 +43,8 @@ Errors look like `{"error": "...", "problems": [{"key", "file", "message"}]}`.
 | `GET`, `POST /api/counts/setup` | See the change that turns on request counts, then apply it |
 | `GET /api/visits?period=&domain=&route=` | Who requested a domain. `period` is `1h`, `24h` or `7d`. Admins only |
 | `GET`, `POST /api/visits/setup` | See the change that turns on visitor details, then apply it |
-| `GET /api/logs/traefik?level=&q=` | The newest 300 lines of Traefik's log. `level` is `debug`, `info`, `warn` or `error`. Admins only |
-| `GET /api/logs/requests?level=&q=` | The newest 300 requests. `level` is `error` (400 and up) or `server` (500 and up). Admins only |
+| `GET /api/logs/traefik?level=&only=&q=` | The newest 300 lines of Traefik's log. `level` is `debug`, `info`, `warn` or `error`, and lines below it are left out. With `only=` instead, it answers just that level (or all when empty), repeated lines as one with `times` and `since`, and `counts` per level. Admins only |
+| `GET /api/logs/requests?level=&only=&q=` | The newest 300 requests. `level` is `error` (400 and up) or `server` (500 and up). With `only=` instead, it answers just `failed` (5xx), `refused` (4xx) or `ok` (or all when empty), and `counts` of each. Admins only |
 | `POST /api/logs/explain` | `{text}`, the `ask` text of a log line, answers `{answer, model}`. It goes to the AI provider, masked again first. Admins only |
 | `GET /api/policies` | `{on, rules}` |
 | `PUT /api/policies` | `{on}` |
